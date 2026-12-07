@@ -2,6 +2,7 @@
 //! Export. Port of the Mac app's `LyricsPDFSheet`.
 
 use crate::dialogs::buttons;
+use crate::i18n::t;
 use crate::lyrics_pdf::{self, Paper, PdfDocument, PdfOptions};
 use crate::style::{self, size, space};
 use crate::{App, Message, blocking};
@@ -205,22 +206,25 @@ impl App {
                 text(label).width(Length::Fill),
                 button(text("−")).style(button::secondary).padding([0.0, space::SM]).on_press(on(minus)),
                 text(value).width(64).align_x(Alignment::Center),
-                button(text("+")).style(button::secondary).padding([0.0, space::SM]).on_press(on(plus)),
+                button(text(t("+"))).style(button::secondary).padding([0.0, space::SM]).on_press(on(plus)),
             ]
             .spacing(space::XS)
             .align_y(Alignment::Center)
         };
         let pages_text = match &state.document {
-            Some(document) if document.pages == 1 => "Fits on one page.".to_owned(),
-            Some(document) => format!("{} pages.", document.pages),
+            Some(document) if document.pages == 1 => t("Fits on one page.").to_owned(),
+            Some(document) => crate::tr!("{count} pages.", count = document.pages),
             None => String::new(),
         };
         let form = column![
             text(format!("“{}”", state.title)).size(size::HEADLINE),
-            row![text("Columns").width(Length::Fill), row![choice("One", 1), choice("Two", 2)].spacing(space::XS)]
-                .align_y(Alignment::Center),
+            row![
+                text(t("Columns")).width(Length::Fill),
+                row![choice(t("One"), 1), choice(t("Two"), 2)].spacing(space::XS)
+            ]
+            .align_y(Alignment::Center),
             stepper(
-                "Font Size",
+                t("Font Size"),
                 format!("{} pt", options.font_size),
                 PdfMessage::FontSize(options.font_size - 1.0),
                 PdfMessage::FontSize(options.font_size + 1.0),
@@ -229,21 +233,23 @@ impl App {
                 Message::Pdf(PdfMessage::FontSize(value))
             })
             .step(1.0_f32),
-            checkbox(options.bold_chords).label("Bold Chords").on_toggle(|on| Message::Pdf(PdfMessage::BoldChords(on))),
+            checkbox(options.bold_chords)
+                .label(t("Bold Chords"))
+                .on_toggle(|on| Message::Pdf(PdfMessage::BoldChords(on))),
             stepper(
-                "Top Margin",
+                t("Top Margin"),
                 margin_text(options.top_margin, options.paper),
                 PdfMessage::TopMargin(-1),
                 PdfMessage::TopMargin(1)
             ),
             stepper(
-                "Bottom Margin",
+                t("Bottom Margin"),
                 margin_text(options.bottom_margin, options.paper),
                 PdfMessage::BottomMargin(-1),
                 PdfMessage::BottomMargin(1)
             ),
             row![
-                text("Paper").width(Length::Fill),
+                text(t("Paper")).width(Length::Fill),
                 pick_list(Paper::ALL, Some(options.paper), |paper| Message::Pdf(PdfMessage::Paper(paper)))
                     .text_size(size::CALLOUT),
             ]
@@ -256,8 +262,8 @@ impl App {
         let whole = state.zoom == Zoom::WholePage;
         let mut bar = row![
             button(text("−").size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomOut)),
-            button(text("+").size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomIn)),
-            button(text(if whole { "Page Width" } else { "Whole Page" }).size(size::CALLOUT))
+            button(text(t("+")).size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomIn)),
+            button(text(if whole { t("Page Width") } else { t("Whole Page") }).size(size::CALLOUT))
                 .style(button::secondary)
                 .on_press(on(PdfMessage::ToggleWholePage)),
         ]
@@ -267,8 +273,9 @@ impl App {
             bar = bar.push(text(format!("⚠ {error}")).style(style::secondary_text));
         }
         let export = state.document.as_ref().filter(|document| document.pages > 0).map(|_| on(PdfMessage::Export));
-        let bar = bar
-            .push(container(buttons(Some(("Cancel", Message::CloseDialog)), ("Export…", export))).width(Length::Fill));
+        let bar = bar.push(
+            container(buttons(Some((t("Cancel"), Message::CloseDialog)), (t("Export…"), export))).width(Length::Fill),
+        );
         let content = column![
             row![form, rule::vertical(1), self.pdf_preview(state)].height(Length::Fill),
             rule::horizontal(1),

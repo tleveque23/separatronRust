@@ -40,6 +40,8 @@ rfd = "0.18"
 trash = "5"
 # Shows the folder of an export.
 open = "5"
+# The system language, for the app's.
+sys-locale = "0.3"
 # The lyrics PDF: written with krilla, its preview drawn with hayro, measured with ttf-parser.
 krilla = "0.8"
 hayro = "0.9"

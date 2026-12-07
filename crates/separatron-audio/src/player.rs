@@ -49,6 +49,8 @@ struct Shared {
     callbacks: AtomicU64,
     /// Why the output can't play, for the transport bar.
     error: Mutex<Option<String>>,
+    /// The output chosen by name; `None` or a device that is gone: the system's default.
+    device: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -105,6 +107,7 @@ impl Player {
             device_lost: AtomicBool::new(false),
             callbacks: AtomicU64::new(0),
             error: Mutex::new(None),
+            device: Mutex::new(None),
         });
         let (sender, receiver) = mpsc::channel();
         let thread = {
@@ -122,6 +125,16 @@ impl Player {
             duration: 0.0,
             rate: PlaybackSpeed::NORMAL,
             master_volume: 1.0,
+        }
+    }
+
+    /// Plays through this output (its name, from `output_devices`), or the system's default with `None`.
+    pub fn set_output_device(&mut self, name: Option<String>) {
+        let mut chosen = self.shared.device.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *chosen != name {
+            *chosen = name;
+            // Opened again at the next block, where the sound was.
+            self.shared.device_lost.store(true, Ordering::Relaxed);
         }
     }
 
@@ -485,11 +498,24 @@ impl AudioThread {
     }
 }
 
-/// Opens the default output device, at the rate of the mix when it takes it.
+/// The names of the outputs that can play, for the settings.
+pub fn output_devices() -> Vec<String> {
+    let Ok(devices) = cpal::default_host().output_devices() else { return Vec::new() };
+    let mut names: Vec<String> = devices.map(|device| device.to_string()).collect();
+    names.dedup();
+    names
+}
+
+/// Opens the chosen (or the default) output device, at the rate of the mix when it takes it.
 fn open_output(shared: &Arc<Shared>, mix_rate: u32) -> Result<Output, AudioError> {
     let fail = |detail: String| AudioError::Output(detail);
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or_else(|| fail("no output device".to_owned()))?;
+    let chosen = shared.device.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let named = chosen.and_then(|name| host.output_devices().ok()?.find(|device| device.to_string() == name));
+    let device = match named {
+        Some(device) => device,
+        None => host.default_output_device().ok_or_else(|| fail("no output device".to_owned()))?,
+    };
     let default = device.default_output_config().map_err(|error| fail(error.to_string()))?;
     let format = default.sample_format();
     let channels = default.channels();

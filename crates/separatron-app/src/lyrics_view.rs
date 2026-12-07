@@ -4,6 +4,7 @@
 //! `MiniPlayer` and the status part of `ChordLane`.
 
 use crate::chord_lane::{self, ChordLane};
+use crate::i18n::t;
 use crate::mixer::{HEADER_WIDTH, MixerMessage};
 use crate::song_list::unavailable;
 use crate::style::{self, size, space};
@@ -127,24 +128,24 @@ impl App {
                     let label = if self.snapshot.is_running(Analysis::Lyrics, song.id)
                         && !self.snapshot.lyrics_stage.is_empty()
                     {
-                        self.snapshot.lyrics_stage.clone()
+                        crate::i18n::t_str(&self.snapshot.lyrics_stage)
                     } else {
-                        "Waiting to find the lyrics…".to_owned()
+                        t("Waiting to find the lyrics…").to_owned()
                     };
                     center(text(label).style(style::secondary_text)).into()
                 } else if let Some(error) = self.snapshot.lyrics_errors.get(&song.id) {
-                    unavailable("Lyrics Not Found", error, Some(("Try Again", Message::FindLyrics(song.id))))
+                    unavailable(t("Lyrics Not Found"), error, Some((t("Try Again"), Message::FindLyrics(song.id))))
                 } else if lyrics.is_none() {
                     unavailable(
-                        "No Lyrics",
-                        "Find the lyrics in the vocals of this song.",
-                        Some(("Find Lyrics", Message::FindLyrics(song.id))),
+                        t("No Lyrics"),
+                        t("Find the lyrics in the vocals of this song."),
+                        Some((t("Find Lyrics"), Message::FindLyrics(song.id))),
                     )
                 } else {
                     unavailable(
-                        "No Lyrics",
-                        "No singing was heard in this song.",
-                        Some(("Try Again", Message::FindLyrics(song.id))),
+                        t("No Lyrics"),
+                        t("No singing was heard in this song."),
+                        Some((t("Try Again"), Message::FindLyrics(song.id))),
                     )
                 }
             }
@@ -194,7 +195,7 @@ impl App {
             ]
             .width(180)
             .clip(true),
-            text("Vol").size(size::CALLOUT).style(style::secondary_text),
+            text(t("Vol")).size(size::CALLOUT).style(style::secondary_text),
             slider(0.0..=1.0, self.mixer.master_volume(), |volume| Message::Mixer(MixerMessage::MasterVolume(volume)))
                 .step(0.01)
                 .width(80),
@@ -234,23 +235,25 @@ impl App {
         }
         let status: Element<'a, Message> = if self.snapshot.is_finding_chords(song.id) {
             let label = if self.snapshot.is_running(Analysis::Chords, song.id) {
-                "Finding the chords…"
+                t("Finding the chords…")
             } else {
-                "Waiting to find the chords…"
+                t("Waiting to find the chords…")
             };
             text(label).style(style::secondary_text).into()
         } else if let Some(error) = self.snapshot.chord_errors.get(&song.id) {
             row![
-                text(format!("⚠ {error}")).style(style::secondary_text).wrapping(text::Wrapping::None),
+                text(format!("⚠ {}", crate::i18n::t_str(error)))
+                    .style(style::secondary_text)
+                    .wrapping(text::Wrapping::None),
                 small(" Try Again", Message::FindChords(song.id)),
             ]
             .spacing(space::SM)
             .align_y(Alignment::Center)
             .into()
         } else if self.texts.chords.is_some() {
-            text("No chords found in this song.").style(style::secondary_text).into()
+            text(t("No chords found in this song.")).style(style::secondary_text).into()
         } else {
-            small("Find Chords", Message::FindChords(song.id))
+            small(t("Find Chords"), Message::FindChords(song.id))
         };
         container(status).height(chord_lane::HEIGHT).align_y(Alignment::Center).width(Length::Fill).clip(true).into()
     }

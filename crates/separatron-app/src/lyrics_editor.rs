@@ -5,6 +5,7 @@
 //! app's `LyricsEditor`; a chord moves with its arrows (Ctrl+Alt+← →) instead of being dragged.
 
 use crate::dialogs::{buttons, sheet};
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Dialog, Message};
 use iced::widget::{
@@ -46,6 +47,11 @@ impl Editing {
     }
 
     /// The draft with the words being typed in it.
+    /// True when a chord is open under its line.
+    pub fn has_open_chord(&self) -> bool {
+        self.open.is_some()
+    }
+
     pub fn is_changed(&mut self) -> bool {
         self.commit();
         self.draft.is_changed()
@@ -212,31 +218,32 @@ impl App {
                  you revert are lost."
             }
             (true, false) => {
-                "Only the words were changed. They come back as they were found, and your changes are lost."
+                t("Only the words were changed. They come back as they were found, and your changes are lost.")
             }
-            _ => "Only the chords were changed. They come back where they were found, and your changes are lost.",
+            _ => t("Only the chords were changed. They come back where they were found, and your changes are lost."),
         };
         let revert = |parts: Vec<LyricsPart>| editor(EditorMessage::Revert(parts));
         let mut actions = row![Space::new().width(Length::Fill), cancel_button()].spacing(space::MD);
         if words && chords {
             actions = actions
-                .push(button(text("Words")).style(button::secondary).on_press(revert(vec![LyricsPart::Words])))
-                .push(button(text("Chords")).style(button::secondary).on_press(revert(vec![LyricsPart::Chords])))
+                .push(button(text(t("Words"))).style(button::secondary).on_press(revert(vec![LyricsPart::Words])))
+                .push(button(text(t("Chords"))).style(button::secondary).on_press(revert(vec![LyricsPart::Chords])))
                 .push(
-                    button(text("Both"))
+                    button(text(t("Both")))
                         .style(button::danger)
                         .on_press(revert(vec![LyricsPart::Words, LyricsPart::Chords])),
                 );
         } else {
             actions = actions.push(
-                button(text("Revert"))
+                button(text(t("Revert")))
                     .style(button::danger)
                     .on_press(revert(vec![LyricsPart::Words, LyricsPart::Chords])),
             );
         }
         sheet(
             column![
-                text(format!("Revert “{title}” to the original lyrics and chords?")).size(size::HEADLINE),
+                text(crate::tr!("Revert “{title}” to the original lyrics and chords?", title = title))
+                    .size(size::HEADLINE),
                 text(message).style(style::secondary_text),
                 actions,
             ]
@@ -250,15 +257,16 @@ impl App {
         let title = self.editing.as_ref().and_then(|editing| self.song(editing.song)).map_or("", |song| &song.title);
         sheet(
             column![
-                text(format!("Save the changes to the lyrics and chords of “{title}”?")).size(size::HEADLINE),
-                text("Your changes are lost if you don’t save them.").style(style::secondary_text),
+                text(crate::tr!("Save the changes to the lyrics and chords of “{title}”?", title = title))
+                    .size(size::HEADLINE),
+                text(t("Your changes are lost if you don’t save them.")).style(style::secondary_text),
                 row![
-                    button(text("Don’t Save"))
+                    button(text(t("Don’t Save")))
                         .style(button::secondary)
                         .on_press(editor(EditorMessage::Leave { save: false })),
                     buttons(
-                        Some(("Cancel", Message::CloseDialog)),
-                        ("Save", Some(editor(EditorMessage::Leave { save: true })))
+                        Some((t("Cancel"), Message::CloseDialog)),
+                        (t("Save"), Some(editor(EditorMessage::Leave { save: true })))
                     ),
                 ]
                 .spacing(space::MD)
@@ -275,7 +283,7 @@ fn editor(message: EditorMessage) -> Message {
 }
 
 fn cancel_button() -> Element<'static, Message> {
-    button(text("Cancel")).style(button::secondary).on_press(Message::CloseDialog).into()
+    button(text(t("Cancel"))).style(button::secondary).on_press(Message::CloseDialog).into()
 }
 
 /// What an edit does to the draft.
@@ -414,7 +422,7 @@ fn chip(chord: &DraftChord, editing: &Editing) -> Element<'static, Message> {
 
 /// + to add a chord. Over a word, it shows only while the pointer is on the word.
 fn add_button(message: EditorMessage, shown: bool) -> Element<'static, Message> {
-    let label = text("+").size(CHORD_SIZE).style(move |theme: &iced::Theme| text::Style {
+    let label = text(t("+")).size(CHORD_SIZE).style(move |theme: &iced::Theme| text::Style {
         color: Some(theme.palette().text.scale_alpha(if shown { 0.5 } else { 0.0 })),
     });
     button(label).padding([0.0, space::XS]).style(button::text).on_press(editor(message)).into()
@@ -514,15 +522,16 @@ fn chord_panel(editing: &Editing) -> Element<'_, Message> {
             .on_submit(editor(EditorMessage::Done)),
         button(text("←")).style(button::secondary).on_press_maybe(can_left.then_some(editor(EditorMessage::Step(-1)))),
         button(text("→")).style(button::secondary).on_press_maybe(can_right.then_some(editor(EditorMessage::Step(1)))),
-        button(text(if is_new { "Cancel" } else { "Delete" }))
+        button(text(if is_new { t("Cancel") } else { t("Delete") }))
             .style(if is_new { button::secondary } else { button::danger })
             .on_press(editor(EditorMessage::Delete)),
-        button(text("Done")).style(button::primary).on_press_maybe(valid.then_some(editor(EditorMessage::Done))),
+        button(text(t("Done"))).style(button::primary).on_press_maybe(valid.then_some(editor(EditorMessage::Done))),
     ]
     .spacing(space::SM)
     .align_y(Alignment::Center);
     if !name.is_empty() && !valid {
-        panel = panel.push(text("Write a chord like C, Am7, or G/B.").size(size::CALLOUT).style(style::secondary_text));
+        panel =
+            panel.push(text(t("Write a chord like C, Am7, or G/B.")).size(size::CALLOUT).style(style::secondary_text));
     }
     container(panel).padding(space::MD).style(style::group).into()
 }

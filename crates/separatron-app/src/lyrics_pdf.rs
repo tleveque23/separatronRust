@@ -3,6 +3,7 @@
 //! Written with krilla in Inter (bundled, so the pages are the same on every system), measured
 //! with the font's own advances, and drawn back into pictures with hayro for the preview.
 
+use crate::i18n::t;
 use krilla::Document;
 use krilla::geom::Point;
 use krilla::metadata::Metadata;
@@ -54,8 +55,8 @@ impl Paper {
 impl std::fmt::Display for Paper {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Paper::Letter => "US Letter",
-            Paper::A4 => "A4",
+            Paper::Letter => t("US Letter"),
+            Paper::A4 => t("A4"),
         })
     }
 }
