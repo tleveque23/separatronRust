@@ -45,14 +45,31 @@ impl App {
         let action: Element<'_, Message> = if self.importing > 0 {
             text(t("Importing…")).size(size::CALLOUT).style(style::secondary_text).into()
         } else if let Some(playlist) = self.selected_playlist() {
-            tool(t("+ Add Songs"), Message::OpenAddSongs(playlist.id))
+            crate::icons::button(
+                crate::icons::PLUS,
+                t("Add songs from the library (Ctrl/⌘ Shift A)"),
+                Some(Message::OpenAddSongs(playlist.id)),
+            )
         } else {
-            tool(t("+ Import"), Message::ChooseFiles)
+            crate::icons::button(crate::icons::PLUS, t("Import songs (Ctrl/⌘ O)"), Some(Message::ChooseFiles))
         };
         let mut header = column![
-            row![text(title).size(size::HEADLINE).wrapping(text::Wrapping::None).width(Length::Fill), action]
-                .spacing(space::SM)
-                .align_y(Alignment::Center)
+            row![
+                crate::icons::toggle(
+                    crate::icons::PANEL_LEFT,
+                    if self.show_sidebar {
+                        t("Hide the library (Ctrl/⌘ Alt S)")
+                    } else {
+                        t("Show the library (Ctrl/⌘ Alt S)")
+                    },
+                    self.show_sidebar,
+                    Some(Message::ToggleSidebar)
+                ),
+                text(title).size(size::HEADLINE).wrapping(text::Wrapping::None).width(Length::Fill),
+                action
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center)
         ]
         .spacing(space::XS);
         if let Some(playlist) = self.selected_playlist() {

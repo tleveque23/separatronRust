@@ -5,12 +5,14 @@
 
 use crate::chord_lane::{self, ChordLane};
 use crate::i18n::t;
+use crate::icons;
 use crate::mixer::{HEADER_WIDTH, MixerMessage};
 use crate::song_list::unavailable;
 use crate::style::{self, size, space};
 use crate::{App, Message};
 use iced::widget::{
-    Column, Row, Space, button, canvas, center, column, container, mouse_area, row, rule, scrollable, slider, text,
+    Column, Row, Space, button, canvas, center, column, container, mouse_area, opaque, row, rule, scrollable, stack,
+    text,
 };
 use iced::{Alignment, Element, Font, Length, font};
 use separatron_core::{
@@ -26,6 +28,14 @@ pub const LYRICS_SCROLL: &str = "lyrics";
 const WORD_SIZE: f32 = 28.0;
 const CHORD_SIZE: f32 = 18.0;
 const LYRICS_WIDTH: f32 = 900.0;
+const MINI_PLAY_SIZE: f32 = 36.0;
+const MINI_TITLE_WIDTH: f32 = 200.0;
+/// Where the bar's Tracks button starts: the bar's padding, then back to start, play, the song, the volume.
+const TRACKS_BUTTON_LEFT: f32 = space::LG
+    + (icons::SIZE + 14.0 + space::MD)
+    + (MINI_PLAY_SIZE + space::MD)
+    + (MINI_TITLE_WIDTH + space::MD)
+    + (16.0 + space::SM + 80.0 + space::MD);
 
 /// Tracks or lyrics, on the song's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -150,7 +160,23 @@ impl App {
                 }
             }
         };
-        column![container(body).height(Length::Fill), rule::horizontal(1), self.lyrics_bar(song)].into()
+        let page = column![container(body).height(Length::Fill), rule::horizontal(1), self.lyrics_bar(song)];
+        if !(self.show_track_controls && self.mixer.has_tracks()) {
+            return page.into();
+        }
+        // The track controls open over the lyrics, above the bar's Tracks button; a click elsewhere closes them.
+        let close =
+            mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Message::ToggleTrackControls);
+        let popover = container(opaque(
+            container(self.mixer.track_controls().map(Message::Mixer)).padding(space::MD).style(style::popover),
+        ))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_bottom(Length::Fill)
+        .padding(
+            iced::Padding::default().left(TRACKS_BUTTON_LEFT).bottom(chord_lane::HEIGHT + 2.0 * space::SM + space::XS),
+        );
+        stack![page, opaque(close), popover].into()
     }
 
     fn lyrics_content<'a>(&'a self, lyrics: &'a LyricsFile) -> Element<'a, Message> {
@@ -166,23 +192,19 @@ impl App {
             .into()
     }
 
-    /// Under the lyrics: back to start, play, the time, the song, the volume, and the chords.
+    /// Under the lyrics: back to start, play, the song and its time, the volume, the tracks, and the chords.
     fn lyrics_bar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
         let enabled = self.mixer.has_tracks();
         let on = |message: MixerMessage| enabled.then_some(Message::Mixer(message));
+        let playing = self.mixer.is_playing();
         let player = row![
-            button(text("⏮").size(size::HEADLINE))
-                .style(style::toolbar)
-                .on_press_maybe(on(MixerMessage::ReturnToStart)),
-            button(
-                text(if self.mixer.is_playing() { "⏸" } else { "▶" })
-                    .size(size::LARGE_TITLE)
-                    .width(32)
-                    .align_x(Alignment::Center)
-            )
-            .style(style::toolbar)
-            .padding([0.0, space::SM])
-            .on_press_maybe(on(MixerMessage::TogglePlayback)),
+            icons::button(icons::SKIP_BACK, t("Go to start (Ctrl/⌘ ←)"), on(MixerMessage::ReturnToStart)),
+            icons::play(
+                playing,
+                MINI_PLAY_SIZE,
+                if playing { t("Pause (Space)") } else { t("Play (Space)") },
+                on(MixerMessage::TogglePlayback)
+            ),
             column![
                 text(song.title.as_str()).size(size::HEADLINE).wrapping(text::Wrapping::None),
                 text(format!(
@@ -193,12 +215,15 @@ impl App {
                 .size(size::CALLOUT)
                 .style(style::secondary_text),
             ]
-            .width(180)
+            .width(MINI_TITLE_WIDTH)
             .clip(true),
-            text(t("Vol")).size(size::CALLOUT).style(style::secondary_text),
-            slider(0.0..=1.0, self.mixer.master_volume(), |volume| Message::Mixer(MixerMessage::MasterVolume(volume)))
-                .step(0.01)
-                .width(80),
+            self.mixer.volume_control().map(Message::Mixer),
+            icons::toggle(
+                icons::SLIDERS,
+                t("Turn the tracks on or off and set their volume (Ctrl/⌘ T)"),
+                self.show_track_controls,
+                enabled.then_some(Message::ToggleTrackControls)
+            ),
         ]
         .spacing(space::MD)
         .align_y(Alignment::Center)

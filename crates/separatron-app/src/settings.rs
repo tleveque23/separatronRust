@@ -76,6 +76,7 @@ pub struct Settings {
     pub lyrics_online: bool,
     pub export_format: ExportFormat,
     pub lyrics_mode: bool,
+    pub show_sidebar: bool,
     /// The output by name; `None`: the system's default.
     pub output_device: Option<String>,
     pub pdf_columns: usize,
@@ -107,6 +108,7 @@ impl Default for Settings {
             lyrics_online: true,
             export_format: ExportFormat::Wav,
             lyrics_mode: false,
+            show_sidebar: true,
             output_device: None,
             pdf_columns: pdf.columns,
             pdf_font_size: pdf.font_size,
