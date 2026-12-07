@@ -60,12 +60,18 @@ fn main() -> iced::Result {
         .subscription(Separatron::subscription)
         .theme(Separatron::theme)
         .font(icons::FONT_BYTES)
-        .window_size(Size::new(1440.0, 880.0))
+        .window(window::Settings { size: Size::new(1440.0, 880.0), icon: window_icon(), ..Default::default() })
         .run();
     // The engine's tools stop with the app; deleted songs go to the trash.
     separatron_engine::process::terminate_all();
     files::empty_deleted(&root);
     result
+}
+
+/// The window's icon on Windows and Linux (a Mac app shows its bundle's icon in the Dock):
+/// the Mac app's icon, flat, from `icon/separatron.svg`.
+fn window_icon() -> Option<window::Icon> {
+    window::icon::from_file_data(include_bytes!("../icon/separatron-256.png"), None).ok()
 }
 
 /// The app, or why its library could not be opened.

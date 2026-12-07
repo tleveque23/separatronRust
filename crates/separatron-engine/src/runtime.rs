@@ -423,7 +423,8 @@ pub fn find_program(target: Target, name: &str, extra: &[PathBuf]) -> Option<Pat
 }
 
 /// The Python workers: `SEPARATRON_WORKER_DIR`, else `worker/` next to the app, else
-/// `../share/separatron/worker` (Linux packages), else the repository's `worker/` (cargo run).
+/// `../Resources/worker` (the Mac app bundle), else `../share/separatron/worker` (Linux packages),
+/// else the repository's `worker/` (cargo run).
 pub fn locate_worker_dir() -> PathBuf {
     if let Some(folder) = std::env::var_os("SEPARATRON_WORKER_DIR") {
         return PathBuf::from(folder);
@@ -431,6 +432,7 @@ pub fn locate_worker_dir() -> PathBuf {
     let mut candidates = Vec::new();
     if let Some(app) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         candidates.push(app.join("worker"));
+        candidates.push(app.join("..").join("Resources").join("worker"));
         candidates.push(app.join("..").join("share").join("separatron").join("worker"));
     }
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("worker");
