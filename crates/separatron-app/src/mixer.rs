@@ -481,6 +481,7 @@ impl Mixer {
                 self.state.is_playing,
                 PLAY_SIZE,
                 if self.state.is_playing { t("Pause (Space)") } else { t("Play (Space)") },
+                icons::TipPosition::Bottom,
                 on(MixerMessage::TogglePlayback)
             ),
             icons::toggle(icons::REPEAT, t("Loop (Ctrl/⌘ L)"), self.player.is_looping(), on(MixerMessage::ToggleLoop)),

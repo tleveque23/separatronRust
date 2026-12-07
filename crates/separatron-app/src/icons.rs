@@ -46,27 +46,59 @@ pub fn icon<'a>(glyph: char, size: f32) -> Text<'a> {
         .align_y(alignment::Vertical::Center)
 }
 
-/// A borderless icon button with its tip, like a toolbar button of the Mac app.
+/// Where a tip shows: under the button, or above it in a bar at the bottom of the window.
+pub use iced::widget::tooltip::Position as TipPosition;
+
+/// A borderless icon button with its tip under it, like a toolbar button of the Mac app.
 pub fn button<'a, M: Clone + 'a>(glyph: char, tip: &'a str, message: Option<M>) -> iced::Element<'a, M> {
+    button_at(glyph, tip, TipPosition::Bottom, message)
+}
+
+/// An icon button with its tip where it is asked.
+pub fn button_at<'a, M: Clone + 'a>(
+    glyph: char,
+    tip: &'a str,
+    position: TipPosition,
+    message: Option<M>,
+) -> iced::Element<'a, M> {
     tip_over(
         iced::widget::button(icon(glyph, SIZE)).style(crate::style::toolbar).padding(PADDING).on_press_maybe(message),
         tip,
+        position,
     )
 }
 
 /// An icon button that stays lit while it is on (Loop, Chords, the inspector).
 pub fn toggle<'a, M: Clone + 'a>(glyph: char, tip: &'a str, on: bool, message: Option<M>) -> iced::Element<'a, M> {
+    toggle_at(glyph, tip, TipPosition::Bottom, on, message)
+}
+
+/// An icon toggle with its tip where it is asked.
+pub fn toggle_at<'a, M: Clone + 'a>(
+    glyph: char,
+    tip: &'a str,
+    position: TipPosition,
+    on: bool,
+    message: Option<M>,
+) -> iced::Element<'a, M> {
     tip_over(
         iced::widget::button(icon(glyph, SIZE))
             .style(crate::style::icon_toggle(on))
             .padding(PADDING)
             .on_press_maybe(message),
         tip,
+        position,
     )
 }
 
 /// Play or pause: the accent-filled circle of the Mac app.
-pub fn play<'a, M: Clone + 'a>(playing: bool, diameter: f32, tip: &'a str, message: Option<M>) -> iced::Element<'a, M> {
+pub fn play<'a, M: Clone + 'a>(
+    playing: bool,
+    diameter: f32,
+    tip: &'a str,
+    position: TipPosition,
+    message: Option<M>,
+) -> iced::Element<'a, M> {
     let inner = iced::widget::canvas(PlayGlyph { playing }).width(diameter).height(diameter);
     tip_over(
         iced::widget::button(inner)
@@ -74,6 +106,7 @@ pub fn play<'a, M: Clone + 'a>(playing: bool, diameter: f32, tip: &'a str, messa
             .padding(0)
             .on_press_maybe(message),
         tip,
+        position,
     )
 }
 
@@ -81,7 +114,11 @@ pub fn play<'a, M: Clone + 'a>(playing: bool, diameter: f32, tip: &'a str, messa
 pub const SIZE: f32 = 18.0;
 const PADDING: [f32; 2] = [5.0, 7.0];
 
-fn tip_over<'a, M: 'a>(content: impl Into<iced::Element<'a, M>>, tip: &'a str) -> iced::Element<'a, M> {
+fn tip_over<'a, M: 'a>(
+    content: impl Into<iced::Element<'a, M>>,
+    tip: &'a str,
+    position: TipPosition,
+) -> iced::Element<'a, M> {
     use iced::widget::{container, tooltip};
     if tip.is_empty() {
         return content.into();
@@ -91,8 +128,9 @@ fn tip_over<'a, M: 'a>(content: impl Into<iced::Element<'a, M>>, tip: &'a str) -
         container(text(tip).size(crate::style::size::CALLOUT))
             .padding(crate::style::space::SM)
             .style(container::rounded_box),
-        tooltip::Position::Bottom,
+        position,
     )
+    .gap(crate::style::space::XS)
     .into()
 }
 
