@@ -22,6 +22,10 @@ tokio.workspace = true
 iced.workspace = true
 rfd.workspace = true
 trash.workspace = true
+open.workspace = true
+krilla.workspace = true
+hayro.workspace = true
+ttf-parser.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

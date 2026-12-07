@@ -4,22 +4,29 @@
 mod chord_lane;
 mod detail;
 mod dialogs;
+mod export_sheet;
 mod files;
+mod lyrics_editor;
+mod lyrics_pdf;
 mod lyrics_view;
 mod mixer;
+mod pdf_sheet;
 mod sidebar;
 mod song_list;
 mod style;
 mod waveform;
 
 use dialogs::{Dialog, ImportState};
+use export_sheet::{ExportMessage, ExportState};
 use files::ImportDraft;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, container, row, rule, stack, text, text_editor};
 use iced::{Element, Length, Size, Subscription, Task, event, window};
+use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
-use separatron_core::{LibraryRules, SeparationPreset, SeparationState};
+use pdf_sheet::PdfMessage;
+use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -114,6 +121,12 @@ pub struct App {
     followed_row: Option<usize>,
     /// Chords and lyrics already asked for this session, so a failure isn't retried on its own.
     asked: HashSet<(Analysis, Uuid)>,
+    /// The format of the last export.
+    export_format: ExportFormat,
+    /// How the lyrics are put on paper.
+    pdf_options: lyrics_pdf::PdfOptions,
+    /// The lyrics and chords being edited.
+    editing: Option<Editing>,
 }
 
 #[derive(Debug, Clone)]
@@ -131,7 +144,12 @@ pub enum Message {
     DraftArtist(usize, String),
     ImportPreset(SeparationPreset),
     ConfirmImport,
-    Imported { added: Vec<Uuid>, failures: Vec<String>, preset: SeparationPreset, playlist: Option<Uuid> },
+    Imported {
+        added: Vec<Uuid>,
+        failures: Vec<String>,
+        preset: SeparationPreset,
+        playlist: Option<Uuid>,
+    },
     FileHovered,
     FilesHoveredLeft,
     FileDropped(PathBuf),
@@ -171,6 +189,13 @@ pub enum Message {
     FindLyrics(Uuid),
     LyricsScrolled(iced::widget::scrollable::Viewport),
     Key(keyboard::Event),
+    OpenExport(Uuid),
+    Export(ExportMessage),
+    OpenPdf(Uuid),
+    Pdf(PdfMessage),
+    Editor(EditorMessage),
+    /// Work done that changes nothing on screen.
+    Nothing,
 }
 
 impl Separatron {
@@ -288,6 +313,9 @@ impl App {
             lyrics_viewport: None,
             followed_row: None,
             asked: HashSet::new(),
+            export_format: ExportFormat::Wav,
+            pdf_options: lyrics_pdf::PdfOptions::default(),
+            editing: None,
         };
         app.reload();
         app.read_models();
@@ -466,6 +494,20 @@ impl App {
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
+        // Leaving the song or its lyrics while editing: an edit without changes just ends; one with
+        // changes asks first (Save, Don't Save, Cancel).
+        let leaves = match &message {
+            Message::Select(id) => self.editing.as_ref().is_some_and(|editing| editing.song != *id),
+            Message::ShowDetail(mode) => *mode != DetailMode::Lyrics,
+            _ => false,
+        };
+        if leaves && let Some(editing) = self.editing.as_mut() {
+            if editing.is_changed() {
+                self.dialog = Some(Dialog::LeaveEdit(Box::new(message)));
+                return Task::none();
+            }
+            self.editing = None;
+        }
         match message {
             Message::Snapshot(snapshot) => {
                 let finished = self.snapshot.current.is_some() && snapshot.current != self.snapshot.current;
@@ -696,7 +738,22 @@ impl App {
                     self.reload();
                 }
             }
-            Message::CloseDialog => self.dialog = None,
+            Message::CloseDialog => {
+                if let Some(Dialog::Export(state)) = &self.dialog {
+                    state.cancel();
+                }
+                self.dialog = None;
+            }
+            Message::OpenExport(id) => {
+                if self.can_export(id) {
+                    self.dialog = Some(Dialog::Export(ExportState::new(id)));
+                }
+            }
+            Message::Export(message) => return self.handle_export(message),
+            Message::OpenPdf(id) => return self.open_pdf(id),
+            Message::Pdf(message) => return self.handle_pdf(message),
+            Message::Editor(message) => return self.handle_editor(message),
+            Message::Nothing => {}
             Message::DismissError => self.error = None,
             Message::ShowDetail(mode) => {
                 self.detail_mode = mode;
@@ -824,23 +881,60 @@ impl App {
     /// Keyboard shortcuts. Keys typed in a text field never come here.
     fn key(&mut self, event: keyboard::Event) -> Task<Message> {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = event else { return Task::none() };
+        if let Some(Dialog::Pdf(_)) = &self.dialog
+            && modifiers.command()
+        {
+            let zoom = match key.as_ref() {
+                Key::Character("=" | "+") => Some(PdfMessage::ZoomIn),
+                Key::Character("-") => Some(PdfMessage::ZoomOut),
+                Key::Character("0") => Some(PdfMessage::ToggleWholePage),
+                _ => None,
+            };
+            if let Some(zoom) = zoom {
+                return self.update(Message::Pdf(zoom));
+            }
+        }
         if self.dialog.is_some() {
             return match key {
-                Key::Named(Named::Escape) => {
-                    self.dialog = None;
-                    Task::none()
-                }
+                Key::Named(Named::Escape) => self.update(Message::CloseDialog),
                 Key::Named(Named::Enter) => match &self.dialog {
                     Some(Dialog::Import(_)) => self.update(Message::ConfirmImport),
                     Some(Dialog::DeleteSong(id)) => self.update(Message::ConfirmDelete(*id)),
                     Some(Dialog::DeletePlaylist(id)) => self.update(Message::ConfirmDeletePlaylist(*id)),
                     Some(Dialog::AddSongs { .. }) => self.update(Message::ConfirmAddSongs),
+                    Some(Dialog::Export(state)) if state.progress.is_none() => {
+                        self.update(Message::Export(ExportMessage::Start))
+                    }
+                    Some(Dialog::Export(_)) => Task::none(),
+                    Some(Dialog::Pdf(_)) => self.update(Message::Pdf(PdfMessage::Export)),
+                    Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
+                    Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),
             };
         }
         let command = modifiers.command();
+        if command && modifiers.alt() {
+            let edit = match key.as_ref() {
+                Key::Character("e" | "E") if modifiers.shift() => Some(EditorMessage::RequestRevert),
+                Key::Character("e" | "E") => Some(EditorMessage::Start),
+                Key::Character(".") => Some(EditorMessage::Cancel),
+                Key::Named(Named::ArrowLeft) if self.editing.is_some() => Some(EditorMessage::Step(-1)),
+                Key::Named(Named::ArrowRight) if self.editing.is_some() => Some(EditorMessage::Step(1)),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                return self.update(Message::Editor(edit));
+            }
+        }
+        if self.editing.is_some() {
+            match key.as_ref() {
+                Key::Character("s" | "S") if command => return self.update(Message::Editor(EditorMessage::Save)),
+                Key::Named(Named::Escape) => return self.update(Message::Editor(EditorMessage::EndTyping)),
+                _ => {}
+            }
+        }
         let mixer = |message: MixerMessage| Message::Mixer(message);
         let message = match key.as_ref() {
             Key::Named(Named::Space) if !command => Some(mixer(MixerMessage::TogglePlayback)),
@@ -883,6 +977,8 @@ impl App {
             }
             Key::Character(c) if command => match c {
                 "o" => Some(Message::ChooseFiles),
+                "e" | "E" if !modifiers.shift() && !modifiers.alt() => self.selection.map(Message::OpenExport),
+                "e" | "E" if !modifiers.alt() => self.selection.map(Message::OpenPdf),
                 "n" => Some(Message::NewPlaylist),
                 "i" => Some(Message::ToggleInspector),
                 "f" => return iced::widget::operation::focus(song_list::SEARCH_FIELD),

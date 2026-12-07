@@ -19,7 +19,7 @@ regex = "1"
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
-iced = { version = "0.14", features = ["tokio", "canvas"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "image"] }
 tokio = { version = "1", features = ["process", "io-util", "rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7"
 dirs = "6"
@@ -38,6 +38,12 @@ cc = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 rfd = "0.18"
 trash = "5"
+# Shows the folder of an export.
+open = "5"
+# The lyrics PDF: written with krilla, its preview drawn with hayro, measured with ttf-parser.
+krilla = "0.8"
+hayro = "0.9"
+ttf-parser = "0.25"
 
 # Decoding and the time stretch must keep up in real time, even in debug builds.
 [profile.dev.package.separatron-audio]

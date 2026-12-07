@@ -18,8 +18,20 @@ pub enum Dialog {
     Import(ImportState),
     DeleteSong(Uuid),
     DeletePlaylist(Uuid),
-    AddSongs { playlist: Uuid, chosen: BTreeSet<Uuid> },
-    Alert { title: String, message: String },
+    AddSongs {
+        playlist: Uuid,
+        chosen: BTreeSet<Uuid>,
+    },
+    Alert {
+        title: String,
+        message: String,
+    },
+    Export(crate::export_sheet::ExportState),
+    Pdf(Box<crate::pdf_sheet::PdfState>),
+    /// Revert to Original, for this song.
+    Revert(Uuid),
+    /// Leaving an edit with changes, then this.
+    LeaveEdit(Box<crate::Message>),
 }
 
 impl Dialog {
@@ -77,6 +89,10 @@ impl App {
                 )
             }
             Dialog::AddSongs { playlist, chosen } => self.add_songs(*playlist, chosen),
+            Dialog::Export(state) => self.export_sheet(state),
+            Dialog::Pdf(state) => self.pdf_sheet(state),
+            Dialog::Revert(id) => self.revert_sheet(*id),
+            Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Alert { title, message } => sheet(
                 column![
                     text(title.as_str()).size(size::HEADLINE),
@@ -173,12 +189,12 @@ impl App {
 }
 
 /// A dialog's box.
-fn sheet(content: Element<'_, Message>) -> Element<'_, Message> {
+pub(crate) fn sheet(content: Element<'_, Message>) -> Element<'_, Message> {
     container(content).padding(space::XL).width(style::width::DIALOG).style(style::dialog).into()
 }
 
 /// Cancel, then the default button, on the right.
-fn buttons<'a>(cancel: Option<(&'a str, Message)>, main: (&str, Option<Message>)) -> Element<'a, Message> {
+pub(crate) fn buttons<'a>(cancel: Option<(&'a str, Message)>, main: (&str, Option<Message>)) -> Element<'a, Message> {
     let mut row = row![gap().width(Length::Fill)].spacing(space::MD);
     if let Some((label, message)) = cancel {
         row = row.push(button(text(label)).style(button::secondary).on_press(message));

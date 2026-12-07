@@ -41,7 +41,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it; Ctrl+1/Ctrl+2 switch Tracks
-  and Lyrics, Ctrl+Shift+K shows the chords), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  and Lyrics, Ctrl+Shift+K shows the chords), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
+  as chips over the words, a chord opens under its line to rename, move with ← →, or delete; a click on a line
+  types in it with Return to cut and Backspace to join; Save Ctrl+S, leaving with changes asks; Revert to Original
+  Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
+  `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL; its pages drawn with hayro for
+  the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
+  `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles; the theme follows the system).
   Try it with real songs in a test library:
@@ -49,7 +55,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
   `import -window root shot.png` to look at it.
-- `worker/` the Python workers, copied as-is from the Swift repo's `Worker/`. Their JSON keys are
+- `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
+  finds the language from a log-mel spectrogram (it always fell back to English). Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
 
@@ -84,5 +91,5 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
    export (done; the export sheet, peaks and the device choice are left for the screens).
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
-   and LRCLIB (done); lyrics editor, PDF and audio export windows; settings, French, menus.
+   and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings, French, menus.
 6. Installers for Windows and Linux.

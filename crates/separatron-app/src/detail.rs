@@ -1,6 +1,7 @@
 //! The song's page: its toolbar, then its tracks, its separation in progress, or the choice of a preset
 //! when it has no tracks yet. And the inspector beside it: title, artist, notes, information.
 
+use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
@@ -96,6 +97,29 @@ impl App {
                 .padding([space::XS, space::SM])
                 .on_press_maybe(separated.then_some(Message::ShowDetail(mode)))
         };
+        if self.is_editing(song.id) {
+            let valid = self.editing.as_ref().is_some_and(|editing| editing.draft.is_valid());
+            let editor = |message: EditorMessage| Message::Editor(message);
+            let mut actions = row![].spacing(space::SM).align_y(Alignment::Center);
+            if self.has_original(song.id) {
+                actions = actions.push(tool("Revert to Original…", editor(EditorMessage::RequestRevert)));
+            }
+            actions = actions
+                .push(
+                    button(text("Cancel").size(size::CALLOUT))
+                        .style(button::secondary)
+                        .on_press(editor(EditorMessage::Cancel)),
+                )
+                .push(
+                    button(text("Save").size(size::CALLOUT))
+                        .style(button::primary)
+                        .on_press_maybe(valid.then_some(editor(EditorMessage::Save))),
+                );
+            return container(row![titles, actions].spacing(space::MD).align_y(Alignment::Center))
+                .padding([space::SM, space::LG])
+                .width(Length::Fill)
+                .into();
+        }
         let mut actions = row![
             row![mode("Tracks", DetailMode::Tracks), mode("Lyrics", DetailMode::Lyrics)].spacing(2),
             button(text("Chords").size(size::CALLOUT))
@@ -103,6 +127,7 @@ impl App {
                 .padding([space::XS, space::SM])
                 .on_press(Message::ToggleChords),
             separate,
+            export_menu(self, song.id),
             pick_list(playlists, None::<PlaylistChoice>, Message::AddToPlaylist)
                 .placeholder("Add to Playlist…")
                 .text_size(size::CALLOUT)
@@ -111,6 +136,15 @@ impl App {
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center);
+        if self.detail_mode == DetailMode::Lyrics && separated {
+            let edit = self.can_edit_lyrics(song.id).then_some(Message::Editor(EditorMessage::Start));
+            actions = actions.push(
+                button(text("Edit").size(size::CALLOUT))
+                    .style(style::toggle_button(false))
+                    .padding([space::XS, space::SM])
+                    .on_press_maybe(edit),
+            );
+        }
         if let Page::Playlist(playlist) = self.page {
             actions = actions.push(tool("Remove from Playlist", Message::RemoveFromPlaylist(playlist, song.id)));
         }
@@ -360,4 +394,40 @@ mod tests {
         assert_eq!(minutes_seconds(125.4), "2 min 05 s");
         assert_eq!(minutes_seconds(45.0), "45 s");
     }
+}
+
+/// What the Export menu offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportChoice {
+    Audio,
+    LyricsPdf,
+}
+
+impl std::fmt::Display for ExportChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ExportChoice::Audio => "Tracks or Mix…",
+            ExportChoice::LyricsPdf => "Lyrics as PDF…",
+        })
+    }
+}
+
+/// Export: the tracks or the mix, and the lyrics as a PDF, when the song has them.
+fn export_menu(app: &App, song: Uuid) -> Element<'_, Message> {
+    let mut choices = Vec::new();
+    if app.can_export(song) {
+        choices.push(ExportChoice::Audio);
+    }
+    if app.can_export_pdf(song) {
+        choices.push(ExportChoice::LyricsPdf);
+    }
+    pick_list(choices, None::<ExportChoice>, move |choice| match choice {
+        ExportChoice::Audio => Message::OpenExport(song),
+        ExportChoice::LyricsPdf => Message::OpenPdf(song),
+    })
+    .placeholder("Export…")
+    .text_size(size::CALLOUT)
+    .width(100)
+    .style(style::menu)
+    .into()
 }

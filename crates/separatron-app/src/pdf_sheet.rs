@@ -1,0 +1,326 @@
+//! Export Lyrics as PDF: the options beside a preview of the pages, redrawn at each change, then
+//! Export. Port of the Mac app's `LyricsPDFSheet`.
+
+use crate::dialogs::buttons;
+use crate::lyrics_pdf::{self, Paper, PdfDocument, PdfOptions};
+use crate::style::{self, size, space};
+use crate::{App, Message, blocking};
+use iced::widget::{
+    Column, button, checkbox, column, container, image, pick_list, responsive, row, rule, scrollable, slider,
+    space as gap, text,
+};
+use iced::{Alignment, Element, Length, Task};
+use separatron_core::{ChordRules, ExportNaming, LyricsFile};
+use std::path::PathBuf;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// Pixels per point in the pictures of the pages.
+const PREVIEW_SCALE: f32 = 2.0;
+const ZOOMS: [f32; 8] = [0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.5, 2.0];
+
+/// How large the preview shows the pages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Zoom {
+    /// As wide as the preview (at first).
+    PageWidth,
+    /// A whole page in the preview.
+    WholePage,
+    /// Points to pixels.
+    Scale(f32),
+}
+
+pub struct PdfState {
+    title: String,
+    artist: String,
+    lines: Arc<Vec<separatron_core::LyricLine>>,
+    chords: Arc<Vec<separatron_core::ChordSpan>>,
+    /// The PDF as last drawn, and the pictures of its pages.
+    document: Option<Arc<PdfDocument>>,
+    pages: Vec<image::Handle>,
+    /// Counts the drawings asked for: an older one coming back late is dropped.
+    generation: u64,
+    zoom: Zoom,
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum PdfMessage {
+    Columns(usize),
+    FontSize(f32),
+    BoldChords(bool),
+    TopMargin(i32),
+    BottomMargin(i32),
+    Paper(Paper),
+    Rendered(u64, Arc<PdfDocument>, Vec<image::Handle>),
+    ZoomIn,
+    ZoomOut,
+    ToggleWholePage,
+    Export,
+    Chosen(Option<PathBuf>),
+    Saved(Result<(), String>),
+}
+
+impl std::fmt::Debug for PdfDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PdfDocument({} pages)", self.pages)
+    }
+}
+
+impl App {
+    pub(crate) fn can_export_pdf(&self, song: Uuid) -> bool {
+        self.song(song).is_some_and(|_| self.library.folder(song).lyrics().exists()) && !self.snapshot.is_busy(song)
+    }
+
+    pub(crate) fn open_pdf(&mut self, id: Uuid) -> Task<Message> {
+        let Some(song) = self.song(id) else { return Task::none() };
+        if !self.can_export_pdf(id) {
+            return Task::none();
+        }
+        let folder = self.library.folder(id);
+        let lines = LyricsFile::load(&folder.lyrics()).map(|lyrics| lyrics.lines).unwrap_or_default();
+        let chords = ChordRules::load(&folder.chords())
+            .map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST))
+            .unwrap_or_default();
+        self.dialog = Some(crate::Dialog::Pdf(Box::new(PdfState {
+            title: song.title.clone(),
+            artist: song.artist.clone(),
+            lines: Arc::new(lines),
+            chords: Arc::new(chords),
+            document: None,
+            pages: Vec::new(),
+            generation: 0,
+            zoom: Zoom::PageWidth,
+            error: None,
+        })));
+        self.render_pdf()
+    }
+
+    /// Draws the PDF and its pages again, off the window's thread.
+    fn render_pdf(&mut self) -> Task<Message> {
+        let Some(crate::Dialog::Pdf(state)) = &mut self.dialog else { return Task::none() };
+        state.generation += 1;
+        let generation = state.generation;
+        let (title, artist) = (state.title.clone(), state.artist.clone());
+        let (lines, chords, options) = (Arc::clone(&state.lines), Arc::clone(&state.chords), self.pdf_options);
+        Task::perform(
+            blocking(move || {
+                let document = lyrics_pdf::make(&title, &artist, &lines, &chords, &options);
+                let pages = lyrics_pdf::render(&document.data, PREVIEW_SCALE)
+                    .into_iter()
+                    .map(|(width, height, pixels)| image::Handle::from_rgba(width, height, pixels))
+                    .collect();
+                (Arc::new(document), pages)
+            }),
+            move |result| match result {
+                Some((document, pages)) => Message::Pdf(PdfMessage::Rendered(generation, document, pages)),
+                None => Message::Nothing,
+            },
+        )
+    }
+
+    pub(crate) fn handle_pdf(&mut self, message: PdfMessage) -> Task<Message> {
+        let Some(crate::Dialog::Pdf(state)) = &mut self.dialog else { return Task::none() };
+        let options = &mut self.pdf_options;
+        let step = margin_step(options.paper);
+        let (low, high) = PdfOptions::MARGINS;
+        match message {
+            PdfMessage::Columns(columns) => options.columns = columns,
+            PdfMessage::FontSize(value) => {
+                options.font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
+            }
+            PdfMessage::BoldChords(on) => options.bold_chords = on,
+            PdfMessage::TopMargin(delta) => {
+                options.top_margin = on_step(options.top_margin + delta as f32 * step, step).clamp(low, high);
+            }
+            PdfMessage::BottomMargin(delta) => {
+                options.bottom_margin = on_step(options.bottom_margin + delta as f32 * step, step).clamp(low, high);
+            }
+            PdfMessage::Paper(paper) => options.paper = paper,
+            PdfMessage::Rendered(generation, document, pages) => {
+                if generation == state.generation {
+                    state.document = Some(document);
+                    state.pages = pages;
+                }
+                return Task::none();
+            }
+            PdfMessage::ZoomIn | PdfMessage::ZoomOut => {
+                let now = match state.zoom {
+                    Zoom::Scale(scale) => scale,
+                    _ => 0.75,
+                };
+                let next = if matches!(message, PdfMessage::ZoomIn) {
+                    ZOOMS.iter().copied().find(|zoom| *zoom > now + 0.01)
+                } else {
+                    ZOOMS.iter().rev().copied().find(|zoom| *zoom < now - 0.01)
+                };
+                state.zoom = Zoom::Scale(next.unwrap_or(now));
+                return Task::none();
+            }
+            PdfMessage::ToggleWholePage => {
+                state.zoom = if state.zoom == Zoom::WholePage { Zoom::PageWidth } else { Zoom::WholePage };
+                return Task::none();
+            }
+            PdfMessage::Export => {
+                let name = format!("{}.pdf", ExportNaming::safe(&state.title));
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_can_create_directories(true)
+                    .add_filter("PDF", &["pdf"])
+                    .set_file_name(name);
+                return Task::perform(
+                    async move { dialog.save_file().await.map(|file| file.path().to_owned()) },
+                    |path| Message::Pdf(PdfMessage::Chosen(path)),
+                );
+            }
+            PdfMessage::Chosen(None) => return Task::none(),
+            PdfMessage::Chosen(Some(path)) => {
+                let Some(document) = state.document.clone() else { return Task::none() };
+                return Task::perform(
+                    blocking(move || std::fs::write(path, &document.data).map_err(|error| error.to_string())),
+                    |result| Message::Pdf(PdfMessage::Saved(result.unwrap_or(Err(String::new())))),
+                );
+            }
+            PdfMessage::Saved(Ok(())) => {
+                self.dialog = None;
+                return Task::none();
+            }
+            PdfMessage::Saved(Err(error)) => {
+                state.error = Some(error);
+                return Task::none();
+            }
+        }
+        self.render_pdf()
+    }
+
+    pub(crate) fn pdf_sheet<'a>(&'a self, state: &'a PdfState) -> Element<'a, Message> {
+        let options = &self.pdf_options;
+        let on = Message::Pdf;
+        let choice = |label: &'static str, columns: usize| {
+            button(text(label).size(size::CALLOUT))
+                .style(if options.columns == columns { button::primary } else { button::secondary })
+                .on_press(on(PdfMessage::Columns(columns)))
+        };
+        let stepper = |label: &'static str, value: String, minus: PdfMessage, plus: PdfMessage| {
+            row![
+                text(label).width(Length::Fill),
+                button(text("−")).style(button::secondary).padding([0.0, space::SM]).on_press(on(minus)),
+                text(value).width(64).align_x(Alignment::Center),
+                button(text("+")).style(button::secondary).padding([0.0, space::SM]).on_press(on(plus)),
+            ]
+            .spacing(space::XS)
+            .align_y(Alignment::Center)
+        };
+        let pages_text = match &state.document {
+            Some(document) if document.pages == 1 => "Fits on one page.".to_owned(),
+            Some(document) => format!("{} pages.", document.pages),
+            None => String::new(),
+        };
+        let form = column![
+            text(format!("“{}”", state.title)).size(size::HEADLINE),
+            row![text("Columns").width(Length::Fill), row![choice("One", 1), choice("Two", 2)].spacing(space::XS)]
+                .align_y(Alignment::Center),
+            stepper(
+                "Font Size",
+                format!("{} pt", options.font_size),
+                PdfMessage::FontSize(options.font_size - 1.0),
+                PdfMessage::FontSize(options.font_size + 1.0),
+            ),
+            slider(PdfOptions::FONT_SIZES.0..=PdfOptions::FONT_SIZES.1, options.font_size, |value| {
+                Message::Pdf(PdfMessage::FontSize(value))
+            })
+            .step(1.0_f32),
+            checkbox(options.bold_chords).label("Bold Chords").on_toggle(|on| Message::Pdf(PdfMessage::BoldChords(on))),
+            stepper(
+                "Top Margin",
+                margin_text(options.top_margin, options.paper),
+                PdfMessage::TopMargin(-1),
+                PdfMessage::TopMargin(1)
+            ),
+            stepper(
+                "Bottom Margin",
+                margin_text(options.bottom_margin, options.paper),
+                PdfMessage::BottomMargin(-1),
+                PdfMessage::BottomMargin(1)
+            ),
+            row![
+                text("Paper").width(Length::Fill),
+                pick_list(Paper::ALL, Some(options.paper), |paper| Message::Pdf(PdfMessage::Paper(paper)))
+                    .text_size(size::CALLOUT),
+            ]
+            .align_y(Alignment::Center),
+            text(pages_text).size(size::CALLOUT).style(style::secondary_text),
+        ]
+        .spacing(space::LG)
+        .width(288)
+        .padding(space::XL);
+        let whole = state.zoom == Zoom::WholePage;
+        let mut bar = row![
+            button(text("−").size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomOut)),
+            button(text("+").size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomIn)),
+            button(text(if whole { "Page Width" } else { "Whole Page" }).size(size::CALLOUT))
+                .style(button::secondary)
+                .on_press(on(PdfMessage::ToggleWholePage)),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        if let Some(error) = &state.error {
+            bar = bar.push(text(format!("⚠ {error}")).style(style::secondary_text));
+        }
+        let export = state.document.as_ref().filter(|document| document.pages > 0).map(|_| on(PdfMessage::Export));
+        let bar = bar
+            .push(container(buttons(Some(("Cancel", Message::CloseDialog)), ("Export…", export))).width(Length::Fill));
+        let content = column![
+            row![form, rule::vertical(1), self.pdf_preview(state)].height(Length::Fill),
+            rule::horizontal(1),
+            container(bar).padding(space::LG),
+        ];
+        container(content).width(920).height(720).style(style::dialog).into()
+    }
+
+    /// The pages one under the other, on a gray ground.
+    fn pdf_preview<'a>(&'a self, state: &'a PdfState) -> Element<'a, Message> {
+        let (paper_width, paper_height) = self.pdf_options.paper.size();
+        let zoom = state.zoom;
+        let pages = state.pages.clone();
+        let preview = responsive(move |bounds| {
+            let room = (bounds.width - space::LG * 2.0).max(100.0);
+            let width = match zoom {
+                Zoom::PageWidth => room,
+                Zoom::WholePage => room.min((bounds.height - space::LG * 2.0).max(100.0) * paper_width / paper_height),
+                Zoom::Scale(scale) => paper_width * scale,
+            };
+            let list = pages.iter().fold(Column::new().spacing(space::LG).align_x(Alignment::Center), |list, page| {
+                list.push(container(image(page.clone()).width(width)).style(style::page))
+            });
+            scrollable(container(list).padding(space::LG).center_x(Length::Fill))
+                .direction(scrollable::Direction::Both {
+                    vertical: scrollable::Scrollbar::default(),
+                    horizontal: scrollable::Scrollbar::default(),
+                })
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        });
+        let ground = container(preview).width(Length::Fill).height(Length::Fill).style(style::preview_ground);
+        if state.pages.is_empty() { container(gap()).width(Length::Fill).into() } else { ground.into() }
+    }
+}
+
+/// One step of the margins: 5 mm, or a quarter inch.
+fn margin_step(paper: Paper) -> f32 {
+    if paper.is_metric() { 5.0 * 72.0 / 25.4 } else { 18.0 }
+}
+
+/// Rounds a margin to whole steps.
+fn on_step(points: f32, step: f32) -> f32 {
+    (points / step).round() * step
+}
+
+fn margin_text(points: f32, paper: Paper) -> String {
+    if paper.is_metric() {
+        format!("{} mm", (points * 25.4 / 72.0 / 5.0).round() * 5.0)
+    } else {
+        let inches = (points / 72.0 * 4.0).round() / 4.0;
+        format!("{inches} in")
+    }
+}

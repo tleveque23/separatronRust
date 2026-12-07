@@ -117,6 +117,10 @@ impl App {
     /// The lyrics page of a separated song.
     pub(crate) fn lyrics_page<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
         let body: Element<'a, Message> = match &self.texts.lyrics {
+            _ if self.is_editing(song.id) => match &self.editing {
+                Some(editing) => self.lyrics_editor(editing),
+                None => Space::new().into(),
+            },
             Some(lyrics) if !self.texts.rows.is_empty() => self.lyrics_content(lyrics),
             lyrics => {
                 if self.snapshot.is_finding_lyrics(song.id) {
