@@ -214,7 +214,7 @@ impl Mixer {
         self.state = self.player.state();
     }
 
-    fn duration(&self) -> f64 {
+    pub fn duration(&self) -> f64 {
         if self.state.duration > 0.0 { self.state.duration } else { self.fallback_duration }
     }
 

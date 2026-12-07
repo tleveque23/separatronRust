@@ -16,6 +16,7 @@ separatron-engine.workspace = true
 separatron-library.workspace = true
 separatron-audio.workspace = true
 uuid.workspace = true
+unicode-segmentation.workspace = true
 tokio-util.workspace = true
 tokio.workspace = true
 iced.workspace = true

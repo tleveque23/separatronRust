@@ -228,6 +228,11 @@ impl<M> Program<M> for Ruler<M> {
             while time <= self.view.end {
                 let x = ((time - self.view.start) / visible) as f32 * bounds.width;
                 frame.fill_rectangle(Point::new(x, bounds.height - space::SM), Size::new(1.0, space::SM), color);
+                // A label that would run past the right edge is left out.
+                if x + 40.0 > bounds.width {
+                    time += step;
+                    continue;
+                }
                 let label = if step < 1.0 { format!("{time:.1}") } else { MixRules::timecode(time) };
                 frame.fill_text(canvas::Text {
                     content: label,

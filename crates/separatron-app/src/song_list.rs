@@ -7,6 +7,30 @@ use iced::{Alignment, Element, Length};
 use separatron_core::SeparationState;
 use separatron_library::Song;
 
+/// About how many characters fit on the first line of a row.
+const ROW_CHARACTERS: usize = 26;
+
+/// The title and artist cut to about `limit` characters together, with an ellipsis: the artist first.
+pub fn shorten(title: &str, artist: &str, limit: usize) -> (String, String) {
+    let count = |text: &str| separatron_core::text::char_count(text);
+    let cut = |text: &str, keep: usize| -> String {
+        if count(text) <= keep {
+            return text.to_owned();
+        }
+        use unicode_segmentation::UnicodeSegmentation;
+        let kept: String = text.graphemes(true).take(keep.saturating_sub(1)).collect();
+        format!("{}…", kept.trim_end())
+    };
+    let title_count = count(title);
+    if title_count + count(artist) + 3 <= limit {
+        return (title.to_owned(), artist.to_owned());
+    }
+    if title_count + 3 + 6 <= limit && !artist.is_empty() {
+        return (title.to_owned(), cut(artist, limit - title_count - 3));
+    }
+    (cut(title, limit), String::new())
+}
+
 /// The search field, for Ctrl/⌘ F.
 pub const SEARCH_FIELD: &str = "search";
 
@@ -77,12 +101,13 @@ impl App {
 
     fn song_row<'a>(&self, song: &'a Song) -> Element<'a, Message> {
         let selected = self.selection == Some(song.id);
-        let mut first = row![text(song.title.as_str()).wrapping(text::Wrapping::None).style(style::row_text(selected))]
-            .spacing(space::XS);
-        if !song.artist.is_empty() {
+        let (title, artist) = shorten(&song.title, &song.artist, ROW_CHARACTERS);
+        let mut first =
+            row![text(title).wrapping(text::Wrapping::None).style(style::row_text(selected))].spacing(space::XS);
+        if !artist.is_empty() {
             first = first
                 .push(text("·").style(style::row_secondary(selected)))
-                .push(text(song.artist.as_str()).wrapping(text::Wrapping::None).style(style::row_secondary(selected)));
+                .push(text(artist).wrapping(text::Wrapping::None).style(style::row_secondary(selected)));
         }
         let second = row![
             text(crate::duration_label(song.duration)).size(size::CALLOUT).style(style::row_secondary(selected)),
@@ -159,4 +184,26 @@ pub fn unavailable<'a>(
             content.push(gap().height(space::XS)).push(button(text(label)).style(button::primary).on_press(message));
     }
     center(content).padding(space::LG).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten;
+
+    #[test]
+    fn long_titles_and_artists_are_cut_with_an_ellipsis() {
+        assert_eq!(shorten("Take Five", "Dave Brubeck", 30), ("Take Five".into(), "Dave Brubeck".into()));
+        assert_eq!(
+            shorten("Au pays des sapins géants", "Les Cowboys Fringants", 30),
+            ("Au pays des sapins géants".into(), String::new())
+        );
+        assert_eq!(
+            shorten("High Hope Solo", "Pink Floyd and Friends", 30),
+            ("High Hope Solo".into(), "Pink Floyd a…".into())
+        );
+        assert_eq!(
+            shorten("A very very long title that never ends", "", 20),
+            ("A very very long ti…".into(), String::new())
+        );
+    }
 }

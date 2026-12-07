@@ -361,7 +361,18 @@ impl App {
     /// Loads the selected song in the player when it, its state, or its tracks changed.
     fn refresh_player(&mut self) -> Task<Message> {
         let song = self.selected_song().cloned();
-        self.mixer.show(song.as_ref(), &self.library).map(Message::Mixer)
+        let task = self.mixer.show(song.as_ref(), &self.library).map(Message::Mixer);
+        // A song saved without its length (an older import) gets the one the player read.
+        let duration = self.mixer.duration();
+        if let Some(song) = song
+            && song.duration <= 0.0
+            && duration > 0.0
+            && let Some(saved) = self.songs.iter_mut().find(|other| other.id == song.id)
+        {
+            saved.duration = duration;
+            let _ = self.library.update_song(saved);
+        }
+        task
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {

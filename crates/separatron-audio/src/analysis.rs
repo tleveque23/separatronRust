@@ -100,7 +100,7 @@ pub fn build_peaks(path: &Path) -> Result<Peaks, AudioError> {
         }
         left.clear();
         right.clear();
-        for frame in block[..2 * frames].chunks_exact(2) {
+        for frame in block[..2 * frames].as_chunks::<2>().0 {
             left.push(frame[0]);
             right.push(frame[1]);
         }
