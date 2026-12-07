@@ -12,9 +12,9 @@ pub const RENAME_FIELD: &str = "playlist-name";
 impl App {
     pub(crate) fn sidebar(&self) -> Element<'_, Message> {
         let mut list = Column::new().spacing(space::XS).push(section(t("Library")));
-        list = list.push(self.page_row(Page::All, "♫", t("All"), self.songs.len()));
+        list = list.push(self.page_row(Page::All, crate::icons::LIST_MUSIC, t("All"), self.songs.len()));
         let recent = self.songs.iter().filter(|song| song.is_recent(separatron_library::now())).count();
-        list = list.push(self.page_row(Page::Recent, "◷", t("Recent"), recent));
+        list = list.push(self.page_row(Page::Recent, crate::icons::CLOCK, t("Recent"), recent));
         if !self.playlists.is_empty() {
             list = list.push(gap().height(space::SM)).push(section(t("Playlists")));
             for playlist in &self.playlists {
@@ -26,15 +26,22 @@ impl App {
                         .on_submit(Message::RenameSubmitted)
                         .padding([space::XS, space::SM])
                         .into(),
-                    _ => self.page_row(Page::Playlist(playlist.id), "▤", &playlist.name, count),
+                    _ => self.page_row(Page::Playlist(playlist.id), crate::icons::MUSIC, &playlist.name, count),
                 };
                 list = list.push(row);
             }
         }
-        let new_playlist = button(text(t("+ New Playlist")).size(size::CALLOUT))
-            .style(style::toolbar)
-            .padding([space::XS, space::SM])
-            .on_press(Message::NewPlaylist);
+        let new_playlist = button(
+            row![
+                crate::icons::icon(crate::icons::PLUS, 14.0),
+                text(t("New Playlist")).size(size::CALLOUT).wrapping(text::Wrapping::None)
+            ]
+            .spacing(space::XS)
+            .align_y(Alignment::Center),
+        )
+        .style(style::toolbar)
+        .padding([space::XS, space::SM])
+        .on_press(Message::NewPlaylist);
         column![
             scrollable(container(list).padding(space::SM)).height(Length::Fill),
             container(new_playlist).padding(space::SM),
@@ -42,10 +49,10 @@ impl App {
         .into()
     }
 
-    fn page_row<'a>(&self, page: Page, icon: &'a str, title: &'a str, count: usize) -> Element<'a, Message> {
+    fn page_row<'a>(&self, page: Page, icon: char, title: &'a str, count: usize) -> Element<'a, Message> {
         let selected = self.page == page;
         let label = row![
-            text(icon).width(18).style(style::row_text(selected)),
+            crate::icons::icon(icon, 16.0).style(style::row_text(selected)),
             text(title).wrapping(text::Wrapping::None).width(Length::Fill).style(style::row_text(selected)),
             text(count.to_string()).size(size::CALLOUT).style(style::row_secondary(selected)),
         ]

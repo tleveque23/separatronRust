@@ -28,7 +28,6 @@ pub mod size {
     pub const CALLOUT: f32 = 13.0;
     pub const HEADLINE: f32 = 16.0;
     pub const TITLE: f32 = 20.0;
-    pub const LARGE_TITLE: f32 = 26.0;
 }
 
 /// Widths of the window's columns.
@@ -184,6 +183,82 @@ pub fn toggle_button(on: bool) -> impl Fn(&Theme, button::Status) -> button::Sty
         let mut style = toolbar(theme, status);
         style.border = Border { color: palette.background.strong.color, width: 1.0, radius: radius::SMALL.into() };
         style
+    }
+}
+
+/// An icon toggle (Loop, Chords, the inspector): the icon in the accent on a light accent fill while on.
+pub fn icon_toggle(on: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut style = toolbar(theme, status);
+        if on {
+            let palette = theme.extended_palette();
+            let accent = palette.primary.base.color;
+            style.text_color = if status == button::Status::Disabled { accent.scale_alpha(0.35) } else { accent };
+            let alpha = if matches!(status, button::Status::Hovered | button::Status::Pressed) { 0.24 } else { 0.14 };
+            style.background = Some(Background::Color(accent.scale_alpha(alpha)));
+        }
+        style
+    }
+}
+
+/// Play or pause: a circle filled with the accent.
+pub fn play_button(theme: &Theme, status: button::Status, radius: f32) -> button::Style {
+    let palette = theme.extended_palette();
+    let (fill, alpha) = match status {
+        button::Status::Hovered => (palette.primary.strong.color, 1.0),
+        button::Status::Pressed => (palette.primary.strong.color, 0.85),
+        button::Status::Disabled => (palette.primary.base.color, 0.35),
+        button::Status::Active => (palette.primary.base.color, 1.0),
+    };
+    button::Style {
+        background: Some(Background::Color(fill.scale_alpha(alpha))),
+        text_color: palette.primary.base.text.scale_alpha(alpha),
+        border: Border { radius: radius.into(), ..Default::default() },
+        ..Default::default()
+    }
+}
+
+/// A segment of a segmented control (Tracks | Lyrics): the chosen one filled, the others plain, in one outline.
+pub fn segment(on: bool, first: bool, last: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let palette = theme.extended_palette();
+        let r = radius::SMALL + 2.0;
+        let radius = iced::border::Radius {
+            top_left: if first { r } else { 0.0 },
+            bottom_left: if first { r } else { 0.0 },
+            top_right: if last { r } else { 0.0 },
+            bottom_right: if last { r } else { 0.0 },
+        };
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (background, text_color) = if on {
+            (palette.background.strong.color, palette.background.base.text)
+        } else if hovered {
+            (palette.background.weak.color, palette.background.base.text)
+        } else {
+            (palette.background.base.color, palette.background.base.text)
+        };
+        let text_color = if status == button::Status::Disabled { text_color.scale_alpha(0.35) } else { text_color };
+        button::Style {
+            background: Some(Background::Color(background)),
+            text_color,
+            border: Border { color: palette.background.strong.color, width: 1.0, radius },
+            ..Default::default()
+        }
+    }
+}
+
+/// A popover: a raised box with a shadow (the track controls, a toolbar menu).
+pub fn popover(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style {
+        background: Some(Background::Color(palette.background.base.color)),
+        border: Border { color: palette.background.strong.color, width: 1.0, radius: radius::MEDIUM.into() },
+        shadow: iced::Shadow {
+            color: Color::BLACK.scale_alpha(0.25),
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 16.0,
+        },
+        ..Default::default()
     }
 }
 

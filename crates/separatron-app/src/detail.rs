@@ -2,20 +2,49 @@
 //! when it has no tracks yet. And the inspector beside it: title, artist, notes, information.
 
 use crate::i18n::t;
+use crate::icons;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
-use crate::{App, Message, Page};
+use crate::{App, Message};
 use iced::widget::{
-    Column, button, center, column, container, pick_list, progress_bar, row, rule, scrollable, space as gap, text,
-    text_editor, text_input,
+    Column, button, center, column, container, progress_bar, row, rule, scrollable, space as gap, text, text_editor,
+    text_input,
 };
 use iced::{Alignment, Element, Length};
 use separatron_core::{SeparationPreset, SeparationState};
 use separatron_engine::EngineStatus;
 use separatron_library::Song;
 use uuid::Uuid;
+
+/// The toolbar's height.
+pub const TOOLBAR_HEIGHT: f32 = 52.0;
+
+/// A menu of the toolbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolbarMenu {
+    Separate,
+}
+
+/// Tracks or Lyrics: icons in one outline, like the Mac app's segmented picker.
+fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
+    let segment = |glyph: char, tip: &'a str, this: DetailMode, first: bool| {
+        iced::widget::tooltip(
+            button(icons::icon(glyph, 16.0))
+                .padding([5.0, 12.0])
+                .style(style::segment(mode == this, first, !first))
+                .on_press_maybe(enabled.then_some(Message::ShowDetail(this))),
+            container(text(tip).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+            iced::widget::tooltip::Position::Bottom,
+        )
+    };
+    row![
+        segment(icons::SLIDERS, t("Show the tracks (Ctrl/⌘ 1)"), DetailMode::Tracks, true),
+        segment(icons::QUOTE, t("Show the lyrics with their chords (Ctrl/⌘ 2)"), DetailMode::Lyrics, false),
+    ]
+    .into()
+}
 
 /// A preset in the Separate menu.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -64,7 +93,11 @@ impl App {
             _ => column![self.mixer.transport().map(Message::Mixer), rule::horizontal(1), self.separate_view(song),]
                 .into(),
         };
-        column![self.toolbar(song), rule::horizontal(1), body].into()
+        let page = column![self.toolbar(song), rule::horizontal(1), body];
+        match self.toolbar_overlay(song) {
+            Some(menu) => iced::widget::stack![page, menu].into(),
+            None => page.into(),
+        }
     }
 
     fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
@@ -74,38 +107,15 @@ impl App {
         ]
         .width(Length::Fill)
         .clip(true);
-        let separate: Element<'_, Message> = if self.snapshot.is_busy(song.id) {
-            tool(t("Cancel Separation"), Message::CancelSeparation(song.id))
-        } else {
-            pick_list(SeparationPreset::ALL.map(PresetChoice), None::<PresetChoice>, Message::SeparateWith)
-                .placeholder(t("Separate…"))
-                .text_size(size::CALLOUT)
-                .width(112)
-                .style(style::menu)
-                .into()
-        };
-        let mut playlists: Vec<PlaylistChoice> = self
-            .playlists
-            .iter()
-            .filter(|playlist| !self.playlist_songs.get(&playlist.id).is_some_and(|ids| ids.contains(&song.id)))
-            .map(|playlist| PlaylistChoice { id: Some(playlist.id), name: playlist.name.clone() })
-            .collect();
-        playlists.push(PlaylistChoice { id: None, name: t("New Playlist with Song").to_owned() });
         let separated = song.state == SeparationState::Separated;
-        let mode = |label: &'static str, mode: DetailMode| {
-            button(text(label).size(size::CALLOUT))
-                .style(style::toggle_button(self.detail_mode == mode))
-                .padding([space::XS, space::SM])
-                .on_press_maybe(separated.then_some(Message::ShowDetail(mode)))
-        };
-        if self.is_editing(song.id) {
+        let actions: Element<'a, Message> = if self.is_editing(song.id) {
             let valid = self.editing.as_ref().is_some_and(|editing| editing.draft.is_valid());
             let editor = |message: EditorMessage| Message::Editor(message);
             let mut actions = row![].spacing(space::SM).align_y(Alignment::Center);
             if self.has_original(song.id) {
                 actions = actions.push(tool(t("Revert to Original…"), editor(EditorMessage::RequestRevert)));
             }
-            actions = actions
+            actions
                 .push(
                     button(text(t("Cancel")).size(size::CALLOUT))
                         .style(button::secondary)
@@ -115,52 +125,110 @@ impl App {
                     button(text(t("Save")).size(size::CALLOUT))
                         .style(button::primary)
                         .on_press_maybe(valid.then_some(editor(EditorMessage::Save))),
-                );
-            return container(row![titles, actions].spacing(space::MD).align_y(Alignment::Center))
-                .padding([space::SM, space::LG])
-                .width(Length::Fill)
-                .into();
-        }
-        let mut actions = row![
-            row![mode(t("Tracks"), DetailMode::Tracks), mode(t("Lyrics"), DetailMode::Lyrics)].spacing(2),
-            button(text(t("Chords")).size(size::CALLOUT))
-                .style(style::toggle_button(self.show_chords))
-                .padding([space::XS, space::SM])
-                .on_press(Message::ToggleChords),
-            separate,
-            export_menu(self, song.id),
-            pick_list(playlists, None::<PlaylistChoice>, Message::AddToPlaylist)
-                .placeholder(t("Add to Playlist…"))
-                .text_size(size::CALLOUT)
-                .width(if crate::i18n::is_french() { 176 } else { 148 })
-                .style(style::menu),
-        ]
-        .spacing(space::SM)
-        .align_y(Alignment::Center);
-        if self.detail_mode == DetailMode::Lyrics && separated {
-            let edit = self.can_edit_lyrics(song.id).then_some(Message::Editor(EditorMessage::Start));
-            actions = actions.push(
-                button(text(t("Edit")).size(size::CALLOUT))
-                    .style(style::toggle_button(false))
-                    .padding([space::XS, space::SM])
-                    .on_press_maybe(edit),
-            );
-        }
-        if let Page::Playlist(playlist) = self.page {
-            actions = actions.push(tool(t("Remove from Playlist"), Message::RemoveFromPlaylist(playlist, song.id)));
-        }
-        actions = actions
-            .push(
-                button(text(t("Info")).size(size::CALLOUT))
-                    .style(style::toggle_button(self.show_inspector))
-                    .padding([space::XS, space::SM])
-                    .on_press(Message::ToggleInspector),
-            )
-            .push(tool(t("Delete…"), Message::RequestDelete(song.id)));
+                )
+                .into()
+        } else {
+            let mut actions =
+                row![mode_picker(self.detail_mode, separated)].spacing(space::SM).align_y(Alignment::Center);
+            if self.detail_mode == DetailMode::Lyrics && separated {
+                actions = actions
+                    .push(icons::button(
+                        icons::PENCIL,
+                        t("Edit the lyrics and chords (Ctrl/⌘ Alt E)"),
+                        self.can_edit_lyrics(song.id).then_some(Message::Editor(EditorMessage::Start)),
+                    ))
+                    .push(icons::button(
+                        icons::FILE_TEXT,
+                        t("Export the lyrics and chords as a PDF (Ctrl/⌘ Shift E)"),
+                        self.can_export_pdf(song.id).then_some(Message::OpenPdf(song.id)),
+                    ));
+            }
+            let separate = if self.snapshot.is_busy(song.id) {
+                icons::button(icons::STOP, t("Cancel Separation (Ctrl/⌘ .)"), Some(Message::CancelSeparation(song.id)))
+            } else {
+                icons::toggle(
+                    icons::LAYERS,
+                    t("Separate again with another preset"),
+                    self.toolbar_menu == Some(ToolbarMenu::Separate),
+                    Some(Message::ToolbarMenu(Some(ToolbarMenu::Separate))),
+                )
+            };
+            actions
+                .push(separate)
+                .push(icons::button(
+                    icons::SHARE,
+                    t("Export the tracks or the mix (Ctrl/⌘ E)"),
+                    self.can_export(song.id).then_some(Message::OpenExport(song.id)),
+                ))
+                .push(icons::toggle(
+                    icons::CHORDS,
+                    if self.show_chords {
+                        t("Hide the chords (Ctrl/⌘ Shift K)")
+                    } else {
+                        t("Show the chords under the tracks (Ctrl/⌘ Shift K)")
+                    },
+                    self.show_chords,
+                    Some(Message::ToggleChords),
+                ))
+                .push(icons::toggle(
+                    icons::PANEL_RIGHT,
+                    if self.show_inspector {
+                        t("Hide Inspector (Ctrl/⌘ I)")
+                    } else {
+                        t("Show Inspector (Ctrl/⌘ I)")
+                    },
+                    self.show_inspector,
+                    Some(Message::ToggleInspector),
+                ))
+                .into()
+        };
         container(row![titles, actions].spacing(space::MD).align_y(Alignment::Center))
-            .padding([space::SM, space::LG])
+            .padding([0.0, space::LG])
+            .height(TOOLBAR_HEIGHT)
+            .align_y(Alignment::Center)
             .width(Length::Fill)
             .into()
+    }
+
+    /// The Separate menu under its toolbar button: the presets, each with what it gives.
+    fn separate_menu<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let mut list = Column::new().width(320).spacing(2);
+        for preset in SeparationPreset::ALL {
+            let current = song.preset == Some(preset) && song.state == SeparationState::Separated;
+            let line = column![
+                text(t(preset.display_name())).size(size::CALLOUT),
+                text(t(preset.summary())).size(size::CAPTION).style(style::secondary_text),
+            ]
+            .spacing(2);
+            let line = row![icons::icon(if current { icons::CHECK } else { ' ' }, 14.0), line]
+                .spacing(space::SM)
+                .align_y(Alignment::Center);
+            list = list.push(
+                button(line)
+                    .width(Length::Fill)
+                    .padding([space::XS, space::SM])
+                    .style(crate::menu::item_style)
+                    .on_press(Message::ToolbarChoose(Box::new(Message::Separate(song.id, preset)))),
+            );
+        }
+        container(list).padding(space::XS).style(style::popover).into()
+    }
+
+    /// The toolbar's open menu over the page, under its button; a click elsewhere closes it.
+    fn toolbar_overlay<'a>(&'a self, song: &'a Song) -> Option<Element<'a, Message>> {
+        let menu = self.toolbar_menu?;
+        let content = match menu {
+            ToolbarMenu::Separate => self.separate_menu(song),
+        };
+        // Export, Chords and the inspector are to the right of Separate.
+        let right = space::LG + 3.0 * (icons::SIZE + 14.0) + 3.0 * space::SM;
+        let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::ToolbarMenu(None));
+        let placed = container(iced::widget::opaque(content))
+            .width(Length::Fill)
+            .align_right(Length::Fill)
+            .padding(iced::Padding::default().right(right).top(TOOLBAR_HEIGHT));
+        Some(iced::widget::stack![iced::widget::opaque(close), placed].into())
     }
 
     /// A song with no tracks yet, or whose separation failed.
@@ -407,40 +475,4 @@ mod tests {
         assert_eq!(minutes_seconds(125.4), "2 min 05 s");
         assert_eq!(minutes_seconds(45.0), "45 s");
     }
-}
-
-/// What the Export menu offers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExportChoice {
-    Audio,
-    LyricsPdf,
-}
-
-impl std::fmt::Display for ExportChoice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            ExportChoice::Audio => t("Tracks or Mix…"),
-            ExportChoice::LyricsPdf => t("Lyrics as PDF…"),
-        })
-    }
-}
-
-/// Export: the tracks or the mix, and the lyrics as a PDF, when the song has them.
-fn export_menu(app: &App, song: Uuid) -> Element<'_, Message> {
-    let mut choices = Vec::new();
-    if app.can_export(song) {
-        choices.push(ExportChoice::Audio);
-    }
-    if app.can_export_pdf(song) {
-        choices.push(ExportChoice::LyricsPdf);
-    }
-    pick_list(choices, None::<ExportChoice>, move |choice| match choice {
-        ExportChoice::Audio => Message::OpenExport(song),
-        ExportChoice::LyricsPdf => Message::OpenPdf(song),
-    })
-    .placeholder(t("Export…"))
-    .text_size(size::CALLOUT)
-    .width(112)
-    .style(style::menu)
-    .into()
 }

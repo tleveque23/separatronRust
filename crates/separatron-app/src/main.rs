@@ -8,6 +8,7 @@ mod export_sheet;
 mod files;
 mod fr;
 mod i18n;
+mod icons;
 mod lyrics_editor;
 mod lyrics_pdf;
 mod lyrics_view;
@@ -58,6 +59,7 @@ fn main() -> iced::Result {
         .title("Separatron")
         .subscription(Separatron::subscription)
         .theme(Separatron::theme)
+        .font(icons::FONT_BYTES)
         .window_size(Size::new(1440.0, 880.0))
         .run();
     // The engine's tools stop with the app; deleted songs go to the trash.
@@ -141,6 +143,12 @@ pub struct App {
     system_mode: iced::theme::Mode,
     /// The menu open in the menu bar.
     open_menu: Option<menu::MenuId>,
+    /// The menu open under a toolbar button.
+    toolbar_menu: Option<detail::ToolbarMenu>,
+    /// The track controls over the lyrics.
+    show_track_controls: bool,
+    /// The library column on the left.
+    show_sidebar: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -210,6 +218,12 @@ pub enum Message {
     Editor(EditorMessage),
     Settings(SettingsMessage),
     Menu(menu::MenuMessage),
+    /// Opens a toolbar menu, or closes it with `None`.
+    ToolbarMenu(Option<detail::ToolbarMenu>),
+    /// A toolbar menu's item: the menu closes, then this happens.
+    ToolbarChoose(Box<Message>),
+    ToggleTrackControls,
+    ToggleSidebar,
     Quit,
     FocusSearch,
     ShowInFolder(Uuid),
@@ -361,10 +375,13 @@ impl App {
             export_format: settings.export_format,
             pdf_options: settings.pdf_options(),
             editing: None,
+            show_sidebar: settings.show_sidebar,
             settings,
             settings_file,
             system_mode: iced::theme::Mode::None,
             open_menu: None,
+            toolbar_menu: None,
+            show_track_controls: false,
         };
         app.reload();
         app.read_models();
@@ -387,6 +404,7 @@ impl App {
         settings.show_chords = self.show_chords;
         settings.export_format = self.export_format;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
+        settings.show_sidebar = self.show_sidebar;
         settings.set_pdf_options(&self.pdf_options);
         if settings != self.settings || !self.settings_file.exists() && settings != Settings::default() {
             settings.save(&self.settings_file);
@@ -476,6 +494,8 @@ impl App {
     fn select(&mut self, id: Option<Uuid>) -> Task<Message> {
         if self.selection != id {
             self.separate_preset = None;
+            self.toolbar_menu = None;
+            self.show_track_controls = false;
         }
         self.selection = id;
         let song = self.selected_song().cloned();
@@ -830,6 +850,17 @@ impl App {
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
             Message::Menu(message) => return self.handle_menu(message),
+            Message::ToolbarMenu(menu) => {
+                self.toolbar_menu = if menu == self.toolbar_menu { None } else { menu };
+            }
+            Message::ToolbarChoose(message) => {
+                self.toolbar_menu = None;
+                return self.handle(*message);
+            }
+            Message::ToggleTrackControls => {
+                self.show_track_controls = !self.show_track_controls && self.mixer.has_tracks();
+            }
+            Message::ToggleSidebar => self.show_sidebar = !self.show_sidebar,
             Message::Quit => return iced::exit(),
             Message::FocusSearch => return iced::widget::operation::focus(song_list::SEARCH_FIELD),
             Message::ShowInFolder(id) => {
@@ -989,6 +1020,11 @@ impl App {
                 return self.update(Message::Pdf(zoom));
             }
         }
+        if key == Key::Named(Named::Escape) && (self.toolbar_menu.is_some() || self.show_track_controls) {
+            self.toolbar_menu = None;
+            self.show_track_controls = false;
+            return Task::none();
+        }
         if self.dialog.is_some() {
             return match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseDialog),
@@ -1017,6 +1053,7 @@ impl App {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
                 Key::Character("m" | "M") if modifiers.shift() => Some(Message::Mixer(MixerMessage::AllOff)),
+                Key::Character("s" | "S") if !modifiers.shift() => Some(Message::ToggleSidebar),
                 Key::Named(Named::Delete | Named::Backspace) => match self.page {
                     Page::Playlist(playlist) => song.map(|id| Message::RemoveFromPlaylist(playlist, id)),
                     _ => None,
@@ -1091,6 +1128,7 @@ impl App {
                 },
                 "r" | "R" if modifiers.shift() => self.selection.map(Message::ShowInFolder),
                 "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleDrums)),
+                "t" if self.detail_mode == DetailMode::Lyrics => Some(Message::ToggleTrackControls),
                 "m" | "M" if modifiers.shift() => Some(mixer(MixerMessage::AllOn)),
                 "l" => Some(mixer(MixerMessage::ToggleLoop)),
                 "[" => Some(mixer(MixerMessage::Slower)),
@@ -1113,13 +1151,17 @@ impl App {
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let mut columns = row![
-            container(self.sidebar()).width(style::width::SIDEBAR).height(Length::Fill).style(style::sidebar),
-            rule::vertical(1),
+        let mut columns = row![];
+        if self.show_sidebar {
+            columns = columns
+                .push(container(self.sidebar()).width(style::width::SIDEBAR).height(Length::Fill).style(style::sidebar))
+                .push(rule::vertical(1));
+        }
+        let mut columns = columns.push(row![
             container(self.song_list()).width(style::width::SONG_LIST).height(Length::Fill),
             rule::vertical(1),
             container(self.detail()).width(Length::Fill).height(Length::Fill),
-        ];
+        ]);
         if self.show_inspector {
             columns = columns
                 .push(rule::vertical(1))

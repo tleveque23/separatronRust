@@ -53,7 +53,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   General, Engine, Appearance; saved in `settings.json` beside the library; light, dark or the system's, and the
   accent colors of the Mac app's `Theme.swift`), `menu.rs` (the menu bar in the window: File, Edit, Song,
   Playback, Track, View; every action has an item and its shortcut, shown as ⌘ ⌥ ⇧ on a Mac), `i18n.rs` and
-  `fr.rs` (English and French, see Languages).
+  `fr.rs` (English and French, see Languages), `icons.rs` (Lucide icons, ISC, a subset in `fonts/lucide.ttf`, in
+  place of the Mac app's SF Symbols; the play button is a filled circle drawn on a canvas). The toolbar is the Mac
+  app's: Tracks | Lyrics, Edit and PDF on the Lyrics page, Separate (a menu under it), Export, Chords, inspector.
+  The library column hides (Ctrl+Alt+S, kept in the settings); the Lyrics page's Tracks button (Ctrl+T) opens the
+  track controls over the lyrics.
   Try it with real songs in a test library:
   `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:

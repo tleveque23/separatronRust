@@ -105,6 +105,11 @@ impl Builder {
         self
     }
 
+    fn entries_from(mut self, items: Vec<Option<Item>>) -> Self {
+        self.entries.extend(items);
+        self
+    }
+
     fn separator(mut self) -> Self {
         self.entries.push(None);
         self
@@ -128,6 +133,32 @@ impl App {
             }
         }
         iced::Task::none()
+    }
+
+    /// Add to Playlist: each playlist the song isn't in, then a new one with it.
+    fn add_to_playlist_items(&self, song: Option<uuid::Uuid>) -> Vec<Option<Item>> {
+        let Some(song) = song else { return Vec::new() };
+        let mut items = vec![None];
+        for playlist in &self.playlists {
+            if self.playlist_songs.get(&playlist.id).is_some_and(|ids| ids.contains(&song)) {
+                continue;
+            }
+            let choice = crate::detail::PlaylistChoice { id: Some(playlist.id), name: playlist.name.clone() };
+            items.push(Some(Item {
+                label: crate::tr!("Add to “{name}”", name = playlist.name),
+                shortcut: String::new(),
+                message: Some(Message::AddToPlaylist(choice)),
+                checked: None,
+            }));
+        }
+        let choice = crate::detail::PlaylistChoice { id: None, name: t("New Playlist with Song").to_owned() };
+        items.push(Some(Item {
+            label: t("New Playlist with Song").to_owned(),
+            shortcut: String::new(),
+            message: Some(Message::AddToPlaylist(choice)),
+            checked: None,
+        }));
+        items
     }
 
     fn entries(&self, menu: MenuId) -> Vec<Option<Item>> {
@@ -169,11 +200,13 @@ impl App {
                 .separator()
                 .item(t("Delete Song…"), "Delete", id.map(Message::RequestDelete))
                 .item(t("Show in Folder"), "Ctrl+Shift+R", id.map(Message::ShowInFolder))
+                .separator()
                 .item(
                     t("Remove from Playlist"),
                     "Ctrl+Alt+Delete",
                     playlist.zip(id).map(|(playlist, id)| Message::RemoveFromPlaylist(playlist, id)),
-                ),
+                )
+                .entries_from(self.add_to_playlist_items(id)),
             MenuId::Song => {
                 let mut builder = builder
                     .item(
@@ -292,6 +325,18 @@ impl App {
                 .item(t("Zoom In"), "Ctrl++", when(tracks, Message::Mixer(MixerMessage::ZoomIn)))
                 .item(t("Zoom Out"), "Ctrl+-", when(tracks, Message::Mixer(MixerMessage::ZoomOut)))
                 .separator()
+                .toggle(
+                    t("Track Controls"),
+                    "Ctrl+T",
+                    self.show_track_controls,
+                    when(tracks && self.detail_mode == DetailMode::Lyrics, Message::ToggleTrackControls),
+                )
+                .separator()
+                .item(
+                    if self.show_sidebar { t("Hide Library") } else { t("Show Library") },
+                    "Ctrl+Alt+S",
+                    Some(Message::ToggleSidebar),
+                )
                 .item(
                     if self.show_inspector { t("Hide Inspector") } else { t("Show Inspector") },
                     "Ctrl+I",
@@ -386,7 +431,7 @@ fn title_style(theme: &Theme, status: button::Status, open: bool) -> button::Sty
     }
 }
 
-fn item_style(theme: &Theme, status: button::Status) -> button::Style {
+pub(crate) fn item_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
     match status {
         button::Status::Hovered | button::Status::Pressed => button::Style {
