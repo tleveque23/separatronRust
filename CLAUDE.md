@@ -83,12 +83,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   ubuntu-22.04-arm (glibc 2.35); the `.rpm` is installed in a Fedora container. `.github/workflows/engine.yml` runs the
   real engine test (install and a Fast separation of a generated WAV) on Windows with RedirectionGuard on and on Linux aarch64.
 - `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
-  finds the language from a log-mel spectrogram (it always fell back to English). Their JSON keys are
+  finds the language from a log-mel spectrogram (it always fell back to English). Whisper runs on CUDA when PyTorch sees an NVIDIA card (the CPU on a Mac and without one), and the JSON files are written in UTF-8. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
 
 ## Rules
 
+- Font weights: only regular, semibold and bold of `Font::DEFAULT` (Windows has no medium face; cosmic-text then picks Marlett, a symbol font): `style::medium()` for medium.
 - Text counts are in characters as people see them (grapheme clusters, `text::char_count`), like Swift's
   `String.count`. Never use byte lengths or `chars().count()` for letters of lyrics.
 - Song folders and JSON files stay compatible with the Swift app (`SongFolder`, `chords.json`, `lyrics.json`,

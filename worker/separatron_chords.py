@@ -17,7 +17,7 @@ import tempfile
 import time
 
 # Keep the real stdout for events, and send everything else to stderr.
-EVENTS = os.fdopen(os.dup(1), "w", buffering=1)
+EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
 os.dup2(2, 1)
 sys.stdout = sys.stderr
 
@@ -71,7 +71,7 @@ def main():
         ]
         output = job["output"]
         partial = output + ".part"
-        with open(partial, "w") as file:
+        with open(partial, "w", encoding="utf-8") as file:
             json.dump(spans, file)
         os.replace(partial, output)
         emit(event="done", seconds=round(time.monotonic() - started, 1), count=len(spans))

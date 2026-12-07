@@ -368,12 +368,9 @@ fn lyric_row<'a>(
                 } else {
                     0.6
                 };
-                let word = text(cell.text.as_str())
-                    .size(WORD_SIZE)
-                    .font(Font { weight: font::Weight::Medium, ..Font::DEFAULT })
-                    .style(move |theme: &iced::Theme| text::Style {
-                        color: Some(theme.palette().text.scale_alpha(shade)),
-                    });
+                let word = text(cell.text.as_str()).size(WORD_SIZE).font(crate::style::medium()).style(
+                    move |theme: &iced::Theme| text::Style { color: Some(theme.palette().text.scale_alpha(shade)) },
+                );
                 let mut cell_column = Column::new();
                 if chorded {
                     // Over the letter it starts on.

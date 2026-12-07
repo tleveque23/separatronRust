@@ -2,7 +2,7 @@
 //! app's `Space`; colors come from the theme, except one per track kind so lanes read at a glance.
 
 use iced::widget::{button, container, pick_list, text};
-use iced::{Background, Border, Color, Theme};
+use iced::{Background, Border, Color, Font, Theme, font};
 use separatron_core::StemKind;
 
 /// The 4 pt grid.
@@ -39,6 +39,16 @@ pub mod width {
 }
 
 /// The color of a track's waveform: one family per instrument group (Apple's system colors).
+/// The medium weight of the system font, for the words of the lyrics.
+///
+/// Windows has no medium face in its fonts (Arial and Segoe UI go from regular to semibold), and
+/// cosmic-text then takes the first font of weight 500 it finds, Marlett, whose letters are
+/// symbols: the regular weight there.
+pub fn medium() -> Font {
+    let weight = if cfg!(windows) { font::Weight::Normal } else { font::Weight::Medium };
+    Font { weight, ..Font::DEFAULT }
+}
+
 pub fn stem_color(kind: StemKind) -> Color {
     use StemKind::*;
     match kind {
