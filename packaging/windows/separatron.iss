@@ -38,6 +38,9 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; Off: Setup's RedirectionGuard is inherited by the app it opens at the end, and then uv can't go
+; through the links it makes for Python (os error 448). Everything is installed per user anyway.
+RedirectionGuard=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

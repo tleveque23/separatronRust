@@ -57,9 +57,10 @@ fn install_arguments() {
     let windows = InstallPlan::new(WINDOWS, false).install_arguments(Path::new("p"), Path::new("o"));
     assert!(!windows.contains(&"--overrides".to_owned()));
     assert_eq!(
-        InstallPlan::venv_arguments(Path::new("/r/venv")),
-        ["venv", "--managed-python", "--python", "3.12", "/r/venv"]
+        InstallPlan::venv_arguments(Path::new("/r/venv"), "3.12.16"),
+        ["venv", "--managed-python", "--no-python-downloads", "--python", "3.12.16", "/r/venv"]
     );
+    assert_eq!(InstallPlan::python_install_arguments(), ["python", "install", "3.12"]);
 }
 
 #[test]
@@ -93,4 +94,54 @@ fn a_runtime_in_the_temporary_folder_is_taken_for_tests() {
         assert!(is_temporary(std::path::Path::new("/tmp/sep")));
         assert!(!is_temporary(std::path::Path::new("/home/sep")));
     }
+}
+
+#[test]
+fn the_venv_uses_the_newest_installed_python_not_the_minor_version_link() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = EnginePaths::new(Target::current(), root.path().to_path_buf(), root.path().join("models"));
+    assert_eq!(paths.installed_python(), None);
+    let program = |folder: &Path| match Target::current().platform {
+        Platform::Windows => folder.join("python.exe"),
+        _ => folder.join("bin").join("python3.12"),
+    };
+    for name in ["cpython-3.12.4-test", "cpython-3.12.16-test", "cpython-3.11.9-test"] {
+        let file = program(&paths.python_install_dir().join(name));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        paths.python_install_dir().join("cpython-3.12.16-test"),
+        paths.python_install_dir().join("cpython-3.12-test"),
+    )
+    .unwrap();
+    assert_eq!(paths.installed_python().as_deref(), Some("3.12.16"));
+    paths.remove_minor_version_links();
+    let mut left: Vec<String> = std::fs::read_dir(paths.python_install_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["cpython-3.11.9-test", "cpython-3.12.16-test", "cpython-3.12.4-test"]);
+}
+
+#[test]
+fn linux_on_arm_installs_the_diffq_wheel_that_comes_with_the_app() {
+    const LINUX_ARM: Target = Target { platform: Platform::Linux, arch: Arch::Aarch64 };
+    let wheels = tempfile::tempdir().unwrap();
+    let without = InstallPlan::new(LINUX_ARM, false).with_local_wheels(LINUX_ARM, wheels.path());
+    assert!(!without.packages.iter().any(|package| package.starts_with("diffq")));
+    let wheel = wheels.path().join("diffq-0.2.4-cp312-cp312-manylinux_2_28_aarch64.whl");
+    std::fs::write(&wheel, "").unwrap();
+    let with = InstallPlan::new(LINUX_ARM, false).with_local_wheels(LINUX_ARM, wheels.path());
+    assert!(with.packages.contains(&format!("diffq @ file://{}", wheel.display())));
+    assert!(with.overrides.is_empty());
+    // x86_64 has diffq-fixed from PyPI.
+    assert_eq!(InstallPlan::new(LINUX, false).with_local_wheels(LINUX, wheels.path()), InstallPlan::new(LINUX, false));
 }

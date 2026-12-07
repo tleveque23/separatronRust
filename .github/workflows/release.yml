@@ -13,6 +13,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/separatron-app/build.rs"
+      - "crates/separatron-engine/**"
   workflow_dispatch:
 
 permissions:
@@ -23,33 +24,53 @@ env:
 
 jobs:
   linux:
-    name: Linux (.deb, AppImage)
-    # The oldest supported runner: the binary then runs on systems with glibc 2.35 or newer.
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }} (.deb, .rpm, AppImage)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported runners: the binary then runs on systems with glibc 2.35 or newer.
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build libraries
+      - name: Build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libfuse2
+          sudo apt-get install -y libasound2-dev libfuse2 rpm
       - name: uv
         run: |
-          curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz | tar xz -C "$RUNNER_TEMP"
-          echo "UV=$RUNNER_TEMP/uv-x86_64-unknown-linux-musl/uv" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/uv-x86_64-unknown-linux-musl/uv" --version
+          curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/uv-${{ matrix.arch }}-unknown-linux-musl.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "UV=$RUNNER_TEMP/uv-${{ matrix.arch }}-unknown-linux-musl/uv" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/uv-${{ matrix.arch }}-unknown-linux-musl/uv" --version
+      - name: diffq wheel (no wheel on PyPI for ARM)
+        if: matrix.arch == 'aarch64'
+        run: packaging/linux/build_diffq_wheel.sh
       - name: Packages
-        run: packaging/linux/build.sh deb appimage
+        run: packaging/linux/build.sh deb rpm appimage
       - name: Check the .deb
         run: |
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb | grep -E 'usr/lib/separatron/(separatron|uv|worker/separatron_worker.py)$'
+      - name: Install the .rpm on Fedora
+        run: |
+          docker run --rm -v "$PWD/dist":/dist fedora:latest bash -euc '
+            dnf install -y /dist/*.rpm >/dev/null
+            rpm -ql separatron | grep -E "/usr/lib/separatron/(uv|worker/separatron_worker.py)$"
+            ! ldd /usr/lib/separatron/separatron | grep "not found"
+            ls /usr/lib/separatron/worker/wheels 2>/dev/null || true
+          '
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: |
             dist/*.deb
+            dist/*.rpm
             dist/*.AppImage
           if-no-files-found: error
 
