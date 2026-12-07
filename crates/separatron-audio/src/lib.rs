@@ -14,7 +14,7 @@ pub mod stretch;
 pub use analysis::{AudioInfo, audio_info, build_peaks, load_or_build_peaks};
 pub use decode::TrackReader;
 pub use export::Exporter;
-pub use player::{Player, PlayerState};
+pub use player::{Player, PlayerState, output_devices};
 pub use render::{Renderer, TrackSource};
 
 use std::path::PathBuf;

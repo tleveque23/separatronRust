@@ -3,6 +3,7 @@
 
 use crate::detail::preset_picker;
 use crate::files::ImportDraft;
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Message};
 use iced::widget::{
@@ -32,19 +33,21 @@ pub enum Dialog {
     Revert(Uuid),
     /// Leaving an edit with changes, then this.
     LeaveEdit(Box<crate::Message>),
+    Settings(Box<crate::settings::SettingsState>),
 }
 
 impl Dialog {
     /// The files an import couldn't read.
     pub fn failures(names: Vec<String>) -> Self {
         let title = if names.len() == 1 {
-            "A file couldn’t be imported".to_owned()
+            t("A file couldn’t be imported").to_owned()
         } else {
-            format!("{} files couldn’t be imported", names.len())
+            crate::tr!("{count} files couldn’t be imported", count = names.len())
         };
         let list: Vec<String> = names.into_iter().take(8).collect();
         let message = format!(
-            "Only readable audio files (MP3, WAV, AIFF, M4A, FLAC, CAF) can be imported.\n\n{}",
+            "{}\n\n{}",
+            t("Only readable audio files (MP3, WAV, AIFF, M4A, FLAC, CAF) can be imported."),
             list.join("\n")
         );
         Self::Alert { title, message }
@@ -72,9 +75,9 @@ impl App {
             Dialog::DeleteSong(id) => {
                 let title = self.song(*id).map(|song| song.title.as_str()).unwrap_or("");
                 confirm(
-                    format!("Delete “{title}”?"),
-                    "The file and its tracks go to the trash. Undo puts them back.".to_owned(),
-                    "Delete",
+                    crate::tr!("Delete “{title}”?", title = title),
+                    t("The file and its tracks go to the trash. Undo puts them back.").to_owned(),
+                    t("Delete"),
                     Message::ConfirmDelete(*id),
                 )
             }
@@ -82,9 +85,9 @@ impl App {
                 let name =
                     self.playlists.iter().find(|playlist| playlist.id == *id).map(|p| p.name.as_str()).unwrap_or("");
                 confirm(
-                    format!("Delete the playlist “{name}”?"),
-                    "The songs stay in the library.".to_owned(),
-                    "Delete",
+                    crate::tr!("Delete the playlist “{name}”?", name = name),
+                    t("The songs stay in the library.").to_owned(),
+                    t("Delete"),
                     Message::ConfirmDeletePlaylist(*id),
                 )
             }
@@ -93,6 +96,7 @@ impl App {
             Dialog::Pdf(state) => self.pdf_sheet(state),
             Dialog::Revert(id) => self.revert_sheet(*id),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
+            Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Alert { title, message } => sheet(
                 column![
                     text(title.as_str()).size(size::HEADLINE),
@@ -112,11 +116,11 @@ impl App {
                 container(
                     column![
                         text(format!("♪ {}", draft.file_name())).size(size::CALLOUT).style(style::secondary_text),
-                        text_input("Title", &draft.title)
+                        text_input(t("Title"), &draft.title)
                             .on_input(move |title| Message::DraftTitle(index, title))
                             .on_submit(Message::ConfirmImport)
                             .padding([space::XS, space::SM]),
-                        text_input("Artist", &draft.artist)
+                        text_input(t("Artist"), &draft.artist)
                             .on_input(move |artist| Message::DraftArtist(index, artist))
                             .on_submit(Message::ConfirmImport)
                             .padding([space::XS, space::SM]),
@@ -128,17 +132,24 @@ impl App {
             )
         });
         let count = state.drafts.len();
-        let label =
-            if count == 1 { "Import and Separate".to_owned() } else { format!("Import {count} Songs and Separate") };
+        let label = if count == 1 {
+            t("Import and Separate").to_owned()
+        } else {
+            crate::tr!("Import {count} Songs and Separate", count = count)
+        };
         let content = column![
-            text(if count == 1 { "Import a Song".to_owned() } else { format!("Import {count} Songs") })
-                .size(size::HEADLINE),
+            text(if count == 1 {
+                t("Import a Song").to_owned()
+            } else {
+                crate::tr!("Import {count} Songs", count = count)
+            })
+            .size(size::HEADLINE),
             scrollable(files).height(Length::Shrink),
-            text("Separation").size(size::CALLOUT),
+            text(t("Separation")).size(size::CALLOUT),
             preset_picker(state.preset, Message::ImportPreset),
             self.preset_footnote(state.preset, Alignment::Start),
             buttons(
-                Some(("Cancel", Message::CloseDialog)),
+                Some((t("Cancel"), Message::CloseDialog)),
                 (&label, state.is_ready().then_some(Message::ConfirmImport))
             ),
         ]
@@ -151,7 +162,7 @@ impl App {
         let missing: Vec<_> = self.songs.iter().filter(|song| !inside.contains(&song.id)).collect();
         let name = self.playlists.iter().find(|p| p.id == playlist).map(|p| p.name.as_str()).unwrap_or("");
         let list: Element<'_, Message> = if missing.is_empty() {
-            text("Every song of the library is in this playlist.").style(style::secondary_text).into()
+            text(t("Every song of the library is in this playlist.")).style(style::secondary_text).into()
         } else {
             let rows = missing.into_iter().fold(Column::new().spacing(space::SM), |rows, song| {
                 let label = if song.artist.is_empty() {
@@ -167,16 +178,16 @@ impl App {
             scrollable(rows).height(Length::Shrink).into()
         };
         let label = match chosen.len() {
-            0 | 1 => "Add".to_owned(),
-            count => format!("Add {count} Songs"),
+            0 | 1 => t("Add").to_owned(),
+            count => crate::tr!("Add {count} Songs", count = count),
         };
         sheet(
             container(
                 column![
-                    text(format!("Add Songs to “{name}”")).size(size::HEADLINE),
+                    text(crate::tr!("Add Songs to “{name}”", name = name)).size(size::HEADLINE),
                     list,
                     buttons(
-                        Some(("Cancel", Message::CloseDialog)),
+                        Some((t("Cancel"), Message::CloseDialog)),
                         (&label, (!chosen.is_empty()).then_some(Message::ConfirmAddSongs))
                     ),
                 ]
@@ -210,7 +221,7 @@ fn confirm(title: String, message: String, action: &str, on_confirm: Message) ->
             text(message).style(style::secondary_text),
             row![
                 gap().width(Length::Fill),
-                button(text("Cancel")).style(button::secondary).on_press(Message::CloseDialog),
+                button(text(t("Cancel"))).style(button::secondary).on_press(Message::CloseDialog),
                 button(text(action.to_owned())).style(button::danger).on_press(on_confirm),
             ]
             .spacing(space::MD),

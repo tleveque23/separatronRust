@@ -49,7 +49,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
   `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
-  system trash), `style.rs` (4 pt grid, colors per track kind, widget styles; the theme follows the system).
+  system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
+  General, Engine, Appearance; saved in `settings.json` beside the library; light, dark or the system's, and the
+  accent colors of the Mac app's `Theme.swift`), `menu.rs` (the menu bar in the window: File, Edit, Song,
+  Playback, Track, View; every action has an item and its shortcut, shown as ⌘ ⌥ ⇧ on a Mac), `i18n.rs` and
+  `fr.rs` (English and French, see Languages).
   Try it with real songs in a test library:
   `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:
@@ -66,7 +70,18 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `String.count`. Never use byte lengths or `chars().count()` for letters of lyrics.
 - Song folders and JSON files stay compatible with the Swift app (`SongFolder`, `chords.json`, `lyrics.json`,
   peaks `SPK1` format).
-- Text shown to people is in English in the core; the app will translate it (English and French).
+- Text shown to people is in English in the core; the app translates it (English and French).
+
+## Languages
+
+- Write UI text in English, inside `t("…")`, or `crate::tr!("… {name} …", name = value)` with values to fill in.
+  A text from the core or the engine (a preset, a track kind, a state, a stage, an error) goes through
+  `i18n::t_str`; a progress label through `i18n::progress_label`.
+- Add the French of each new text to `fr.rs` (the Mac app's `Localization/Localizable.xcstrings` has most of
+  them; "song" is "morceau"). `cargo test -p separatron-app i18n` fails on a text without its French, and on a
+  French text that loses a `{value}`.
+- The language follows the system, or Settings > General > Language, at once.
+- Snapshots in French: `"language": "french"` in the test library's `settings.json`.
 
 ## Engine
 
@@ -91,5 +106,6 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
    export (done; the export sheet, peaks and the device choice are left for the screens).
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
-   and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings, French, menus.
+   and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings,
+   French, menus (done).
 6. Installers for Windows and Linux.

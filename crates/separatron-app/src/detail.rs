@@ -1,6 +1,7 @@
 //! The song's page: its toolbar, then its tracks, its separation in progress, or the choice of a preset
 //! when it has no tracks yet. And the inspector beside it: title, artist, notes, information.
 
+use crate::i18n::t;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
 use crate::song_list::{tool, unavailable};
@@ -22,7 +23,7 @@ pub struct PresetChoice(pub SeparationPreset);
 
 impl std::fmt::Display for PresetChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0.display_name())
+        f.write_str(t(self.0.display_name()))
     }
 }
 
@@ -42,7 +43,7 @@ impl std::fmt::Display for PlaylistChoice {
 impl App {
     pub(crate) fn detail(&self) -> Element<'_, Message> {
         let Some(song) = self.selected_song() else {
-            return unavailable("No Song Chosen", "Choose a song in the list to see and mix its tracks.", None);
+            return unavailable(t("No Song Chosen"), t("Choose a song in the list to see and mix its tracks."), None);
         };
         let busy = self.snapshot.is_busy(song.id);
         let body: Element<'_, Message> = match song.state {
@@ -74,12 +75,12 @@ impl App {
         .width(Length::Fill)
         .clip(true);
         let separate: Element<'_, Message> = if self.snapshot.is_busy(song.id) {
-            tool("Cancel Separation", Message::CancelSeparation(song.id))
+            tool(t("Cancel Separation"), Message::CancelSeparation(song.id))
         } else {
             pick_list(SeparationPreset::ALL.map(PresetChoice), None::<PresetChoice>, Message::SeparateWith)
-                .placeholder("Separate…")
+                .placeholder(t("Separate…"))
                 .text_size(size::CALLOUT)
-                .width(120)
+                .width(112)
                 .style(style::menu)
                 .into()
         };
@@ -89,7 +90,7 @@ impl App {
             .filter(|playlist| !self.playlist_songs.get(&playlist.id).is_some_and(|ids| ids.contains(&song.id)))
             .map(|playlist| PlaylistChoice { id: Some(playlist.id), name: playlist.name.clone() })
             .collect();
-        playlists.push(PlaylistChoice { id: None, name: "New Playlist with Song".to_owned() });
+        playlists.push(PlaylistChoice { id: None, name: t("New Playlist with Song").to_owned() });
         let separated = song.state == SeparationState::Separated;
         let mode = |label: &'static str, mode: DetailMode| {
             button(text(label).size(size::CALLOUT))
@@ -102,16 +103,16 @@ impl App {
             let editor = |message: EditorMessage| Message::Editor(message);
             let mut actions = row![].spacing(space::SM).align_y(Alignment::Center);
             if self.has_original(song.id) {
-                actions = actions.push(tool("Revert to Original…", editor(EditorMessage::RequestRevert)));
+                actions = actions.push(tool(t("Revert to Original…"), editor(EditorMessage::RequestRevert)));
             }
             actions = actions
                 .push(
-                    button(text("Cancel").size(size::CALLOUT))
+                    button(text(t("Cancel")).size(size::CALLOUT))
                         .style(button::secondary)
                         .on_press(editor(EditorMessage::Cancel)),
                 )
                 .push(
-                    button(text("Save").size(size::CALLOUT))
+                    button(text(t("Save")).size(size::CALLOUT))
                         .style(button::primary)
                         .on_press_maybe(valid.then_some(editor(EditorMessage::Save))),
                 );
@@ -121,17 +122,17 @@ impl App {
                 .into();
         }
         let mut actions = row![
-            row![mode("Tracks", DetailMode::Tracks), mode("Lyrics", DetailMode::Lyrics)].spacing(2),
-            button(text("Chords").size(size::CALLOUT))
+            row![mode(t("Tracks"), DetailMode::Tracks), mode(t("Lyrics"), DetailMode::Lyrics)].spacing(2),
+            button(text(t("Chords")).size(size::CALLOUT))
                 .style(style::toggle_button(self.show_chords))
                 .padding([space::XS, space::SM])
                 .on_press(Message::ToggleChords),
             separate,
             export_menu(self, song.id),
             pick_list(playlists, None::<PlaylistChoice>, Message::AddToPlaylist)
-                .placeholder("Add to Playlist…")
+                .placeholder(t("Add to Playlist…"))
                 .text_size(size::CALLOUT)
-                .width(150)
+                .width(if crate::i18n::is_french() { 176 } else { 148 })
                 .style(style::menu),
         ]
         .spacing(space::SM)
@@ -139,23 +140,23 @@ impl App {
         if self.detail_mode == DetailMode::Lyrics && separated {
             let edit = self.can_edit_lyrics(song.id).then_some(Message::Editor(EditorMessage::Start));
             actions = actions.push(
-                button(text("Edit").size(size::CALLOUT))
+                button(text(t("Edit")).size(size::CALLOUT))
                     .style(style::toggle_button(false))
                     .padding([space::XS, space::SM])
                     .on_press_maybe(edit),
             );
         }
         if let Page::Playlist(playlist) = self.page {
-            actions = actions.push(tool("Remove from Playlist", Message::RemoveFromPlaylist(playlist, song.id)));
+            actions = actions.push(tool(t("Remove from Playlist"), Message::RemoveFromPlaylist(playlist, song.id)));
         }
         actions = actions
             .push(
-                button(text("Info").size(size::CALLOUT))
+                button(text(t("Info")).size(size::CALLOUT))
                     .style(style::toggle_button(self.show_inspector))
                     .padding([space::XS, space::SM])
                     .on_press(Message::ToggleInspector),
             )
-            .push(tool("Delete…", Message::RequestDelete(song.id)));
+            .push(tool(t("Delete…"), Message::RequestDelete(song.id)));
         container(row![titles, actions].spacing(space::MD).align_y(Alignment::Center))
             .padding([space::SM, space::LG])
             .width(Length::Fill)
@@ -170,7 +171,7 @@ impl App {
             .spacing(space::MD)
             .align_x(Alignment::Center)
             .max_width(440)
-            .push(text(if failed { "Separation Failed" } else { "Not Separated Yet" }).size(size::TITLE));
+            .push(text(if failed { t("Separation Failed") } else { t("Not Separated Yet") }).size(size::TITLE));
         match (&song.last_error, failed) {
             (Some(error), true) => {
                 content = content.push(
@@ -179,14 +180,15 @@ impl App {
                 )
             }
             _ => {
-                content = content
-                    .push(text("This song has no tracks yet. Choose how many to extract.").style(style::secondary_text))
+                content = content.push(
+                    text(t("This song has no tracks yet. Choose how many to extract.")).style(style::secondary_text),
+                )
             }
         }
         content = content
             .push(preset_picker(chosen, Message::ChoosePreset))
             .push(
-                button(text(if failed { "Try Again" } else { "Separate" }).size(size::HEADLINE))
+                button(text(if failed { t("Try Again") } else { t("Separate") }).size(size::HEADLINE))
                     .style(button::primary)
                     .padding([space::SM, space::XL])
                     .on_press(Message::Separate(song.id, chosen)),
@@ -202,14 +204,14 @@ impl App {
             .spacing(space::LG)
             .align_x(Alignment::Center)
             .max_width(400)
-            .push(text(if current { "Separating" } else { "Waiting" }).size(size::TITLE));
+            .push(text(if current { t("Separating") } else { t("Waiting") }).size(size::TITLE));
         if current {
             let progress = &self.snapshot.progress;
             let fraction = progress.fraction() as f32;
             content = content.push(
                 column![
                     row![
-                        text(progress.label.as_str()).size(size::CALLOUT).width(Length::Fill),
+                        text(crate::i18n::progress_label(&progress.label)).size(size::CALLOUT).width(Length::Fill),
                         text(format!("{:.0} %", fraction * 100.0)).size(size::CALLOUT).style(style::secondary_text),
                     ],
                     progress_bar(0.0..=1.0, fraction).girth(8),
@@ -217,18 +219,23 @@ impl App {
                 .spacing(space::XS),
             );
         } else {
-            content = content.push(text("The separation starts after the current one.").style(style::secondary_text));
+            content =
+                content.push(text(t("The separation starts after the current one.")).style(style::secondary_text));
         }
         if let Some(preset) = song.preset {
             content = content.push(
-                text(format!("{} preset: {}", preset.display_name(), preset.summary()))
-                    .size(size::CALLOUT)
-                    .style(style::secondary_text)
-                    .align_x(Alignment::Center),
+                text(crate::tr!(
+                    "{preset} preset: {summary}",
+                    preset = t(preset.display_name()),
+                    summary = t(preset.summary())
+                ))
+                .size(size::CALLOUT)
+                .style(style::secondary_text)
+                .align_x(Alignment::Center),
             );
         }
-        content =
-            content.push(button(text("Cancel")).style(button::secondary).on_press(Message::CancelSeparation(song.id)));
+        content = content
+            .push(button(text(t("Cancel"))).style(button::secondary).on_press(Message::CancelSeparation(song.id)));
         center(content).padding(space::SECTION).into()
     }
 
@@ -238,18 +245,20 @@ impl App {
         let needs_engine = matches!(self.engine.status(), EngineStatus::Missing | EngineStatus::Failed(_));
         let size_label = bytes(missing);
         let note = match (needs_engine, missing > 0) {
-            (true, true) => Some(format!(
-                "The first time, Separatron downloads the engine (1 to 3 GB) and the models ({size_label}). It can take a few minutes."
+            (true, true) => Some(crate::tr!(
+                "The first time, Separatron downloads the engine (1 to 3 GB) and the models ({size}). It can take a few minutes.",
+                size = size_label
             )),
             (true, false) => Some(
-                "The first time, Separatron downloads the engine (1 to 3 GB). It can take a few minutes.".to_owned(),
+                t("The first time, Separatron downloads the engine (1 to 3 GB). It can take a few minutes.").to_owned(),
             ),
-            (false, true) => Some(format!(
-                "The first time, Separatron downloads the models ({size_label}). It can take a few minutes."
+            (false, true) => Some(crate::tr!(
+                "The first time, Separatron downloads the models ({size}). It can take a few minutes.",
+                size = size_label
             )),
             (false, false) => None,
         };
-        let mut content = column![text(preset.summary()).style(style::secondary_text).align_x(align)]
+        let mut content = column![text(t(preset.summary())).style(style::secondary_text).align_x(align)]
             .spacing(space::XS)
             .align_x(align);
         if let Some(note) = note {
@@ -260,29 +269,29 @@ impl App {
 
     pub(crate) fn inspector(&self) -> Element<'_, Message> {
         let Some(song) = self.selected_song() else {
-            return unavailable("No Selection", "Choose a song to see its information.", None);
+            return unavailable(t("No Selection"), t("Choose a song to see its information."), None);
         };
         let field = |label: &'static str, field: Element<'static, Message>| -> Element<'static, Message> {
             column![text(label).size(size::CALLOUT).style(style::secondary_text), field].spacing(space::XS).into()
         };
         let editing = column![
             field(
-                "Title",
-                text_input("Title", &self.title_draft)
+                t("Title"),
+                text_input(t("Title"), &self.title_draft)
                     .on_input(Message::TitleEdited)
                     .on_submit(Message::TitleSubmitted)
                     .padding([space::XS, space::SM])
                     .into()
             ),
             field(
-                "Artist",
-                text_input("Artist", &self.artist_draft)
+                t("Artist"),
+                text_input(t("Artist"), &self.artist_draft)
                     .on_input(Message::ArtistEdited)
                     .padding([space::XS, space::SM])
                     .into()
             ),
             column![
-                text("Notes").size(size::CALLOUT).style(style::secondary_text),
+                text(t("Notes")).size(size::CALLOUT).style(style::secondary_text),
                 text_editor(&self.notes).on_action(Message::NotesEdited).height(96).padding(space::SM),
             ]
             .spacing(space::XS),
@@ -290,16 +299,16 @@ impl App {
         .spacing(space::MD);
         let mut lines: Vec<(&'static str, String)> = Vec::new();
         let mut line = |label: &'static str, value: String| lines.push((label, value));
-        line("File", song.source_file_name.clone());
-        line("Duration", crate::duration_label(song.duration));
-        line("Status", crate::state_label(song.state).to_owned());
+        line(t("File"), song.source_file_name.clone());
+        line(t("Duration"), crate::duration_label(song.duration));
+        line(t("Status"), t(crate::state_label(song.state)).to_owned());
         if let Some(preset) = song.preset {
-            line("Preset", preset.display_name().to_owned());
+            line(t("Preset"), t(preset.display_name()).to_owned());
         }
         if let Some(seconds) = song.processing_seconds {
-            line("Processing", minutes_seconds(seconds));
+            line(t("Processing"), minutes_seconds(seconds));
         }
-        line("Added", date_label(song.created_at));
+        line(t("Added"), date_label(song.created_at));
         let playlists: Vec<&str> = self
             .playlists
             .iter()
@@ -307,7 +316,7 @@ impl App {
             .map(|playlist| playlist.name.as_str())
             .collect();
         if !playlists.is_empty() {
-            line("Playlists", playlists.join(", "));
+            line(t("Playlists"), playlists.join(", "));
         }
         let info = lines.into_iter().fold(Column::new().spacing(space::SM), |info, (label, value)| {
             info.push(
@@ -319,10 +328,10 @@ impl App {
             )
         });
         let content = column![
-            text("Song").size(size::HEADLINE),
+            text(t("Song")).size(size::HEADLINE),
             container(editing).padding(space::MD).style(style::group).width(Length::Fill),
             gap().height(space::XS),
-            text("Information").size(size::HEADLINE),
+            text(t("Information")).size(size::HEADLINE),
             container(info).padding(space::MD).style(style::group).width(Length::Fill),
         ]
         .spacing(space::SM);
@@ -339,7 +348,7 @@ pub fn preset_picker(
         .into_iter()
         .fold(row![].spacing(2), |row, preset| {
             row.push(
-                button(text(preset.display_name()).size(size::CALLOUT))
+                button(text(t(preset.display_name())).size(size::CALLOUT))
                     .style(style::toggle_button(preset == chosen))
                     .padding([space::XS, space::MD])
                     .on_press(on_choose(preset)),
@@ -357,7 +366,11 @@ pub fn bytes(count: i64) -> String {
 /// "2 min 05 s", "45 s".
 pub fn minutes_seconds(seconds: f64) -> String {
     let total = seconds.round().max(0.0) as u64;
-    if total >= 60 { format!("{} min {:02} s", total / 60, total % 60) } else { format!("{total} s") }
+    if total >= 60 {
+        crate::tr!("{minutes} min {seconds} s", minutes = total / 60, seconds = format!("{:02}", total % 60))
+    } else {
+        format!("{total} s")
+    }
 }
 
 /// A date in seconds since 1970, as year-month-day (UTC).
@@ -406,8 +419,8 @@ pub enum ExportChoice {
 impl std::fmt::Display for ExportChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            ExportChoice::Audio => "Tracks or Mix…",
-            ExportChoice::LyricsPdf => "Lyrics as PDF…",
+            ExportChoice::Audio => t("Tracks or Mix…"),
+            ExportChoice::LyricsPdf => t("Lyrics as PDF…"),
         })
     }
 }
@@ -425,9 +438,9 @@ fn export_menu(app: &App, song: Uuid) -> Element<'_, Message> {
         ExportChoice::Audio => Message::OpenExport(song),
         ExportChoice::LyricsPdf => Message::OpenPdf(song),
     })
-    .placeholder("Export…")
+    .placeholder(t("Export…"))
     .text_size(size::CALLOUT)
-    .width(100)
+    .width(112)
     .style(style::menu)
     .into()
 }

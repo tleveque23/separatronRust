@@ -2,6 +2,7 @@
 //! track lanes (on/off, solo, volume, pan, waveform), with the drum parts under a Drums group.
 //! Port of the Mac app's `TransportBar`, `StemList`, `StemRow` and `DrumGroupRow`.
 
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::waveform::{Lane, LaneEvent, Ruler, View};
 use iced::widget::{
@@ -20,8 +21,8 @@ use uuid::Uuid;
 /// How far the skip keys move.
 pub const SKIP_SECONDS: f64 = 5.0;
 /// The header of a lane: switch, solo, name, volume, pan. The ruler starts after it, so times line up.
-pub const HEADER_WIDTH: f32 = 392.0;
-const LABEL_WIDTH: f32 = 120.0;
+pub const HEADER_WIDTH: f32 = 408.0;
+const LABEL_WIDTH: f32 = 136.0;
 const LANE_HEIGHT: f32 = 48.0;
 /// How far the drum parts' names move in under the Drums group.
 const DRUM_INDENT: f32 = 24.0;
@@ -104,8 +105,9 @@ pub struct Mixer {
 }
 
 impl Mixer {
-    pub fn new() -> Self {
-        let player = Player::new();
+    pub fn new(output: Option<String>) -> Self {
+        let mut player = Player::new();
+        player.set_output_device(output);
         let state = player.state();
         Self {
             player,
@@ -208,6 +210,11 @@ impl Mixer {
     }
 
     /// Lets go of the song's files (before it is deleted or separated again).
+    /// Plays through this output, or the system's default.
+    pub fn set_output_device(&mut self, name: Option<String>) {
+        self.player.set_output_device(name);
+    }
+
     pub fn unload(&mut self) {
         self.loaded = None;
         self.stems.clear();
@@ -425,6 +432,21 @@ impl Mixer {
         self.selected_stem = Some(kinds[index]);
     }
 
+    pub fn is_looping(&self) -> bool {
+        self.player.is_looping()
+    }
+
+    pub fn selected_stem(&self) -> Option<StemKind> {
+        self.selected_stem
+    }
+
+    /// True when the chosen track is heard.
+    pub fn selected_is_on(&self) -> bool {
+        self.selected_stem
+            .and_then(|kind| self.stems.iter().find(|stem| stem.kind() == Some(kind)))
+            .is_some_and(|stem| !stem.is_muted)
+    }
+
     /// Master volume up or down by a tenth.
     pub fn nudge_volume(&mut self, delta: f64) {
         self.player.set_master_volume((self.player.master_volume() + delta).clamp(0.0, 1.0));
@@ -465,42 +487,49 @@ impl Mixer {
             .on_release(MixerMessage::PositionReleased);
         let speeds: Vec<SpeedChoice> = SPEEDS.into_iter().map(SpeedChoice).collect();
         let bar = row![
-            tool("⏮", "Go to start (Ctrl/⌘ ←)", on(MixerMessage::ReturnToStart)),
+            tool("⏮", t("Go to start (Ctrl/⌘ ←)"), on(MixerMessage::ReturnToStart)),
             tooltip(
                 button(text(play).size(size::LARGE_TITLE).width(32).align_x(Alignment::Center))
                     .style(style::toolbar)
                     .padding([0.0, space::SM])
                     .on_press_maybe(on(MixerMessage::TogglePlayback)),
                 container(
-                    text(if self.state.is_playing { "Pause (Space)" } else { "Play (Space)" }).size(size::CALLOUT)
+                    text(if self.state.is_playing { t("Pause (Space)") } else { t("Play (Space)") })
+                        .size(size::CALLOUT)
                 )
                 .padding(space::SM)
                 .style(container::rounded_box),
                 tooltip::Position::Bottom,
             ),
             tooltip(
-                button(text("Loop").size(size::CALLOUT))
+                button(text(t("Loop")).size(size::CALLOUT))
                     .style(style::toggle_button(looping))
                     .padding([space::XS, space::SM])
                     .on_press_maybe(on(MixerMessage::ToggleLoop)),
-                container(text("Loop (Ctrl/⌘ L)").size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+                container(text(t("Loop (Ctrl/⌘ L)")).size(size::CALLOUT))
+                    .padding(space::SM)
+                    .style(container::rounded_box),
                 tooltip::Position::Bottom,
             ),
             text(format!("{} / {}", MixRules::timecode(shown), MixRules::timecode(duration))),
             Space::new().width(Length::Fill),
             rule::vertical(1),
-            text("Vol").size(size::CALLOUT).style(style::secondary_text),
+            text(t("Vol")).size(size::CALLOUT).style(style::secondary_text),
             slider(0.0..=1.0, self.player.master_volume(), MixerMessage::MasterVolume).step(0.01).width(80),
             rule::vertical(1),
-            tool("−", "Slower (Ctrl/⌘ [)", (enabled && rate > PlaybackSpeed::MIN).then_some(MixerMessage::Slower)),
+            tool("−", t("Slower (Ctrl/⌘ [)"), (enabled && rate > PlaybackSpeed::MIN).then_some(MixerMessage::Slower)),
             pick_list(speeds, Some(SpeedChoice(rate)), MixerMessage::Speed)
                 .text_size(size::CALLOUT)
                 .width(80)
                 .style(style::menu),
-            tool("+", "Faster (Ctrl/⌘ ])", (enabled && rate < PlaybackSpeed::MAX).then_some(MixerMessage::Faster)),
+            tool(
+                t("+"),
+                t("Faster (Ctrl/⌘ ])"),
+                (enabled && rate < PlaybackSpeed::MAX).then_some(MixerMessage::Faster)
+            ),
             tool(
                 "1×",
-                "Back to normal speed (Ctrl/⌘ 0)",
+                t("Back to normal speed (Ctrl/⌘ 0)"),
                 (rate != PlaybackSpeed::NORMAL).then_some(MixerMessage::NormalSpeed)
             ),
         ]
@@ -509,13 +538,15 @@ impl Mixer {
         .height(36);
         let mut content = column![bar, position].spacing(space::XS);
         if let Some(error) = self.player.error() {
-            content = content.push(text(format!("⚠ {error}")).size(size::CALLOUT).style(style::secondary_text));
+            content = content.push(
+                text(format!("⚠ {}", crate::i18n::t_str(&error))).size(size::CALLOUT).style(style::secondary_text),
+            );
         }
         if !self.missing.is_empty() {
             let message = if !self.player.has_tracks() {
-                "The audio files of this song can’t be found.".to_owned()
+                t("The audio files of this song can’t be found.").to_owned()
             } else {
-                format!("Files not found: {}", self.missing.join(", "))
+                crate::tr!("Files not found: {files}", files = self.missing.join(", "))
             };
             content = content.push(text(format!("⚠ {message}")).size(size::CALLOUT).style(style::secondary_text));
         }
@@ -529,14 +560,18 @@ impl Mixer {
         let any_off = self.stems.iter().any(|stem| stem.is_muted);
         let header = row![
             row![
-                small_button("All Off", "Turn every track off", any_on.then_some(MixerMessage::AllOff)),
-                small_button("All On", "Turn every track on", any_off.then_some(MixerMessage::AllOn)),
+                small_button(t("All Off"), t("Turn every track off"), any_on.then_some(MixerMessage::AllOff)),
+                small_button(t("All On"), t("Turn every track on"), any_off.then_some(MixerMessage::AllOn)),
                 Space::new().width(Length::Fill),
-                small_button("−", "Zoom out (Ctrl/⌘ −)", (self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut)),
+                small_button(
+                    "−",
+                    t("Zoom out (Ctrl/⌘ −)"),
+                    (self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut)
+                ),
                 text(format!("{:.0}×", self.timeline.zoom())).size(size::CALLOUT).width(36).align_x(Alignment::Center),
                 small_button(
-                    "+",
-                    "Zoom in (Ctrl/⌘ +)",
+                    t("+"),
+                    t("Zoom in (Ctrl/⌘ +)"),
                     (self.timeline.zoom() < TimelineWindow::MAX_ZOOM).then_some(MixerMessage::ZoomIn)
                 ),
             ]
@@ -583,7 +618,7 @@ impl Mixer {
         let selected = self.selected_stem == Some(kind);
         let indent = if kind.is_drum_part() { DRUM_INDENT } else { 0.0 };
         let name = mouse_area(
-            container(text(stem.title().to_owned()).wrapping(text::Wrapping::None).style(
+            container(text(crate::i18n::t_str(stem.title())).wrapping(text::Wrapping::None).style(
                 move |theme: &iced::Theme| {
                     let color = theme.palette().text;
                     text::Style { color: Some(if audible { color } else { color.scale_alpha(0.45) }) }
@@ -612,8 +647,11 @@ impl Mixer {
                 )
                 .on_double_click(MixerMessage::CenterPan(kind)),
                 container(
-                    text(format!("Pan: {} (double-click to center)", MixRules::pan_description(stem.pan)))
-                        .size(size::CALLOUT)
+                    text(crate::tr!(
+                        "Pan: {pan} (double-click to center)",
+                        pan = crate::i18n::pan_label(&MixRules::pan_description(stem.pan))
+                    ))
+                    .size(size::CALLOUT)
                 )
                 .padding(space::SM)
                 .style(container::rounded_box),
@@ -646,16 +684,17 @@ impl Mixer {
     fn drum_group(&self, parts: &[StemKind], window: View) -> Element<'_, MixerMessage> {
         let any_on = self.stems.iter().any(|stem| stem.kind().is_some_and(StemKind::is_drum_part) && !stem.is_muted);
         let chevron = if self.drums_expanded { "▾" } else { "▸" };
-        let folder = button(row![text(chevron).width(16), text("Drums")].spacing(space::SM).align_y(Alignment::Center))
-            .style(style::toolbar)
-            .padding(0)
-            .width(LABEL_WIDTH)
-            .on_press(MixerMessage::ToggleDrums);
+        let folder =
+            button(row![text(chevron).width(16), text(t("Drums"))].spacing(space::SM).align_y(Alignment::Center))
+                .style(style::toolbar)
+                .padding(0)
+                .width(LABEL_WIDTH)
+                .on_press(MixerMessage::ToggleDrums);
         let header = row![
             toggler(any_on).on_toggle(MixerMessage::DrumsOn).size(16),
             solo_button(self.is_solo(parts), parts.to_vec()),
             folder,
-            text(format!("{} tracks", parts.len())).size(size::CALLOUT).style(style::secondary_text),
+            text(crate::tr!("{count} tracks", count = parts.len())).size(size::CALLOUT).style(style::secondary_text),
         ]
         .spacing(space::MD)
         .align_y(Alignment::Center)
@@ -701,7 +740,7 @@ fn solo_button(on: bool, kinds: Vec<StemKind>) -> Element<'static, MixerMessage>
             .style(style::toggle_button(on))
             .padding([2.0, space::XS])
             .on_press(MixerMessage::Solo(kinds)),
-        container(text("Solo: only this track on, click again for all (S on the chosen track)").size(size::CALLOUT))
+        container(text(t("Solo: only this track on, click again for all (S on the chosen track)")).size(size::CALLOUT))
             .padding(space::SM)
             .style(container::rounded_box),
         tooltip::Position::Top,

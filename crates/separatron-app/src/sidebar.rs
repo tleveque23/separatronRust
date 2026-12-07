@@ -1,5 +1,6 @@
 //! The sidebar: the library filters, then the playlists, and New Playlist at the bottom.
 
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Message, Page};
 use iced::widget::{Column, button, column, container, row, scrollable, space as gap, text, text_input};
@@ -10,16 +11,16 @@ pub const RENAME_FIELD: &str = "playlist-name";
 
 impl App {
     pub(crate) fn sidebar(&self) -> Element<'_, Message> {
-        let mut list = Column::new().spacing(space::XS).push(section("Library"));
-        list = list.push(self.page_row(Page::All, "♫", "All", self.songs.len()));
+        let mut list = Column::new().spacing(space::XS).push(section(t("Library")));
+        list = list.push(self.page_row(Page::All, "♫", t("All"), self.songs.len()));
         let recent = self.songs.iter().filter(|song| song.is_recent(separatron_library::now())).count();
-        list = list.push(self.page_row(Page::Recent, "◷", "Recent", recent));
+        list = list.push(self.page_row(Page::Recent, "◷", t("Recent"), recent));
         if !self.playlists.is_empty() {
-            list = list.push(gap().height(space::SM)).push(section("Playlists"));
+            list = list.push(gap().height(space::SM)).push(section(t("Playlists")));
             for playlist in &self.playlists {
                 let count = self.playlist_songs.get(&playlist.id).map_or(0, Vec::len);
                 let row: Element<'_, Message> = match &self.renaming {
-                    Some((id, draft)) if *id == playlist.id => text_input("Name", draft)
+                    Some((id, draft)) if *id == playlist.id => text_input(t("Name"), draft)
                         .id(RENAME_FIELD)
                         .on_input(Message::RenameEdited)
                         .on_submit(Message::RenameSubmitted)
@@ -30,7 +31,7 @@ impl App {
                 list = list.push(row);
             }
         }
-        let new_playlist = button(text("+ New Playlist").size(size::CALLOUT))
+        let new_playlist = button(text(t("+ New Playlist")).size(size::CALLOUT))
             .style(style::toolbar)
             .padding([space::XS, space::SM])
             .on_press(Message::NewPlaylist);

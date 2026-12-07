@@ -2,6 +2,7 @@
 //! app's `ExportSheet`.
 
 use crate::dialogs::{buttons, sheet};
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Message, blocking};
 use iced::widget::{Column, button, checkbox, column, pick_list, progress_bar, row, space as gap, text};
@@ -62,7 +63,7 @@ pub struct FormatChoice(pub ExportFormat);
 
 impl std::fmt::Display for FormatChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0.display_name())
+        f.write_str(t(self.0.display_name()))
     }
 }
 
@@ -109,8 +110,10 @@ impl App {
                 let dialog = rfd::AsyncFileDialog::new().set_can_create_directories(true);
                 let chosen = match kind {
                     ExportKind::Tracks => {
-                        let pick = dialog
-                            .set_title(format!("Choose where to create the folder “{}”", ExportNaming::folder(&title)));
+                        let pick = dialog.set_title(crate::tr!(
+                            "Choose where to create the folder “{folder}”",
+                            folder = ExportNaming::folder(&title)
+                        ));
                         Task::perform(async move { pick.pick_folder().await.map(|f| f.path().to_owned()) }, |path| {
                             Message::Export(ExportMessage::Chosen(path))
                         })
@@ -173,7 +176,11 @@ impl App {
                                 return Err(String::new());
                             }
                             progress(index as f64 / chosen.len() as f64);
-                            let file = target.join(ExportNaming::track_file(&title, stem.title(), format));
+                            let file = target.join(ExportNaming::track_file(
+                                &title,
+                                &crate::i18n::t_str(stem.title()),
+                                format,
+                            ));
                             Exporter::convert(&folder.stem(*kind), &file, format, Some(&ffmpeg), &cancel)
                                 .map_err(|error| error.to_string())?;
                         }
@@ -209,15 +216,15 @@ impl App {
         let working = state.progress.is_some();
         let on = |message: ExportMessage| (!working).then_some(Message::Export(message));
         let kind_button = |kind: ExportKind| {
-            button(text(kind.display_name()).size(size::CALLOUT))
+            button(text(t(kind.display_name())).size(size::CALLOUT))
                 .style(if state.kind == kind { button::primary } else { button::secondary })
                 .on_press_maybe(on(ExportMessage::Kind(kind)))
         };
         let mut content = column![
-            text(format!("Export “{title}”")).size(size::HEADLINE),
+            text(crate::tr!("Export “{title}”", title = title)).size(size::HEADLINE),
             row![kind_button(ExportKind::Tracks), kind_button(ExportKind::Mix)].spacing(space::XS),
             row![
-                text("Format").width(80),
+                text(t("Format")).width(80),
                 pick_list(
                     ExportFormat::ALL.map(FormatChoice).to_vec(),
                     Some(FormatChoice(self.export_format)),
@@ -231,20 +238,25 @@ impl App {
         let ready = match state.kind {
             ExportKind::Tracks => {
                 let header = row![
-                    text("Tracks").style(style::secondary_text),
+                    text(t("Tracks")).style(style::secondary_text),
                     gap().width(Length::Fill),
-                    button(text(if state.excluded.is_empty() { "None" } else { "All" }).size(size::CALLOUT))
+                    button(text(if state.excluded.is_empty() { t("None") } else { t("All") }).size(size::CALLOUT))
                         .style(button::text)
                         .padding(0)
                         .on_press_maybe(on(ExportMessage::AllOrNone)),
                 ];
                 let list = tracks.clone().into_iter().fold(Column::new().spacing(space::SM), |list, (kind, stem)| {
-                    list.push(checkbox(!state.excluded.contains(&kind)).label(stem.title().to_owned()).on_toggle_maybe(
-                        (!working).then_some(move |on| Message::Export(ExportMessage::Track(kind, on))),
-                    ))
+                    list.push(
+                        checkbox(!state.excluded.contains(&kind))
+                            .label(crate::i18n::t_str(stem.title()))
+                            .on_toggle_maybe(
+                                (!working).then_some(move |on| Message::Export(ExportMessage::Track(kind, on))),
+                            ),
+                    )
                 });
-                content = content
-                    .push(column![header, list, footnote("One file per track, in a new folder.")].spacing(space::SM));
+                content = content.push(
+                    column![header, list, footnote(t("One file per track, in a new folder."))].spacing(space::SM),
+                );
                 tracks.iter().any(|(kind, _)| !state.excluded.contains(kind))
             }
             ExportKind::Mix => {
@@ -252,8 +264,12 @@ impl App {
                     tracks.iter().filter(|(_, stem)| MixRules::gain(stem.volume, stem.is_muted) > 0.0).count();
                 content = content.push(
                     column![
-                        text(format!("Audible tracks: {audible} of {}", tracks.len())),
-                        footnote("One file, as you hear it: volume, pan, and the tracks that are on."),
+                        text(crate::tr!(
+                            "Audible tracks: {audible} of {count}",
+                            audible = audible,
+                            count = tracks.len()
+                        )),
+                        footnote(t("One file, as you hear it: volume, pan, and the tracks that are on.")),
                     ]
                     .spacing(space::SM),
                 );
@@ -267,7 +283,7 @@ impl App {
         };
         let start = (ready && !working).then_some(Message::Export(ExportMessage::Start));
         content = content.push(
-            row![status, buttons(Some(("Cancel", Message::CloseDialog)), ("Export…", start))]
+            row![status, buttons(Some((t("Cancel"), Message::CloseDialog)), (t("Export…"), start))]
                 .spacing(space::MD)
                 .align_y(iced::Alignment::Center),
         );

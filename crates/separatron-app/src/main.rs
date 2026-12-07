@@ -6,16 +6,21 @@ mod detail;
 mod dialogs;
 mod export_sheet;
 mod files;
+mod fr;
+mod i18n;
 mod lyrics_editor;
 mod lyrics_pdf;
 mod lyrics_view;
+mod menu;
 mod mixer;
 mod pdf_sheet;
+mod settings;
 mod sidebar;
 mod song_list;
 mod style;
 mod waveform;
 
+use crate::i18n::t;
 use dialogs::{Dialog, ImportState};
 use export_sheet::{ExportMessage, ExportState};
 use files::ImportDraft;
@@ -30,6 +35,7 @@ use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationSt
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
+use settings::{Settings, SettingsMessage};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -51,6 +57,7 @@ fn main() -> iced::Result {
     let result = iced::application(move || Separatron::new(location.clone()), Separatron::update, Separatron::view)
         .title("Separatron")
         .subscription(Separatron::subscription)
+        .theme(Separatron::theme)
         .window_size(Size::new(1440.0, 880.0))
         .run();
     // The engine's tools stop with the app; deleted songs go to the trash.
@@ -127,6 +134,13 @@ pub struct App {
     pdf_options: lyrics_pdf::PdfOptions,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
+    /// What is kept between launches, as last saved.
+    settings: Settings,
+    settings_file: PathBuf,
+    /// Light or dark, as the system is now.
+    system_mode: iced::theme::Mode,
+    /// The menu open in the menu bar.
+    open_menu: Option<menu::MenuId>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,6 +208,19 @@ pub enum Message {
     OpenPdf(Uuid),
     Pdf(PdfMessage),
     Editor(EditorMessage),
+    Settings(SettingsMessage),
+    Menu(menu::MenuMessage),
+    Quit,
+    FocusSearch,
+    ShowInFolder(Uuid),
+    Louder,
+    Softer,
+    /// The track above or below.
+    MoveTrack(isize),
+    /// The chosen track on or off, or alone.
+    ToggleTrack,
+    SoloTrack,
+    SystemTheme(iced::theme::Mode),
     /// Work done that changes nothing on screen.
     Nothing,
 }
@@ -206,7 +233,11 @@ impl Separatron {
                 (Self::Ready(Box::new(app)), task)
             }
             Err(error) => (
-                Self::Failed(format!("The library can’t be opened: {error} ({})", location.database.display())),
+                Self::Failed(crate::tr!(
+                    "The library can’t be opened: {error} ({file})",
+                    error = error,
+                    file = location.database.display()
+                )),
                 Task::none(),
             ),
         }
@@ -223,6 +254,13 @@ impl Separatron {
         match self {
             Self::Ready(app) => app.view(),
             Self::Failed(error) => iced::widget::center(text(error.clone())).padding(style::space::SECTION).into(),
+        }
+    }
+
+    fn theme(&self) -> Option<iced::Theme> {
+        match self {
+            Self::Ready(app) => app.settings.theme(app.system_mode),
+            Self::Failed(_) => None,
         }
     }
 
@@ -262,9 +300,16 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> imp
 impl App {
     fn new(library: Arc<Library>) -> (Self, Task<Message>) {
         let engine = Arc::new(EngineRuntime::standard());
+        let settings_file = Settings::file(library.root());
+        let settings = Settings::load(&settings_file);
+        i18n::set_language(settings.language);
         let queue = {
             let _guard = runtime().enter();
-            queue::start(Arc::clone(&engine), Arc::clone(&library), QueueOptions::default())
+            let options = QueueOptions {
+                finds_chords_after_separating: settings.show_chords,
+                searches_lyrics_online: settings.lyrics_online,
+            };
+            queue::start(Arc::clone(&engine), Arc::clone(&library), options)
         };
         queue.reset_interrupted();
         let _ = QUEUE.set(queue.clone());
@@ -292,7 +337,7 @@ impl App {
             page: Page::All,
             search: String::new(),
             selection: None,
-            mixer: Mixer::new(),
+            mixer: Mixer::new(settings.output_device.clone()),
             show_inspector: false,
             title_draft: String::new(),
             artist_draft: String::new(),
@@ -301,25 +346,52 @@ impl App {
             renaming: None,
             deleted: None,
             importing: 0,
-            default_preset: SeparationPreset::Standard,
+            default_preset: settings.default_preset,
             separate_preset: None,
             models_present: BTreeSet::new(),
             dropped: Vec::new(),
             drop_hover: false,
             error: None,
-            detail_mode: DetailMode::Tracks,
-            show_chords: false,
+            detail_mode: settings.detail_mode(),
+            show_chords: settings.show_chords,
             texts: SongTexts::default(),
             lyrics_viewport: None,
             followed_row: None,
             asked: HashSet::new(),
-            export_format: ExportFormat::Wav,
-            pdf_options: lyrics_pdf::PdfOptions::default(),
+            export_format: settings.export_format,
+            pdf_options: settings.pdf_options(),
             editing: None,
+            settings,
+            settings_file,
+            system_mode: iced::theme::Mode::None,
+            open_menu: None,
         };
         app.reload();
         app.read_models();
-        (app, check)
+        let mode = iced::system::theme().map(Message::SystemTheme);
+        (app, Task::batch([check, mode]))
+    }
+
+    /// What the queue does on its own, from the settings.
+    pub(crate) fn send_queue_options(&self) {
+        self.queue.set_options(QueueOptions {
+            finds_chords_after_separating: self.show_chords,
+            searches_lyrics_online: self.settings.lyrics_online,
+        });
+    }
+
+    /// Saves the settings when something kept between launches changed.
+    fn save_settings(&mut self) {
+        let mut settings = self.settings.clone();
+        settings.default_preset = self.default_preset;
+        settings.show_chords = self.show_chords;
+        settings.export_format = self.export_format;
+        settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
+        settings.set_pdf_options(&self.pdf_options);
+        if settings != self.settings || !self.settings_file.exists() && settings != Settings::default() {
+            settings.save(&self.settings_file);
+            self.settings = settings;
+        }
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -328,6 +400,7 @@ impl App {
             self.mixer.subscription().map(Message::Mixer),
             keyboard::listen().map(Message::Key),
             event::listen_with(window_event),
+            iced::system::theme_changes().map(Message::SystemTheme),
         ])
     }
 
@@ -431,6 +504,7 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        self.save_settings();
         let follow = self.after_update();
         Task::batch([task, follow])
     }
@@ -535,8 +609,8 @@ impl App {
                 return Task::perform(
                     async {
                         let files = rfd::AsyncFileDialog::new()
-                            .set_title("Import Songs")
-                            .add_filter("Audio", &LibraryRules::AUDIO_EXTENSIONS)
+                            .set_title(t("Import Songs"))
+                            .add_filter(t("Audio"), &LibraryRules::AUDIO_EXTENSIONS)
                             .pick_files()
                             .await;
                         files.unwrap_or_default().into_iter().map(|file| file.path().to_owned()).collect()
@@ -664,6 +738,7 @@ impl App {
                     }
                 }
             }
+            Message::RequestDelete(id) if !self.settings.confirm_delete => return self.delete(id),
             Message::RequestDelete(id) => self.dialog = Some(Dialog::DeleteSong(id)),
             Message::ConfirmDelete(id) => {
                 self.dialog = None;
@@ -753,6 +828,20 @@ impl App {
             Message::OpenPdf(id) => return self.open_pdf(id),
             Message::Pdf(message) => return self.handle_pdf(message),
             Message::Editor(message) => return self.handle_editor(message),
+            Message::Settings(message) => return self.handle_settings(message),
+            Message::Menu(message) => return self.handle_menu(message),
+            Message::Quit => return iced::exit(),
+            Message::FocusSearch => return iced::widget::operation::focus(song_list::SEARCH_FIELD),
+            Message::ShowInFolder(id) => {
+                let folder = self.library.folder(id).path;
+                return Task::perform(blocking(move || open::that_detached(folder)), |_| Message::Nothing);
+            }
+            Message::Louder => self.mixer.nudge_volume(0.1),
+            Message::Softer => self.mixer.nudge_volume(-0.1),
+            Message::MoveTrack(offset) => self.mixer.move_selection(offset),
+            Message::ToggleTrack => self.mixer.toggle_selected(&self.library),
+            Message::SoloTrack => self.mixer.solo_selected(&self.library),
+            Message::SystemTheme(mode) => self.system_mode = mode,
             Message::Nothing => {}
             Message::DismissError => self.error = None,
             Message::ShowDetail(mode) => {
@@ -761,10 +850,7 @@ impl App {
             }
             Message::ToggleChords => {
                 self.show_chords = !self.show_chords;
-                self.queue.set_options(QueueOptions {
-                    finds_chords_after_separating: self.show_chords,
-                    ..QueueOptions::default()
-                });
+                self.send_queue_options();
             }
             Message::FindChords(id) => {
                 self.asked.insert((Analysis::Chords, id));
@@ -817,7 +903,7 @@ impl App {
     }
 
     fn new_playlist(&mut self, songs: &[Uuid]) -> Task<Message> {
-        match self.library.new_playlist("New Playlist", songs) {
+        match self.library.new_playlist(t("New Playlist"), songs) {
             Ok(playlist) => {
                 self.reload();
                 if songs.is_empty() {
@@ -827,7 +913,7 @@ impl App {
                 iced::widget::operation::focus(sidebar::RENAME_FIELD)
             }
             Err(error) => {
-                self.error = Some(format!("The playlist can’t be made: {error}"));
+                self.error = Some(crate::tr!("The playlist can’t be made: {error}", error = error));
                 Task::none()
             }
         }
@@ -855,11 +941,11 @@ impl App {
         match self.library.delete_song(id) {
             Ok(deleted) => {
                 if let Err(error) = files::set_aside(self.library.root(), id) {
-                    self.error = Some(format!("The song’s files couldn’t be moved: {error}"));
+                    self.error = Some(crate::tr!("The song’s files couldn’t be moved: {error}", error = error));
                 }
                 self.deleted = deleted;
             }
-            Err(error) => self.error = Some(format!("The song can’t be deleted: {error}")),
+            Err(error) => self.error = Some(crate::tr!("The song can’t be deleted: {error}", error = error)),
         }
         self.reload();
         if self.selection == Some(id) || self.selection.is_none() { self.select(next) } else { Task::none() }
@@ -869,10 +955,10 @@ impl App {
         let Some(deleted) = self.deleted.take() else { return Task::none() };
         let id = deleted.song.id;
         if let Err(error) = files::put_back(self.library.root(), id) {
-            self.error = Some(format!("The song’s files couldn’t be put back: {error}"));
+            self.error = Some(crate::tr!("The song’s files couldn’t be put back: {error}", error = error));
         }
         if let Err(error) = self.library.restore_song(&deleted) {
-            self.error = Some(format!("The song can’t be put back: {error}"));
+            self.error = Some(crate::tr!("The song can’t be put back: {error}", error = error));
         }
         self.reload();
         self.select(Some(id))
@@ -881,6 +967,15 @@ impl App {
     /// Keyboard shortcuts. Keys typed in a text field never come here.
     fn key(&mut self, event: keyboard::Event) -> Task<Message> {
         let keyboard::Event::KeyPressed { key, modifiers, .. } = event else { return Task::none() };
+        if self.open_menu.is_some() {
+            self.open_menu = None;
+            if key == Key::Named(Named::Escape) {
+                return Task::none();
+            }
+        }
+        if modifiers.command() && matches!(key.as_ref(), Key::Character("q" | "Q")) {
+            return iced::exit();
+        }
         if let Some(Dialog::Pdf(_)) = &self.dialog
             && modifiers.command()
         {
@@ -909,6 +1004,7 @@ impl App {
                     Some(Dialog::Pdf(_)) => self.update(Message::Pdf(PdfMessage::Export)),
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
+                    Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),
@@ -916,6 +1012,20 @@ impl App {
         }
         let command = modifiers.command();
         if command && modifiers.alt() {
+            let song = self.selection.filter(|_| self.editing.is_none());
+            let other = match key.as_ref() {
+                Key::Character("k" | "K") => song.map(Message::FindChords),
+                Key::Character("l" | "L") => song.map(Message::FindLyrics),
+                Key::Character("m" | "M") if modifiers.shift() => Some(Message::Mixer(MixerMessage::AllOff)),
+                Key::Named(Named::Delete | Named::Backspace) => match self.page {
+                    Page::Playlist(playlist) => song.map(|id| Message::RemoveFromPlaylist(playlist, id)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(message) = other {
+                return self.update(message);
+            }
             let edit = match key.as_ref() {
                 Key::Character("e" | "E") if modifiers.shift() => Some(EditorMessage::RequestRevert),
                 Key::Character("e" | "E") => Some(EditorMessage::Start),
@@ -945,18 +1055,10 @@ impl App {
             Key::Named(Named::ArrowLeft) if command => Some(mixer(MixerMessage::ReturnToStart)),
             Key::Named(Named::ArrowLeft) => Some(mixer(MixerMessage::Skip(-SKIP_SECONDS))),
             Key::Named(Named::ArrowRight) => Some(mixer(MixerMessage::Skip(SKIP_SECONDS))),
-            Key::Named(Named::ArrowUp) if command => {
-                self.mixer.nudge_volume(0.1);
-                None
-            }
-            Key::Named(Named::ArrowDown) if command => {
-                self.mixer.nudge_volume(-0.1);
-                None
-            }
-            Key::Named(Named::ArrowUp | Named::ArrowDown) if modifiers.alt() => {
-                self.mixer.move_selection(if key == Key::Named(Named::ArrowUp) { -1 } else { 1 });
-                None
-            }
+            Key::Named(Named::ArrowUp) if command => Some(Message::Louder),
+            Key::Named(Named::ArrowDown) if command => Some(Message::Softer),
+            Key::Named(Named::ArrowUp) if modifiers.alt() => Some(Message::MoveTrack(-1)),
+            Key::Named(Named::ArrowDown) if modifiers.alt() => Some(Message::MoveTrack(1)),
             Key::Named(Named::ArrowUp | Named::ArrowDown) => {
                 let visible: Vec<Uuid> = self.visible_songs().iter().map(|song| song.id).collect();
                 let index = self.selection.and_then(|id| visible.iter().position(|other| *other == id));
@@ -977,11 +1079,19 @@ impl App {
             }
             Key::Character(c) if command => match c {
                 "o" => Some(Message::ChooseFiles),
+                "," => Some(Message::Settings(SettingsMessage::Open)),
                 "e" | "E" if !modifiers.shift() && !modifiers.alt() => self.selection.map(Message::OpenExport),
                 "e" | "E" if !modifiers.alt() => self.selection.map(Message::OpenPdf),
                 "n" => Some(Message::NewPlaylist),
                 "i" => Some(Message::ToggleInspector),
-                "f" => return iced::widget::operation::focus(song_list::SEARCH_FIELD),
+                "f" => Some(Message::FocusSearch),
+                "a" | "A" if modifiers.shift() => match self.page {
+                    Page::Playlist(playlist) => Some(Message::OpenAddSongs(playlist)),
+                    _ => None,
+                },
+                "r" | "R" if modifiers.shift() => self.selection.map(Message::ShowInFolder),
+                "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleDrums)),
+                "m" | "M" if modifiers.shift() => Some(mixer(MixerMessage::AllOn)),
                 "l" => Some(mixer(MixerMessage::ToggleLoop)),
                 "[" => Some(mixer(MixerMessage::Slower)),
                 "]" => Some(mixer(MixerMessage::Faster)),
@@ -995,14 +1105,8 @@ impl App {
                 "k" | "K" if modifiers.shift() => Some(Message::ToggleChords),
                 _ => None,
             },
-            Key::Character("m") => {
-                self.mixer.toggle_selected(&self.library);
-                None
-            }
-            Key::Character("s") => {
-                self.mixer.solo_selected(&self.library);
-                None
-            }
+            Key::Character("m") => Some(Message::ToggleTrack),
+            Key::Character("s") => Some(Message::SoloTrack),
             _ => None,
         };
         message.map_or_else(Task::none, |message| self.update(message))
@@ -1025,11 +1129,15 @@ impl App {
         if let Some(error) = &self.error {
             content = content.push(dialogs::banner(error.clone(), "OK", Message::DismissError));
         }
-        let content = content.push(columns);
-        match &self.dialog {
-            Some(dialog) => stack![content, self.dialog_view(dialog)].into(),
-            None => content.into(),
+        let content = column![self.menu_bar(), rule::horizontal(1), content.push(columns)];
+        let mut layers = stack![content];
+        if let Some(menu) = self.menu_overlay() {
+            layers = layers.push(menu);
         }
+        if let Some(dialog) = &self.dialog {
+            layers = layers.push(self.dialog_view(dialog));
+        }
+        layers.into()
     }
 }
 

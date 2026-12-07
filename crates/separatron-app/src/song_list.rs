@@ -1,5 +1,6 @@
 //! The songs of the page: a header with the page's actions, the search field, and the rows.
 
+use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Message, Page};
 use iced::widget::{Column, button, center, column, container, row, scrollable, space as gap, text, text_input};
@@ -38,15 +39,15 @@ impl App {
     pub(crate) fn song_list(&self) -> Element<'_, Message> {
         let title = match self.selected_playlist() {
             Some(playlist) => playlist.name.clone(),
-            None if self.page == Page::Recent => "Recent".to_owned(),
-            None => "All".to_owned(),
+            None if self.page == Page::Recent => t("Recent").to_owned(),
+            None => t("All").to_owned(),
         };
         let action: Element<'_, Message> = if self.importing > 0 {
-            text("Importing…").size(size::CALLOUT).style(style::secondary_text).into()
+            text(t("Importing…")).size(size::CALLOUT).style(style::secondary_text).into()
         } else if let Some(playlist) = self.selected_playlist() {
-            tool("+ Add Songs", Message::OpenAddSongs(playlist.id))
+            tool(t("+ Add Songs"), Message::OpenAddSongs(playlist.id))
         } else {
-            tool("+ Import", Message::ChooseFiles)
+            tool(t("+ Import"), Message::ChooseFiles)
         };
         let mut header = column![
             row![text(title).size(size::HEADLINE).wrapping(text::Wrapping::None).width(Length::Fill), action]
@@ -57,13 +58,13 @@ impl App {
         if let Some(playlist) = self.selected_playlist() {
             header = header.push(
                 row![
-                    tool("Rename", Message::StartRename(playlist.id)),
-                    tool("Delete Playlist…", Message::RequestDeletePlaylist(playlist.id))
+                    tool(t("Rename"), Message::StartRename(playlist.id)),
+                    tool(t("Delete Playlist…"), Message::RequestDeletePlaylist(playlist.id))
                 ]
                 .spacing(space::XS),
             );
         }
-        let search = text_input("Title or artist", &self.search)
+        let search = text_input(t("Title or artist"), &self.search)
             .id(SEARCH_FIELD)
             .on_input(Message::Search)
             .padding([space::XS, space::SM]);
@@ -71,8 +72,8 @@ impl App {
             column![container(column![header, search].spacing(space::SM)).padding([space::SM, space::MD]),];
         if let Some(deleted) = &self.deleted {
             content = content.push(crate::dialogs::banner(
-                format!("“{}” was deleted.", deleted.song.title),
-                "Undo",
+                crate::tr!("“{title}” was deleted.", title = deleted.song.title),
+                t("Undo"),
                 Message::Undo,
             ));
         }
@@ -127,30 +128,35 @@ impl App {
     fn badge(&self, song: &Song) -> String {
         match song.state {
             SeparationState::Separating if self.snapshot.current == Some(song.id) => {
-                format!("Separating {:.0} %", self.snapshot.progress.fraction() * 100.0)
+                crate::tr!(
+                    "Separating {percent} %",
+                    percent = format!("{:.0}", self.snapshot.progress.fraction() * 100.0)
+                )
             }
-            SeparationState::Separating => "Separating".to_owned(),
-            SeparationState::Queued => "Waiting".to_owned(),
-            SeparationState::Failed => "⚠ Failed".to_owned(),
-            SeparationState::NotSeparated => "Not separated".to_owned(),
+            SeparationState::Separating => t("Separating").to_owned(),
+            SeparationState::Queued => t("Waiting").to_owned(),
+            SeparationState::Failed => t("⚠ Failed").to_owned(),
+            SeparationState::NotSeparated => t("Not separated").to_owned(),
             SeparationState::Separated => String::new(),
         }
     }
 
     fn empty_state(&self) -> Element<'_, Message> {
         let (title, description, action): (&str, &str, Option<(&str, Message)>) = if !self.search.is_empty() {
-            ("No Results", "No song matches this search.", None)
+            (t("No Results"), t("No song matches this search."), None)
         } else {
             match self.page {
-                Page::All => {
-                    ("No Songs", "Drag audio files here, or import them.", Some(("Import…", Message::ChooseFiles)))
-                }
-                Page::Playlist(id) => (
-                    "No Songs in This Playlist",
-                    "Add songs from the library, or choose Add to Playlist on a song.",
-                    Some(("Add Songs…", Message::OpenAddSongs(id))),
+                Page::All => (
+                    t("No Songs"),
+                    t("Drag audio files here, or import them."),
+                    Some((t("Import…"), Message::ChooseFiles)),
                 ),
-                Page::Recent => ("No Songs Here", "Songs imported in the last week show here.", None),
+                Page::Playlist(id) => (
+                    t("No Songs in This Playlist"),
+                    t("Add songs from the library, or choose Add to Playlist on a song."),
+                    Some((t("Add Songs…"), Message::OpenAddSongs(id))),
+                ),
+                Page::Recent => (t("No Songs Here"), t("Songs imported in the last week show here."), None),
             }
         };
         unavailable(title, description, action)
