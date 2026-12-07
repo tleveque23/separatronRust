@@ -198,11 +198,17 @@ impl App {
         let on = |message: MixerMessage| enabled.then_some(Message::Mixer(message));
         let playing = self.mixer.is_playing();
         let player = row![
-            icons::button(icons::SKIP_BACK, t("Go to start (Ctrl/⌘ ←)"), on(MixerMessage::ReturnToStart)),
+            icons::button_at(
+                icons::SKIP_BACK,
+                t("Go to start (Ctrl/⌘ ←)"),
+                icons::TipPosition::Top,
+                on(MixerMessage::ReturnToStart)
+            ),
             icons::play(
                 playing,
                 MINI_PLAY_SIZE,
                 if playing { t("Pause (Space)") } else { t("Play (Space)") },
+                icons::TipPosition::Top,
                 on(MixerMessage::TogglePlayback)
             ),
             column![
@@ -218,9 +224,10 @@ impl App {
             .width(MINI_TITLE_WIDTH)
             .clip(true),
             self.mixer.volume_control().map(Message::Mixer),
-            icons::toggle(
+            icons::toggle_at(
                 icons::SLIDERS,
                 t("Turn the tracks on or off and set their volume (Ctrl/⌘ T)"),
+                icons::TipPosition::Top,
                 self.show_track_controls,
                 enabled.then_some(Message::ToggleTrackControls)
             ),
