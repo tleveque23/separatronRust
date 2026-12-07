@@ -49,6 +49,11 @@ impl SeparationPreset {
         }
     }
 
+    /// The preset saved as `raw_value`, as the Swift app's `SeparationPreset(rawValue:)`.
+    pub fn from_raw(raw: &str) -> Option<SeparationPreset> {
+        Self::ALL.into_iter().find(|preset| preset.raw_value() == raw)
+    }
+
     pub fn display_name(self) -> &'static str {
         match self {
             SeparationPreset::Fast => "Fast",
@@ -164,6 +169,30 @@ pub enum SeparationState {
 }
 
 impl SeparationState {
+    pub const ALL: [SeparationState; 5] = [
+        SeparationState::NotSeparated,
+        SeparationState::Queued,
+        SeparationState::Separating,
+        SeparationState::Separated,
+        SeparationState::Failed,
+    ];
+
+    /// The name saved in the library, as the Swift app's `rawValue`.
+    pub fn raw_value(self) -> &'static str {
+        match self {
+            SeparationState::NotSeparated => "notSeparated",
+            SeparationState::Queued => "queued",
+            SeparationState::Separating => "separating",
+            SeparationState::Separated => "separated",
+            SeparationState::Failed => "failed",
+        }
+    }
+
+    /// The state saved as `raw_value`. An unknown name gives None (the app reads it as not separated).
+    pub fn from_raw(raw: &str) -> Option<SeparationState> {
+        Self::ALL.into_iter().find(|state| state.raw_value() == raw)
+    }
+
     pub fn display_name(self) -> &'static str {
         match self {
             SeparationState::NotSeparated => "Not Separated",

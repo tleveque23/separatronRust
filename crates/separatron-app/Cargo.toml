@@ -13,5 +13,6 @@ path = "src/main.rs"
 [dependencies]
 separatron-core.workspace = true
 separatron-engine.workspace = true
+separatron-library.workspace = true
 tokio-util.workspace = true
 iced.workspace = true

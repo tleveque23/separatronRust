@@ -1,0 +1,82 @@
+//! The database's tables, and the migrations that bring an older file up to date.
+//!
+//! `PRAGMA user_version` holds the number of migrations applied. Each migration runs
+//! in one transaction with the version change, so a file is never half migrated.
+//! A file made by a newer app (a higher version) is refused, not changed.
+//!
+//! Add a migration at the end of `MIGRATIONS`; never change one that shipped.
+
+use crate::LibraryError;
+use rusqlite::Connection;
+
+/// Each entry is one version of the schema. Version 1 is the Swift app's models:
+/// `Song`, `Stem` (a song's tracks and their mixer settings), and `Playlist`.
+///
+/// Ids are the uuids in capitals, as the Swift app names the song folders.
+/// Dates are seconds since 1970 (UTC). States and presets are the Swift raw values.
+const MIGRATIONS: &[&str] = &[
+    // 1: songs, tracks, playlists.
+    "
+    CREATE TABLE song (
+        id                 TEXT PRIMARY KEY NOT NULL,
+        title              TEXT NOT NULL,
+        artist             TEXT NOT NULL DEFAULT '',
+        notes              TEXT NOT NULL DEFAULT '',
+        created_at         REAL NOT NULL,
+        source_file_name   TEXT NOT NULL DEFAULT '',
+        source_extension   TEXT NOT NULL DEFAULT '',
+        duration           REAL NOT NULL DEFAULT 0,
+        state              TEXT NOT NULL DEFAULT 'notSeparated',
+        preset             TEXT,
+        last_error         TEXT,
+        processing_seconds REAL
+    ) STRICT;
+
+    CREATE TABLE stem (
+        song_id  TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE,
+        kind     TEXT NOT NULL,
+        volume   REAL NOT NULL DEFAULT 1,
+        pan      REAL NOT NULL DEFAULT 0,
+        is_muted INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (song_id, kind)
+    ) STRICT;
+
+    CREATE TABLE playlist (
+        id         TEXT PRIMARY KEY NOT NULL,
+        name       TEXT NOT NULL,
+        created_at REAL NOT NULL
+    ) STRICT;
+
+    CREATE TABLE playlist_song (
+        playlist_id TEXT NOT NULL REFERENCES playlist(id) ON DELETE CASCADE,
+        song_id     TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE,
+        position    INTEGER NOT NULL,
+        PRIMARY KEY (playlist_id, song_id)
+    ) STRICT;
+
+    CREATE INDEX playlist_song_by_song ON playlist_song(song_id);
+    ",
+];
+
+/// The schema version this app writes.
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// The version of the schema in the file: 0 for a new file.
+pub fn version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// Applies the migrations the file lacks, each in its own transaction.
+pub fn migrate(connection: &mut Connection) -> Result<(), LibraryError> {
+    let found = version(connection)?;
+    if found > SCHEMA_VERSION {
+        return Err(LibraryError::NewerSchema { found, known: SCHEMA_VERSION });
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(sql)?;
+        transaction.pragma_update(None, "user_version", index as i64 + 1)?;
+        transaction.commit()?;
+    }
+    Ok(())
+}

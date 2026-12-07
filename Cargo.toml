@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/separatron-core", "crates/separatron-engine", "crates/separatron-app"]
+members = ["crates/separatron-core", "crates/separatron-engine", "crates/separatron-library", "crates/separatron-app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 separatron-core = { path = "crates/separatron-core" }
 separatron-engine = { path = "crates/separatron-engine" }
+separatron-library = { path = "crates/separatron-library" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
@@ -23,3 +24,5 @@ tokio-util = "0.7"
 dirs = "6"
 libc = "0.2"
 tempfile = "3"
+# SQLite built in: the same version on Windows, Linux, and macOS, nothing to install.
+rusqlite = { version = "0.43", features = ["bundled"] }
