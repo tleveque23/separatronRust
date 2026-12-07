@@ -74,6 +74,16 @@ pub fn support_root() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(name)
 }
 
+/// True for a folder in the temporary folder: the system's (`$TMPDIR`, `%TEMP%`), or `/tmp`
+/// on macOS and Linux, where the system's is often another one.
+pub fn is_temporary(path: &Path) -> bool {
+    let mut roots = vec![std::env::temp_dir()];
+    if cfg!(unix) {
+        roots.extend(["/tmp", "/private/tmp"].map(PathBuf::from));
+    }
+    roots.iter().any(|root| path.starts_with(root))
+}
+
 /// The engine's folders: the runtime (Python and its packages) and the models.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnginePaths {
@@ -93,7 +103,7 @@ impl EnginePaths {
         let support = support_root();
         let runtime = std::env::var_os("SEPARATRON_RUNTIME")
             .map(PathBuf::from)
-            .filter(|path| path.starts_with(std::env::temp_dir()))
+            .filter(|path| is_temporary(path))
             .unwrap_or_else(|| support.join("runtime"));
         Self::new(Target::current(), runtime, support.join("models"))
     }

@@ -20,7 +20,7 @@ use uuid::Uuid;
 /// How far the skip keys move.
 pub const SKIP_SECONDS: f64 = 5.0;
 /// The header of a lane: switch, solo, name, volume, pan. The ruler starts after it, so times line up.
-const HEADER_WIDTH: f32 = 392.0;
+pub const HEADER_WIDTH: f32 = 392.0;
 const LABEL_WIDTH: f32 = 120.0;
 const LANE_HEIGHT: f32 = 48.0;
 /// How far the drum parts' names move in under the Drums group.
@@ -58,6 +58,8 @@ pub enum MixerMessage {
     ToggleDrums,
     SelectStem(StemKind),
     PeaksLoaded(Uuid, StemKind, Option<Arc<Peaks>>),
+    /// Move the playhead to a time (a chord, a line of the lyrics).
+    SeekTo(f64),
     Tick,
 }
 
@@ -214,6 +216,26 @@ impl Mixer {
         self.state = self.player.state();
     }
 
+    pub fn position(&self) -> f64 {
+        self.state.position
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.state.is_playing
+    }
+
+    pub fn has_tracks(&self) -> bool {
+        self.player.has_tracks()
+    }
+
+    pub fn timeline(&self) -> TimelineWindow {
+        self.timeline
+    }
+
+    pub fn master_volume(&self) -> f64 {
+        self.player.master_volume()
+    }
+
     pub fn duration(&self) -> f64 {
         if self.state.duration > 0.0 { self.state.duration } else { self.fallback_duration }
     }
@@ -277,6 +299,7 @@ impl Mixer {
                     }
                 }
             }
+            MixerMessage::SeekTo(seconds) => self.player.seek(seconds),
             MixerMessage::Tick => {}
         }
         self.state = self.player.state();

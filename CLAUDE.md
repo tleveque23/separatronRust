@@ -12,7 +12,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `install.rs` (packages per system), `paths.rs` (runtime and models folders, venv layout),
   `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
   `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
-  then chords and lyrics; the app reads and saves songs through `SongStore`).
+  then chords and lyrics; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
+  lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
 - `crates/separatron-library/` the song library in SQLite (rusqlite, SQLite bundled), port of the Swift app's
@@ -37,7 +38,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states),
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
   wraps `separatron_audio::Player`), `waveform.rs` (canvas lanes and ruler: click or drag to seek, Shift-scroll
-  to move, Ctrl/⌘-scroll to zoom), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
+  names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: chords above the
+  words, sung words lit, follows the song, click a line to go there; the bar under it; Ctrl+1/Ctrl+2 switch Tracks
+  and Lyrics, Ctrl+Shift+K shows the chords), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles; the theme follows the system).
   Try it with real songs in a test library:
@@ -60,7 +64,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 ## Engine
 
 - Runtime in `<data>/runtime` (`%LOCALAPPDATA%\Separatron`, `~/.local/share/separatron`), models in `<data>/models`.
-  `SEPARATRON_RUNTIME=<folder in the temp folder>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
+  `SEPARATRON_RUNTIME=<folder in the temp folder or /tmp>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
 - uv is found next to the app, on `PATH`, or in `~/.local/bin`. PyTorch: `uv pip install --torch-backend auto`
   (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
 - diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
@@ -75,10 +79,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 ## Plan
 
 1. Core logic and tests (done).
-2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`) (done; LRCLIB lookup left for the lyrics screens).
+2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`) (done).
 3. Library storage (SQLite with rusqlite) replacing SwiftData (done; moving song folders to the trash on delete left for the screens).
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
    export (done; the export sheet, peaks and the device choice are left for the screens).
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
-   and LRCLIB; lyrics editor, PDF and audio export windows; settings, French, menus.
+   and LRCLIB (done); lyrics editor, PDF and audio export windows; settings, French, menus.
 6. Installers for Windows and Linux.

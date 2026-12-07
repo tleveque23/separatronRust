@@ -34,6 +34,8 @@ rtrb = "0.4"
 hound = "3"
 cc = "1"
 # The app: native file dialogs (portal on Linux), and the system trash for deleted songs.
+# LRCLIB lookups: rustls (aws-lc-rs) with the system's certificates; no OpenSSL to install.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 rfd = "0.18"
 trash = "5"
 
