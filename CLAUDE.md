@@ -63,6 +63,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
   `import -window root shot.png` to look at it.
+- `packaging/macos/bundle.sh` builds `dist/Separatron.app` on a Mac (`--open` opens it): release binary,
+  Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
+  `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data
+  folder as `cargo run`. The window icon on Windows and Linux: `crates/separatron-app/icon/` (flat, from the SVG there).
 - `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
   finds the language from a log-mel spectrogram (it always fell back to English). Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
@@ -112,4 +116,4 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
    and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings,
    French, menus (done).
-6. Installers for Windows and Linux.
+6. Installers for Windows and Linux (the Mac app bundle is done: `packaging/macos/bundle.sh`).
