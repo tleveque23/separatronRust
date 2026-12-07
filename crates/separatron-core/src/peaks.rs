@@ -86,9 +86,10 @@ impl Peaks {
         }
         let mut mins = Vec::with_capacity(count);
         let mut maxs = Vec::with_capacity(count);
-        for pair in bytes[16..].chunks_exact(8) {
-            mins.push(f32::from_le_bytes(pair[0..4].try_into().ok()?));
-            maxs.push(f32::from_le_bytes(pair[4..8].try_into().ok()?));
+        for pair in bytes[16..].as_chunks::<8>().0 {
+            let (min, max) = pair.split_at(4);
+            mins.push(f32::from_le_bytes(min.try_into().ok()?));
+            maxs.push(f32::from_le_bytes(max.try_into().ok()?));
         }
         Some(Peaks::new(rate, mins, maxs))
     }

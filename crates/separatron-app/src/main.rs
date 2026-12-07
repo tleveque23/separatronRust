@@ -77,7 +77,13 @@ impl Separatron {
         });
         let tracks: Vec<&str> = self.preset.final_stems().into_iter().map(StemKind::display_name).collect();
         let status = if self.installing { EngineStatus::Installing } else { self.engine.status() };
-        let device = if self.engine.has_nvidia_gpu() { "NVIDIA GPU (CUDA)" } else { "CPU" };
+        let device = if self.engine.has_nvidia_gpu() {
+            "NVIDIA GPU (CUDA)"
+        } else if cfg!(target_os = "macos") {
+            "Apple GPU (Metal)"
+        } else {
+            "CPU"
+        };
         let mut engine = row![text(format!("Separation engine: {}", status.display_name()))]
             .spacing(16)
             .align_y(iced::Alignment::Center);
