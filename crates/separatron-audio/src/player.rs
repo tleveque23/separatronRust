@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 /// Frames rendered at a time.
 const BLOCK: usize = 512;
+/// How long the device may stay silent while playing before the player says it doesn't respond.
+const NO_CALLBACK_LIMIT: Duration = Duration::from_millis(1_500);
 /// How much audio waits in the ring buffer: about what a change of volume or speed takes to be heard.
 const AHEAD_SECONDS: f64 = 0.1;
 
@@ -43,6 +45,8 @@ struct Shared {
     flush_done: AtomicU64,
     /// The device stopped (unplugged, changed): open it again.
     device_lost: AtomicBool,
+    /// Counts the device's callbacks, so the audio thread sees when sound stops reaching it.
+    callbacks: AtomicU64,
     /// Why the output can't play, for the transport bar.
     error: Mutex<Option<String>>,
 }
@@ -99,6 +103,7 @@ impl Player {
             flush_asked: AtomicU64::new(0),
             flush_done: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
+            callbacks: AtomicU64::new(0),
             error: Mutex::new(None),
         });
         let (sender, receiver) = mpsc::channel();
@@ -284,6 +289,8 @@ struct Output {
     sample_rate: u32,
     /// When the device doesn't run at the mix's rate.
     resampler: Option<Linear>,
+    /// The callback count last seen, and when it last changed.
+    heartbeat: (u64, Instant),
 }
 
 struct AudioThread {
@@ -323,6 +330,7 @@ impl AudioThread {
             }
             if self.shared.playing.load(Ordering::Relaxed) {
                 self.fill();
+                self.check_heartbeat();
             }
         }
     }
@@ -405,6 +413,23 @@ impl AudioThread {
         // The callback runs every few milliseconds while the device plays.
         while self.shared.flush_done.load(Ordering::Acquire) < asked && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The device asks for sound every few milliseconds. When it stops asking (blocked, asleep), say so
+    /// instead of showing playback stuck at the same place.
+    fn check_heartbeat(&mut self) {
+        let Some(output) = &mut self.output else { return };
+        let count = self.shared.callbacks.load(Ordering::Relaxed);
+        if count != output.heartbeat.0 {
+            output.heartbeat = (count, Instant::now());
+        } else if output.heartbeat.1.elapsed() > NO_CALLBACK_LIMIT {
+            self.shared.playing.store(false, Ordering::Relaxed);
+            self.output = None;
+            self.shared
+                .set_error(Some(AudioError::Output("no sound reaches the output device.".to_owned()).to_string()));
+            let position = self.shared.position();
+            self.restart(position);
         }
     }
 
@@ -494,7 +519,8 @@ fn open_output(shared: &Arc<Shared>, mix_rate: u32) -> Result<Output, AudioError
     .map_err(|error| fail(error.to_string()))?;
     stream.play().map_err(|error| fail(error.to_string()))?;
     let resampler = (sample_rate != mix_rate).then(|| Linear::new(mix_rate, sample_rate));
-    Ok(Output { _stream: stream, producer, capacity, sample_rate, resampler })
+    let heartbeat = (shared.callbacks.load(Ordering::Relaxed), Instant::now());
+    Ok(Output { _stream: stream, producer, capacity, sample_rate, resampler, heartbeat })
 }
 
 fn build<T>(
@@ -527,6 +553,7 @@ fn write_output<T>(data: &mut [T], channels: usize, consumer: &mut rtrb::Consume
 where
     T: SizedSample + FromSample<f32>,
 {
+    shared.callbacks.fetch_add(1, Ordering::Relaxed);
     let asked = shared.flush_asked.load(Ordering::Acquire);
     if shared.flush_done.load(Ordering::Relaxed) != asked {
         if let Ok(chunk) = consumer.read_chunk(consumer.slots()) {

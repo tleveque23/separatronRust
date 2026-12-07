@@ -34,7 +34,7 @@ pub fn constant(dir: &Path, name: &str, rate: u32, seconds: f64, values: [f32; 2
 
 /// The frequency of a stereo signal's left side, from its zero crossings.
 pub fn frequency(stereo: &[f32], rate: u32) -> f64 {
-    let left: Vec<f32> = stereo.chunks_exact(2).map(|frame| frame[0]).collect();
+    let left: Vec<f32> = stereo.as_chunks::<2>().0.iter().map(|frame| frame[0]).collect();
     let crossings = left.windows(2).filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0).count();
     crossings as f64 * f64::from(rate) / left.len() as f64
 }

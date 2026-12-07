@@ -16,7 +16,7 @@ pub fn add_track(mix: &mut [f32], track: &[f32], gain: f32, pan: f32) {
     }
     let (left, right) = pan_gains(pan);
     let (left, right) = (left * gain, right * gain);
-    for (out, frame) in mix.chunks_exact_mut(2).zip(track.chunks_exact(2)) {
+    for (out, frame) in mix.as_chunks_mut::<2>().0.iter_mut().zip(track.as_chunks::<2>().0) {
         out[0] += frame[0] * left;
         out[1] += frame[1] * right;
     }

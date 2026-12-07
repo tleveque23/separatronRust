@@ -152,11 +152,20 @@ impl Separatron {
             Ok(library) => {
                 let songs = library.songs().map(|songs| songs.len()).unwrap_or(0);
                 let playlists = library.playlists().map(|lists| lists.len()).unwrap_or(0);
-                format!("Library: {songs} songs, {playlists} playlists ({place})")
+                format!(
+                    "Library: {}, {} ({place})",
+                    count(songs, "song", "songs"),
+                    count(playlists, "playlist", "playlists")
+                )
             }
             Err(error) => format!("Library: {error} ({place})"),
         }
     }
+}
+
+/// "1 song", "3 songs".
+fn count(number: usize, one: &str, many: &str) -> String {
+    format!("{number} {}", if number == 1 { one } else { many })
 }
 
 impl Drop for Separatron {
