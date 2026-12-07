@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Separatron
+GenericName=Stem separation
+GenericName[fr]=Séparation de pistes
+Comment=Split a song into tracks and play them with chords and lyrics
+Comment[fr]=Séparer un morceau en pistes et les jouer avec les accords et les paroles
+Exec=separatron
+Icon=separatron
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=stems;vocals;drums;bass;chords;lyrics;karaoke;
+StartupWMClass=separatron

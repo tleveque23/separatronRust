@@ -30,6 +30,10 @@ krilla.workspace = true
 hayro.workspace = true
 ttf-parser.workspace = true
 
+# The icon in the Windows exe (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 tempfile.workspace = true
 hound.workspace = true

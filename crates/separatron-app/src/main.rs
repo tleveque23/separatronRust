@@ -1,6 +1,9 @@
 //! Separatron, the desktop app: the library (songs and playlists) on the left, the song's player and
 //! tracks on the right. Port of the Mac app's `ContentView` and `AppModel`.
 
+// No console window behind the app on Windows (release builds; the workers run without one too).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod chord_lane;
 mod detail;
 mod dialogs;
@@ -60,12 +63,29 @@ fn main() -> iced::Result {
         .subscription(Separatron::subscription)
         .theme(Separatron::theme)
         .font(icons::FONT_BYTES)
-        .window(window::Settings { size: Size::new(1440.0, 880.0), icon: window_icon(), ..Default::default() })
+        .window(window::Settings {
+            size: Size::new(1440.0, 880.0),
+            icon: window_icon(),
+            platform_specific: platform_window(),
+            ..Default::default()
+        })
         .run();
     // The engine's tools stop with the app; deleted songs go to the trash.
     separatron_engine::process::terminate_all();
     files::empty_deleted(&root);
     result
+}
+
+/// On Linux, the window's app id matches `separatron.desktop`, so the dock shows its icon and name.
+fn platform_window() -> window::settings::PlatformSpecific {
+    #[cfg(target_os = "linux")]
+    {
+        window::settings::PlatformSpecific { application_id: "separatron".into(), ..Default::default() }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        window::settings::PlatformSpecific::default()
+    }
 }
 
 /// The window's icon on Windows and Linux (a Mac app shows its bundle's icon in the Dock):
