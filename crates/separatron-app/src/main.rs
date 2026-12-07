@@ -1,175 +1,827 @@
-//! Separatron, the desktop app. For now: one window with the separation
-//! presets, the state of the separation engine, the library, and a player for
-//! its songs, to check the build on Windows, Linux, and macOS.
+//! Separatron, the desktop app: the library (songs and playlists) on the left, the song's player and
+//! tracks on the right. Port of the Mac app's `ContentView` and `AppModel`.
 
-mod player_panel;
+mod detail;
+mod dialogs;
+mod files;
+mod mixer;
+mod sidebar;
+mod song_list;
+mod style;
+mod waveform;
 
-use iced::widget::{button, column, container, radio, row, rule, scrollable, text};
-use iced::{Element, Length, Size, Subscription, Task};
-use player_panel::{PlayerMessage, PlayerPanel};
-use separatron_core::{SeparationPreset, StemKind};
-use separatron_engine::{EngineRuntime, EngineStatus};
-use separatron_library::{Library, LibraryLocation};
-use std::sync::Arc;
-use tokio_util::sync::CancellationToken;
+use dialogs::{Dialog, ImportState};
+use files::ImportDraft;
+use iced::keyboard::{self, Key, key::Named};
+use iced::widget::{column, container, row, rule, stack, text, text_editor};
+use iced::{Element, Length, Size, Subscription, Task, event, window};
+use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
+use separatron_core::{LibraryRules, SeparationPreset, SeparationState};
+use separatron_engine::EngineRuntime;
+use separatron_engine::queue::{self, QueueHandle, QueueOptions, QueueSnapshot};
+use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// The runtime of the separation queue and of the file work.
+pub fn runtime() -> &'static tokio::runtime::Runtime {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime"))
+}
+
+/// The queue, for its subscription.
+static QUEUE: OnceLock<QueueHandle> = OnceLock::new();
 
 fn main() -> iced::Result {
-    let result = iced::application(Separatron::new, Separatron::update, Separatron::view)
+    let location = LibraryLocation::standard();
+    let root = location.root.clone();
+    let result = iced::application(move || Separatron::new(location.clone()), Separatron::update, Separatron::view)
         .title("Separatron")
         .subscription(Separatron::subscription)
-        .window_size(Size::new(860.0, 760.0))
+        .window_size(Size::new(1440.0, 880.0))
         .run();
-    // The engine's tools stop with the app.
+    // The engine's tools stop with the app; deleted songs go to the trash.
     separatron_engine::process::terminate_all();
+    files::empty_deleted(&root);
     result
 }
 
-struct Separatron {
-    preset: SeparationPreset,
+/// The app, or why its library could not be opened.
+enum Separatron {
+    Ready(Box<App>),
+    Failed(String),
+}
+
+/// The pages of the sidebar: the library filters, then the playlists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    All,
+    Recent,
+    Playlist(Uuid),
+}
+
+pub struct App {
+    library: Arc<Library>,
     engine: Arc<EngineRuntime>,
-    /// Stops the install when the window closes.
-    cancel: CancellationToken,
-    /// What the last install said, when it failed.
-    engine_error: Option<String>,
-    installing: bool,
-    /// The song library, or why it could not be opened.
-    library: Result<Library, String>,
-    library_location: LibraryLocation,
-    player: PlayerPanel,
+    queue: QueueHandle,
+    snapshot: QueueSnapshot,
+    /// Every song, newest first.
+    songs: Vec<Song>,
+    playlists: Vec<Playlist>,
+    /// The songs of each playlist, in order.
+    playlist_songs: HashMap<Uuid, Vec<Uuid>>,
+    page: Page,
+    search: String,
+    selection: Option<Uuid>,
+    mixer: Mixer,
+    show_inspector: bool,
+    /// The inspector's fields for the selected song.
+    title_draft: String,
+    artist_draft: String,
+    notes: text_editor::Content,
+    dialog: Option<Dialog>,
+    /// The playlist whose name is being edited, and the name so far.
+    renaming: Option<(Uuid, String)>,
+    /// The last song deleted, until Undo or the next deletion.
+    deleted: Option<DeletedSong>,
+    /// Files being copied in.
+    importing: usize,
+    default_preset: SeparationPreset,
+    /// The preset chosen on the page of a song that has no tracks yet.
+    separate_preset: Option<SeparationPreset>,
+    /// Model files already downloaded, for the first-use note.
+    models_present: BTreeSet<String>,
+    /// Files dropped on the window, imported together once they stop coming.
+    dropped: Vec<PathBuf>,
+    drop_hover: bool,
+    /// Something went wrong that the person should know.
+    error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
-enum Message {
-    PresetChosen(SeparationPreset),
-    EngineChecked,
-    InstallEngine,
-    EngineInstalled(Result<(), String>),
-    Player(PlayerMessage),
+pub enum Message {
+    Snapshot(QueueSnapshot),
+    Page(Page),
+    Search(String),
+    Select(Uuid),
+    Mixer(MixerMessage),
+    // Import
+    ChooseFiles,
+    FilesChosen(Vec<PathBuf>),
+    DraftsMade(Vec<ImportDraft>, Vec<String>),
+    DraftTitle(usize, String),
+    DraftArtist(usize, String),
+    ImportPreset(SeparationPreset),
+    ConfirmImport,
+    Imported { added: Vec<Uuid>, failures: Vec<String>, preset: SeparationPreset, playlist: Option<Uuid> },
+    FileHovered,
+    FilesHoveredLeft,
+    FileDropped(PathBuf),
+    DropsSettled,
+    // Separation
+    Separate(Uuid, SeparationPreset),
+    SeparateWith(detail::PresetChoice),
+    ChoosePreset(SeparationPreset),
+    CancelSeparation(Uuid),
+    // The song
+    ToggleInspector,
+    TitleEdited(String),
+    TitleSubmitted,
+    ArtistEdited(String),
+    NotesEdited(text_editor::Action),
+    RequestDelete(Uuid),
+    ConfirmDelete(Uuid),
+    Undo,
+    DismissUndo,
+    // Playlists
+    NewPlaylist,
+    StartRename(Uuid),
+    RenameEdited(String),
+    RenameSubmitted,
+    RequestDeletePlaylist(Uuid),
+    ConfirmDeletePlaylist(Uuid),
+    AddToPlaylist(detail::PlaylistChoice),
+    RemoveFromPlaylist(Uuid, Uuid),
+    OpenAddSongs(Uuid),
+    AddSongsToggled(Uuid, bool),
+    ConfirmAddSongs,
+    CloseDialog,
+    DismissError,
+    Key(keyboard::Event),
 }
 
 impl Separatron {
-    fn new() -> (Self, Task<Message>) {
+    fn new(location: LibraryLocation) -> (Self, Task<Message>) {
+        match Library::open(&location) {
+            Ok(library) => {
+                let (app, task) = App::new(Arc::new(library));
+                (Self::Ready(Box::new(app)), task)
+            }
+            Err(error) => (
+                Self::Failed(format!("The library can’t be opened: {error} ({})", location.database.display())),
+                Task::none(),
+            ),
+        }
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match self {
+            Self::Ready(app) => app.update(message),
+            Self::Failed(_) => Task::none(),
+        }
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        match self {
+            Self::Ready(app) => app.view(),
+            Self::Failed(error) => iced::widget::center(text(error.clone())).padding(style::space::SECTION).into(),
+        }
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        match self {
+            Self::Ready(app) => app.subscription(),
+            Self::Failed(_) => Subscription::none(),
+        }
+    }
+}
+
+fn snapshots() -> impl iced::futures::Stream<Item = Message> {
+    let receiver = QUEUE.get().map(QueueHandle::subscribe);
+    iced::futures::stream::unfold(receiver, |receiver| async move {
+        let mut receiver = receiver?;
+        receiver.changed().await.ok()?;
+        let snapshot = receiver.borrow_and_update().clone();
+        Some((Message::Snapshot(snapshot), Some(receiver)))
+    })
+}
+
+fn window_event(event: iced::Event, _status: event::Status, _window: window::Id) -> Option<Message> {
+    match event {
+        iced::Event::Window(window::Event::FileHovered(_)) => Some(Message::FileHovered),
+        iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Message::FilesHoveredLeft),
+        iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::FileDropped(path)),
+        _ => None,
+    }
+}
+
+/// Runs file work off the window's thread.
+fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> impl Future<Output = Option<T>> {
+    let handle = runtime().spawn_blocking(work);
+    async move { handle.await.ok() }
+}
+
+impl App {
+    fn new(library: Arc<Library>) -> (Self, Task<Message>) {
         let engine = Arc::new(EngineRuntime::standard());
-        let cancel = CancellationToken::new();
+        let queue = {
+            let _guard = runtime().enter();
+            queue::start(Arc::clone(&engine), Arc::clone(&library), QueueOptions::default())
+        };
+        queue.reset_interrupted();
+        let _ = QUEUE.set(queue.clone());
+        // Songs deleted the last time the app ran go to the trash now.
+        files::empty_deleted(library.root());
         let check = {
             let engine = Arc::clone(&engine);
-            let cancel = cancel.clone();
-            Task::perform(async move { engine.check(&cancel).await }, |_| Message::EngineChecked)
+            Task::perform(
+                async move {
+                    let cancel = tokio_util::sync::CancellationToken::new();
+                    let handle = runtime().spawn(async move { engine.check(&cancel).await });
+                    let _ = handle.await;
+                },
+                |_| Message::Snapshot(QUEUE.get().map(QueueHandle::snapshot).unwrap_or_default()),
+            )
         };
-        let library_location = LibraryLocation::standard();
-        let library = Library::open(&library_location).map_err(|error| error.to_string());
-        let player = PlayerPanel::new(library.as_ref().ok());
-        let app = Self {
-            preset: SeparationPreset::Standard,
-            engine,
-            cancel,
-            engine_error: None,
-            installing: false,
+        let mut app = Self {
             library,
-            library_location,
-            player,
+            engine,
+            snapshot: queue.snapshot(),
+            queue,
+            songs: Vec::new(),
+            playlists: Vec::new(),
+            playlist_songs: HashMap::new(),
+            page: Page::All,
+            search: String::new(),
+            selection: None,
+            mixer: Mixer::new(),
+            show_inspector: false,
+            title_draft: String::new(),
+            artist_draft: String::new(),
+            notes: text_editor::Content::new(),
+            dialog: None,
+            renaming: None,
+            deleted: None,
+            importing: 0,
+            default_preset: SeparationPreset::Standard,
+            separate_preset: None,
+            models_present: BTreeSet::new(),
+            dropped: Vec::new(),
+            drop_hover: false,
+            error: None,
         };
+        app.reload();
+        app.read_models();
         (app, check)
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            Subscription::run(snapshots),
+            self.mixer.subscription().map(Message::Mixer),
+            keyboard::listen().map(Message::Key),
+            event::listen_with(window_event),
+        ])
+    }
+
+    /// Reads the songs and playlists again.
+    fn reload(&mut self) {
+        self.songs = self.library.songs().unwrap_or_default();
+        self.songs.sort_by(|a, b| b.created_at.total_cmp(&a.created_at));
+        self.playlists = self.library.playlists().unwrap_or_default();
+        self.playlist_songs = self
+            .playlists
+            .iter()
+            .map(|playlist| {
+                let songs = self.library.playlist_songs(playlist.id).unwrap_or_default();
+                (playlist.id, songs.iter().map(|song| song.id).collect())
+            })
+            .collect();
+        if let Page::Playlist(id) = self.page
+            && !self.playlist_songs.contains_key(&id)
+        {
+            self.page = Page::All;
+        }
+        if self.selection.is_some_and(|id| self.song(id).is_none()) {
+            let _ = self.select(None);
+        }
+    }
+
+    fn read_models(&mut self) {
+        let dir = self.engine.paths().models.clone();
+        self.models_present = std::fs::read_dir(dir)
+            .map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+    }
+
+    pub fn song(&self, id: Uuid) -> Option<&Song> {
+        self.songs.iter().find(|song| song.id == id)
+    }
+
+    pub fn selected_song(&self) -> Option<&Song> {
+        self.selection.and_then(|id| self.song(id))
+    }
+
+    pub fn selected_playlist(&self) -> Option<&Playlist> {
+        match self.page {
+            Page::Playlist(id) => self.playlists.iter().find(|playlist| playlist.id == id),
+            _ => None,
+        }
+    }
+
+    /// The songs of the page, matching the search.
+    pub fn visible_songs(&self) -> Vec<&Song> {
+        let now = separatron_library::now();
+        let matches = |song: &&Song| LibraryRules::matches(&self.search, &song.title, &song.artist);
+        match self.page {
+            Page::All => self.songs.iter().filter(matches).collect(),
+            Page::Recent => self.songs.iter().filter(|song| song.is_recent(now)).filter(matches).collect(),
+            Page::Playlist(id) => self
+                .playlist_songs
+                .get(&id)
+                .map(|ids| ids.iter().filter_map(|id| self.song(*id)).filter(matches).collect())
+                .unwrap_or_default(),
+        }
+    }
+
+    fn page_includes(&self, page: Page, id: Uuid) -> bool {
+        match page {
+            Page::All => true,
+            Page::Recent => self.song(id).is_some_and(|song| song.is_recent(separatron_library::now())),
+            Page::Playlist(playlist) => self.playlist_songs.get(&playlist).is_some_and(|ids| ids.contains(&id)),
+        }
+    }
+
+    /// Chooses a song: its fields in the inspector, its tracks in the player.
+    fn select(&mut self, id: Option<Uuid>) -> Task<Message> {
+        if self.selection != id {
+            self.separate_preset = None;
+        }
+        self.selection = id;
+        let song = self.selected_song().cloned();
+        self.title_draft = song.as_ref().map(|song| song.title.clone()).unwrap_or_default();
+        self.artist_draft = song.as_ref().map(|song| song.artist.clone()).unwrap_or_default();
+        self.notes = text_editor::Content::with_text(song.as_ref().map(|song| song.notes.as_str()).unwrap_or(""));
+        self.refresh_player()
+    }
+
+    /// Loads the selected song in the player when it, its state, or its tracks changed.
+    fn refresh_player(&mut self) -> Task<Message> {
+        let song = self.selected_song().cloned();
+        self.mixer.show(song.as_ref(), &self.library).map(Message::Mixer)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::PresetChosen(preset) => self.preset = preset,
-            Message::EngineChecked => {}
-            Message::InstallEngine => {
-                self.engine_error = None;
-                self.installing = true;
-                let engine = Arc::clone(&self.engine);
-                let cancel = self.cancel.clone();
-                return Task::perform(
-                    async move { engine.ensure_ready(&cancel).await.map_err(|error| error.to_string()) },
-                    Message::EngineInstalled,
-                );
+            Message::Snapshot(snapshot) => {
+                let finished = self.snapshot.current.is_some() && snapshot.current != self.snapshot.current;
+                self.snapshot = snapshot;
+                self.reload();
+                if finished {
+                    self.read_models();
+                }
+                return self.refresh_player();
             }
-            Message::EngineInstalled(result) => {
-                self.installing = false;
-                self.engine_error = result.err();
-            }
-            Message::Player(message) => {
-                if let Ok(library) = &self.library {
-                    self.player.update(message, library);
+            Message::Page(page) => {
+                self.page = page;
+                self.renaming = None;
+                // A song that isn't on the page isn't chosen any more.
+                if let Some(id) = self.selection
+                    && !self.page_includes(page, id)
+                {
+                    return self.select(None);
                 }
             }
+            Message::Search(search) => self.search = search,
+            Message::Select(id) => return self.select(Some(id)),
+            Message::Mixer(message) => self.mixer.update(message, &self.library),
+            Message::ChooseFiles => {
+                return Task::perform(
+                    async {
+                        let files = rfd::AsyncFileDialog::new()
+                            .set_title("Import Songs")
+                            .add_filter("Audio", &LibraryRules::AUDIO_EXTENSIONS)
+                            .pick_files()
+                            .await;
+                        files.unwrap_or_default().into_iter().map(|file| file.path().to_owned()).collect()
+                    },
+                    Message::FilesChosen,
+                );
+            }
+            Message::FilesChosen(paths) => return self.read_drafts(paths),
+            Message::DraftsMade(drafts, failures) => {
+                if drafts.is_empty() {
+                    if !failures.is_empty() {
+                        self.dialog = Some(Dialog::failures(failures));
+                    }
+                } else {
+                    self.dialog = Some(Dialog::Import(ImportState { drafts, preset: self.default_preset, failures }));
+                }
+            }
+            Message::DraftTitle(index, title) => {
+                if let Some(Dialog::Import(state)) = &mut self.dialog
+                    && let Some(draft) = state.drafts.get_mut(index)
+                {
+                    draft.title = title;
+                }
+            }
+            Message::DraftArtist(index, artist) => {
+                if let Some(Dialog::Import(state)) = &mut self.dialog
+                    && let Some(draft) = state.drafts.get_mut(index)
+                {
+                    draft.artist = artist;
+                }
+            }
+            Message::ImportPreset(preset) => {
+                if let Some(Dialog::Import(state)) = &mut self.dialog {
+                    state.preset = preset;
+                }
+            }
+            Message::ConfirmImport => {
+                let Some(Dialog::Import(state)) = self.dialog.take() else { return Task::none() };
+                if !state.is_ready() {
+                    self.dialog = Some(Dialog::Import(state));
+                    return Task::none();
+                }
+                self.importing += state.drafts.len();
+                let library = Arc::clone(&self.library);
+                let playlist = self.selected_playlist().map(|playlist| playlist.id);
+                let ImportState { drafts, preset, failures: earlier } = state;
+                return Task::perform(
+                    blocking(move || files::import(&library, &drafts, Some(preset))),
+                    move |result| {
+                        let (added, mut failures) = result.unwrap_or_default();
+                        failures.splice(0..0, earlier.clone());
+                        Message::Imported { added, failures, preset, playlist }
+                    },
+                );
+            }
+            Message::Imported { added, failures, preset, playlist } => {
+                self.importing = self.importing.saturating_sub(added.len() + failures.len());
+                if self.importing > 0 && added.is_empty() {
+                    self.importing = 0;
+                }
+                if let Some(playlist) = playlist {
+                    let _ = self.library.add_to_playlist(playlist, &added);
+                }
+                self.reload();
+                for id in &added {
+                    self.queue.separate(*id, preset);
+                }
+                if !failures.is_empty() {
+                    self.dialog = Some(Dialog::failures(failures));
+                }
+                if let Some(last) = added.last().copied() {
+                    if !self.page_includes(self.page, last) {
+                        self.page = Page::All;
+                    }
+                    self.search.clear();
+                    return self.select(Some(last));
+                }
+            }
+            Message::FileHovered => self.drop_hover = true,
+            Message::FilesHoveredLeft => self.drop_hover = false,
+            Message::FileDropped(path) => {
+                self.drop_hover = false;
+                self.dropped.push(path);
+                return Task::perform(
+                    async {
+                        let _ = runtime().spawn(tokio::time::sleep(Duration::from_millis(150))).await;
+                    },
+                    |_| Message::DropsSettled,
+                );
+            }
+            Message::DropsSettled => {
+                if !self.dropped.is_empty() && self.dialog.is_none() {
+                    let paths = std::mem::take(&mut self.dropped);
+                    return self.read_drafts(paths);
+                }
+            }
+            Message::Separate(id, preset) => self.separate(id, preset),
+            Message::SeparateWith(choice) => {
+                if let Some(id) = self.selection {
+                    self.separate(id, choice.0);
+                }
+            }
+            Message::ChoosePreset(preset) => self.separate_preset = Some(preset),
+            Message::CancelSeparation(id) => self.queue.cancel(id),
+            Message::ToggleInspector => self.show_inspector = !self.show_inspector,
+            Message::TitleEdited(title) => {
+                self.title_draft = title;
+                self.save_title_and_artist(false);
+            }
+            Message::TitleSubmitted => self.save_title_and_artist(true),
+            Message::ArtistEdited(artist) => {
+                self.artist_draft = artist;
+                self.save_title_and_artist(false);
+            }
+            Message::NotesEdited(action) => {
+                let edits = action.is_edit();
+                self.notes.perform(action);
+                if edits && let Some(id) = self.selection {
+                    let notes = self.notes.text();
+                    let notes = notes.strip_suffix('\n').unwrap_or(&notes);
+                    if self.library.set_notes(id, notes).is_ok()
+                        && let Some(song) = self.songs.iter_mut().find(|song| song.id == id)
+                    {
+                        song.notes = notes.to_owned();
+                    }
+                }
+            }
+            Message::RequestDelete(id) => self.dialog = Some(Dialog::DeleteSong(id)),
+            Message::ConfirmDelete(id) => {
+                self.dialog = None;
+                return self.delete(id);
+            }
+            Message::Undo => return self.undo(),
+            Message::DismissUndo => {
+                self.deleted = None;
+                files::empty_deleted(self.library.root());
+            }
+            Message::NewPlaylist => return self.new_playlist(&[]),
+            Message::StartRename(id) => {
+                let name =
+                    self.playlists.iter().find(|playlist| playlist.id == id).map(|playlist| playlist.name.clone());
+                if let Some(name) = name {
+                    self.renaming = Some((id, name));
+                    return iced::widget::operation::focus(sidebar::RENAME_FIELD);
+                }
+            }
+            Message::RenameEdited(name) => {
+                if let Some((_, draft)) = &mut self.renaming {
+                    *draft = name;
+                }
+            }
+            Message::RenameSubmitted => {
+                if let Some((id, name)) = self.renaming.take() {
+                    let _ = self.library.rename_playlist(id, &name);
+                    self.reload();
+                }
+            }
+            Message::RequestDeletePlaylist(id) => self.dialog = Some(Dialog::DeletePlaylist(id)),
+            Message::ConfirmDeletePlaylist(id) => {
+                self.dialog = None;
+                let _ = self.library.delete_playlist(id);
+                if self.page == Page::Playlist(id) {
+                    self.page = Page::All;
+                }
+                self.reload();
+            }
+            Message::AddToPlaylist(choice) => {
+                let Some(song) = self.selection else { return Task::none() };
+                match choice.id {
+                    Some(playlist) => {
+                        let _ = self.library.add_to_playlist(playlist, &[song]);
+                        self.reload();
+                    }
+                    None => return self.new_playlist(&[song]),
+                }
+            }
+            Message::RemoveFromPlaylist(playlist, song) => {
+                let _ = self.library.remove_from_playlist(playlist, song);
+                self.reload();
+            }
+            Message::OpenAddSongs(playlist) => {
+                self.dialog = Some(Dialog::AddSongs { playlist, chosen: BTreeSet::new() });
+            }
+            Message::AddSongsToggled(id, on) => {
+                if let Some(Dialog::AddSongs { chosen, .. }) = &mut self.dialog {
+                    if on {
+                        chosen.insert(id);
+                    } else {
+                        chosen.remove(&id);
+                    }
+                }
+            }
+            Message::ConfirmAddSongs => {
+                if let Some(Dialog::AddSongs { playlist, chosen }) = self.dialog.take() {
+                    // In the library's order, newest first.
+                    let ids: Vec<Uuid> =
+                        self.songs.iter().map(|song| song.id).filter(|id| chosen.contains(id)).collect();
+                    let _ = self.library.add_to_playlist(playlist, &ids);
+                    self.reload();
+                }
+            }
+            Message::CloseDialog => self.dialog = None,
+            Message::DismissError => self.error = None,
+            Message::Key(event) => return self.key(event),
         }
         Task::none()
     }
 
-    fn subscription(&self) -> Subscription<Message> {
-        self.player.subscription().map(Message::Player)
+    fn read_drafts(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
+        if paths.is_empty() {
+            return Task::none();
+        }
+        Task::perform(blocking(move || files::make_drafts(&paths)), |result| {
+            let (drafts, failures) = result.unwrap_or_default();
+            Message::DraftsMade(drafts, failures)
+        })
+    }
+
+    fn separate(&mut self, id: Uuid, preset: SeparationPreset) {
+        if self.snapshot.is_busy(id) {
+            return;
+        }
+        self.queue.separate(id, preset);
+    }
+
+    /// Saves the inspector's title and artist. The title is cleaned when the field is submitted, and
+    /// never saved empty.
+    fn save_title_and_artist(&mut self, submitted: bool) {
+        let Some(id) = self.selection else { return };
+        if submitted {
+            self.title_draft = LibraryRules::clean_title(&self.title_draft);
+        }
+        let title = LibraryRules::clean_title(&self.title_draft);
+        let artist = LibraryRules::clean_text(&self.artist_draft);
+        if self.library.edit_song(id, &title, &artist).is_ok()
+            && let Some(song) = self.songs.iter_mut().find(|song| song.id == id)
+        {
+            song.title = title;
+            song.artist = artist;
+        }
+    }
+
+    fn new_playlist(&mut self, songs: &[Uuid]) -> Task<Message> {
+        match self.library.new_playlist("New Playlist", songs) {
+            Ok(playlist) => {
+                self.reload();
+                if songs.is_empty() {
+                    self.page = Page::Playlist(playlist.id);
+                }
+                self.renaming = Some((playlist.id, playlist.name));
+                iced::widget::operation::focus(sidebar::RENAME_FIELD)
+            }
+            Err(error) => {
+                self.error = Some(format!("The playlist can’t be made: {error}"));
+                Task::none()
+            }
+        }
+    }
+
+    /// Deletes a song: its row, and its folder set aside until Undo or the next deletion.
+    fn delete(&mut self, id: Uuid) -> Task<Message> {
+        if self.snapshot.is_busy(id) {
+            self.queue.cancel(id);
+        }
+        if self.mixer.song() == Some(id) {
+            self.mixer.unload();
+        }
+        // Only the last deletion can be undone: the one before goes to the trash.
+        if self.deleted.take().is_some() {
+            files::empty_deleted(self.library.root());
+        }
+        let next = {
+            let visible = self.visible_songs();
+            let index = visible.iter().position(|song| song.id == id);
+            index
+                .and_then(|index| visible.get(index + 1).or_else(|| index.checked_sub(1).and_then(|i| visible.get(i))))
+                .map(|song| song.id)
+        };
+        match self.library.delete_song(id) {
+            Ok(deleted) => {
+                if let Err(error) = files::set_aside(self.library.root(), id) {
+                    self.error = Some(format!("The song’s files couldn’t be moved: {error}"));
+                }
+                self.deleted = deleted;
+            }
+            Err(error) => self.error = Some(format!("The song can’t be deleted: {error}")),
+        }
+        self.reload();
+        if self.selection == Some(id) || self.selection.is_none() { self.select(next) } else { Task::none() }
+    }
+
+    fn undo(&mut self) -> Task<Message> {
+        let Some(deleted) = self.deleted.take() else { return Task::none() };
+        let id = deleted.song.id;
+        if let Err(error) = files::put_back(self.library.root(), id) {
+            self.error = Some(format!("The song’s files couldn’t be put back: {error}"));
+        }
+        if let Err(error) = self.library.restore_song(&deleted) {
+            self.error = Some(format!("The song can’t be put back: {error}"));
+        }
+        self.reload();
+        self.select(Some(id))
+    }
+
+    /// Keyboard shortcuts. Keys typed in a text field never come here.
+    fn key(&mut self, event: keyboard::Event) -> Task<Message> {
+        let keyboard::Event::KeyPressed { key, modifiers, .. } = event else { return Task::none() };
+        if self.dialog.is_some() {
+            return match key {
+                Key::Named(Named::Escape) => {
+                    self.dialog = None;
+                    Task::none()
+                }
+                Key::Named(Named::Enter) => match &self.dialog {
+                    Some(Dialog::Import(_)) => self.update(Message::ConfirmImport),
+                    Some(Dialog::DeleteSong(id)) => self.update(Message::ConfirmDelete(*id)),
+                    Some(Dialog::DeletePlaylist(id)) => self.update(Message::ConfirmDeletePlaylist(*id)),
+                    Some(Dialog::AddSongs { .. }) => self.update(Message::ConfirmAddSongs),
+                    Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
+                },
+                _ => Task::none(),
+            };
+        }
+        let command = modifiers.command();
+        let mixer = |message: MixerMessage| Message::Mixer(message);
+        let message = match key.as_ref() {
+            Key::Named(Named::Space) if !command => Some(mixer(MixerMessage::TogglePlayback)),
+            Key::Named(Named::Escape) => {
+                self.renaming = None;
+                None
+            }
+            Key::Named(Named::ArrowLeft) if command => Some(mixer(MixerMessage::ReturnToStart)),
+            Key::Named(Named::ArrowLeft) => Some(mixer(MixerMessage::Skip(-SKIP_SECONDS))),
+            Key::Named(Named::ArrowRight) => Some(mixer(MixerMessage::Skip(SKIP_SECONDS))),
+            Key::Named(Named::ArrowUp) if command => {
+                self.mixer.nudge_volume(0.1);
+                None
+            }
+            Key::Named(Named::ArrowDown) if command => {
+                self.mixer.nudge_volume(-0.1);
+                None
+            }
+            Key::Named(Named::ArrowUp | Named::ArrowDown) if modifiers.alt() => {
+                self.mixer.move_selection(if key == Key::Named(Named::ArrowUp) { -1 } else { 1 });
+                None
+            }
+            Key::Named(Named::ArrowUp | Named::ArrowDown) => {
+                let visible: Vec<Uuid> = self.visible_songs().iter().map(|song| song.id).collect();
+                let index = self.selection.and_then(|id| visible.iter().position(|other| *other == id));
+                let next = match (index, key == Key::Named(Named::ArrowUp)) {
+                    (Some(index), true) => index.checked_sub(1),
+                    (Some(index), false) => Some((index + 1).min(visible.len().saturating_sub(1))),
+                    (None, _) => (!visible.is_empty()).then_some(0),
+                };
+                next.and_then(|index| visible.get(index).copied()).map(Message::Select)
+            }
+            Key::Named(Named::Delete | Named::Backspace) => self.selection.map(|id| match self.page {
+                // In a playlist, Delete takes the song out of the playlist only.
+                Page::Playlist(playlist) => Message::RemoveFromPlaylist(playlist, id),
+                _ => Message::RequestDelete(id),
+            }),
+            Key::Named(Named::Enter) if command => {
+                self.selected_song().map(|song| Message::Separate(song.id, song.preset.unwrap_or(self.default_preset)))
+            }
+            Key::Character(c) if command => match c {
+                "o" => Some(Message::ChooseFiles),
+                "n" => Some(Message::NewPlaylist),
+                "i" => Some(Message::ToggleInspector),
+                "f" => return iced::widget::operation::focus(song_list::SEARCH_FIELD),
+                "l" => Some(mixer(MixerMessage::ToggleLoop)),
+                "[" => Some(mixer(MixerMessage::Slower)),
+                "]" => Some(mixer(MixerMessage::Faster)),
+                "0" => Some(mixer(MixerMessage::NormalSpeed)),
+                "=" | "+" => Some(mixer(MixerMessage::ZoomIn)),
+                "-" => Some(mixer(MixerMessage::ZoomOut)),
+                "." => self.selection.map(Message::CancelSeparation),
+                "z" => Some(Message::Undo),
+                _ => None,
+            },
+            Key::Character("m") => {
+                self.mixer.toggle_selected(&self.library);
+                None
+            }
+            Key::Character("s") => {
+                self.mixer.solo_selected(&self.library);
+                None
+            }
+            _ => None,
+        };
+        message.map_or_else(Task::none, |message| self.update(message))
     }
 
     fn view(&self) -> Element<'_, Message> {
-        let presets = SeparationPreset::ALL.into_iter().fold(column![].spacing(8), |list, preset| {
-            list.push(radio(preset.display_name(), preset, Some(self.preset), Message::PresetChosen))
-        });
-        let tracks: Vec<&str> = self.preset.final_stems().into_iter().map(StemKind::display_name).collect();
-        let status = if self.installing { EngineStatus::Installing } else { self.engine.status() };
-        let device = if self.engine.has_nvidia_gpu() {
-            "NVIDIA GPU (CUDA)"
-        } else if cfg!(target_os = "macos") {
-            "Apple GPU (Metal)"
-        } else {
-            "CPU"
-        };
-        let mut engine = row![text(format!("Separation engine: {}", status.display_name()))]
-            .spacing(16)
-            .align_y(iced::Alignment::Center);
-        if matches!(status, EngineStatus::Missing | EngineStatus::Failed(_)) {
-            engine = engine.push(button("Install the Engine").on_press(Message::InstallEngine));
+        let mut columns = row![
+            container(self.sidebar()).width(style::width::SIDEBAR).height(Length::Fill).style(style::sidebar),
+            rule::vertical(1),
+            container(self.song_list()).width(style::width::SONG_LIST).height(Length::Fill),
+            rule::vertical(1),
+            container(self.detail()).width(Length::Fill).height(Length::Fill),
+        ];
+        if self.show_inspector {
+            columns = columns
+                .push(rule::vertical(1))
+                .push(container(self.inspector()).width(style::width::INSPECTOR).height(Length::Fill));
         }
-        let mut content = column![
-            text("Separatron").size(28),
-            text("Separation preset").size(16),
-            presets,
-            text(self.preset.summary()),
-            text(format!("Tracks: {}", tracks.join(", "))),
-            engine,
-            text(format!("Models run on: {device}")),
-            text(self.library_summary()),
-        ]
-        .spacing(16);
-        if let Some(error) = &self.engine_error {
-            content = content.push(text(error.clone()));
+        let mut content = column![];
+        if let Some(error) = &self.error {
+            content = content.push(dialogs::banner(error.clone(), "OK", Message::DismissError));
         }
-        if let Ok(library) = &self.library {
-            content = content.push(rule::horizontal(1)).push(self.player.view(library).map(Message::Player));
-        }
-        let content = content.max_width(760);
-        scrollable(container(content).padding(24).width(Length::Fill)).height(Length::Fill).into()
-    }
-}
-
-impl Separatron {
-    /// How many songs and playlists the library holds, and where it is.
-    fn library_summary(&self) -> String {
-        let place = self.library_location.database.display();
-        match &self.library {
-            Ok(library) => {
-                let songs = library.songs().map(|songs| songs.len()).unwrap_or(0);
-                let playlists = library.playlists().map(|lists| lists.len()).unwrap_or(0);
-                format!(
-                    "Library: {}, {} ({place})",
-                    count(songs, "song", "songs"),
-                    count(playlists, "playlist", "playlists")
-                )
-            }
-            Err(error) => format!("Library: {error} ({place})"),
+        let content = content.push(columns);
+        match &self.dialog {
+            Some(dialog) => stack![content, self.dialog_view(dialog)].into(),
+            None => content.into(),
         }
     }
 }
 
 /// "1 song", "3 songs".
-fn count(number: usize, one: &str, many: &str) -> String {
+pub fn count(number: usize, one: &str, many: &str) -> String {
     format!("{number} {}", if number == 1 { one } else { many })
 }
 
-impl Drop for Separatron {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
+/// "3:07", or "1:02:03" past an hour.
+pub fn duration_label(seconds: f64) -> String {
+    separatron_core::MixRules::timecode(seconds)
+}
+
+/// The state of a song in a word.
+pub fn state_label(state: SeparationState) -> &'static str {
+    state.display_name()
 }

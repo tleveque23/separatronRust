@@ -1,0 +1,65 @@
+//! The sidebar: the library filters, then the playlists, and New Playlist at the bottom.
+
+use crate::style::{self, size, space};
+use crate::{App, Message, Page};
+use iced::widget::{Column, button, column, container, row, scrollable, space as gap, text, text_input};
+use iced::{Alignment, Element, Length};
+
+/// The field of the playlist being renamed.
+pub const RENAME_FIELD: &str = "playlist-name";
+
+impl App {
+    pub(crate) fn sidebar(&self) -> Element<'_, Message> {
+        let mut list = Column::new().spacing(space::XS).push(section("Library"));
+        list = list.push(self.page_row(Page::All, "♫", "All", self.songs.len()));
+        let recent = self.songs.iter().filter(|song| song.is_recent(separatron_library::now())).count();
+        list = list.push(self.page_row(Page::Recent, "◷", "Recent", recent));
+        if !self.playlists.is_empty() {
+            list = list.push(gap().height(space::SM)).push(section("Playlists"));
+            for playlist in &self.playlists {
+                let count = self.playlist_songs.get(&playlist.id).map_or(0, Vec::len);
+                let row: Element<'_, Message> = match &self.renaming {
+                    Some((id, draft)) if *id == playlist.id => text_input("Name", draft)
+                        .id(RENAME_FIELD)
+                        .on_input(Message::RenameEdited)
+                        .on_submit(Message::RenameSubmitted)
+                        .padding([space::XS, space::SM])
+                        .into(),
+                    _ => self.page_row(Page::Playlist(playlist.id), "▤", &playlist.name, count),
+                };
+                list = list.push(row);
+            }
+        }
+        let new_playlist = button(text("+ New Playlist").size(size::CALLOUT))
+            .style(style::toolbar)
+            .padding([space::XS, space::SM])
+            .on_press(Message::NewPlaylist);
+        column![
+            scrollable(container(list).padding(space::SM)).height(Length::Fill),
+            container(new_playlist).padding(space::SM),
+        ]
+        .into()
+    }
+
+    fn page_row<'a>(&self, page: Page, icon: &'a str, title: &'a str, count: usize) -> Element<'a, Message> {
+        let selected = self.page == page;
+        let label = row![
+            text(icon).width(18).style(style::row_text(selected)),
+            text(title).wrapping(text::Wrapping::None).width(Length::Fill).style(style::row_text(selected)),
+            text(count.to_string()).size(size::CALLOUT).style(style::row_secondary(selected)),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        let row = button(label).style(style::list_row(selected)).padding([space::XS, space::SM]).width(Length::Fill);
+        let row = row.on_press(Message::Page(page));
+        match page {
+            // A double click renames a playlist.
+            Page::Playlist(id) => iced::widget::mouse_area(row).on_double_click(Message::StartRename(id)).into(),
+            _ => row.into(),
+        }
+    }
+}
+
+fn section(title: &str) -> Element<'_, Message> {
+    container(text(title).size(size::CAPTION).style(style::secondary_text)).padding([space::XS, space::SM]).into()
+}

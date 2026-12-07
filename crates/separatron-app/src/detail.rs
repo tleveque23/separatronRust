@@ -1,0 +1,344 @@
+//! The song's page: its toolbar, then its tracks, its separation in progress, or the choice of a preset
+//! when it has no tracks yet. And the inspector beside it: title, artist, notes, information.
+
+use crate::song_list::{tool, unavailable};
+use crate::style::{self, size, space};
+use crate::{App, Message, Page};
+use iced::widget::{
+    Column, button, center, column, container, pick_list, progress_bar, row, rule, scrollable, space as gap, text,
+    text_editor, text_input,
+};
+use iced::{Alignment, Element, Length};
+use separatron_core::{SeparationPreset, SeparationState};
+use separatron_engine::EngineStatus;
+use separatron_library::Song;
+use uuid::Uuid;
+
+/// A preset in the Separate menu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PresetChoice(pub SeparationPreset);
+
+impl std::fmt::Display for PresetChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0.display_name())
+    }
+}
+
+/// A playlist in the Add to Playlist menu; `None` makes a new one with the song.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaylistChoice {
+    pub id: Option<Uuid>,
+    pub name: String,
+}
+
+impl std::fmt::Display for PlaylistChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+impl App {
+    pub(crate) fn detail(&self) -> Element<'_, Message> {
+        let Some(song) = self.selected_song() else {
+            return unavailable("No Song Chosen", "Choose a song in the list to see and mix its tracks.", None);
+        };
+        let busy = self.snapshot.is_busy(song.id);
+        let body: Element<'_, Message> = match song.state {
+            SeparationState::Separated if !busy => column![
+                self.mixer.transport().map(Message::Mixer),
+                rule::horizontal(1),
+                self.mixer.lanes().map(Message::Mixer),
+            ]
+            .into(),
+            SeparationState::Queued | SeparationState::Separating => self.progress_view(song),
+            _ if busy => self.progress_view(song),
+            _ => column![self.mixer.transport().map(Message::Mixer), rule::horizontal(1), self.separate_view(song),]
+                .into(),
+        };
+        column![self.toolbar(song), rule::horizontal(1), body].into()
+    }
+
+    fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let titles = column![
+            text(song.title.as_str()).size(size::HEADLINE).wrapping(text::Wrapping::None),
+            text(song.artist.as_str()).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::None),
+        ]
+        .width(Length::Fill)
+        .clip(true);
+        let separate: Element<'_, Message> = if self.snapshot.is_busy(song.id) {
+            tool("Cancel Separation", Message::CancelSeparation(song.id))
+        } else {
+            pick_list(SeparationPreset::ALL.map(PresetChoice), None::<PresetChoice>, Message::SeparateWith)
+                .placeholder("Separate…")
+                .text_size(size::CALLOUT)
+                .width(120)
+                .style(style::menu)
+                .into()
+        };
+        let mut playlists: Vec<PlaylistChoice> = self
+            .playlists
+            .iter()
+            .filter(|playlist| !self.playlist_songs.get(&playlist.id).is_some_and(|ids| ids.contains(&song.id)))
+            .map(|playlist| PlaylistChoice { id: Some(playlist.id), name: playlist.name.clone() })
+            .collect();
+        playlists.push(PlaylistChoice { id: None, name: "New Playlist with Song".to_owned() });
+        let mut actions = row![
+            separate,
+            pick_list(playlists, None::<PlaylistChoice>, Message::AddToPlaylist)
+                .placeholder("Add to Playlist…")
+                .text_size(size::CALLOUT)
+                .width(150)
+                .style(style::menu),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        if let Page::Playlist(playlist) = self.page {
+            actions = actions.push(tool("Remove from Playlist", Message::RemoveFromPlaylist(playlist, song.id)));
+        }
+        actions = actions
+            .push(
+                button(text("Info").size(size::CALLOUT))
+                    .style(style::toggle_button(self.show_inspector))
+                    .padding([space::XS, space::SM])
+                    .on_press(Message::ToggleInspector),
+            )
+            .push(tool("Delete…", Message::RequestDelete(song.id)));
+        container(row![titles, actions].spacing(space::MD).align_y(Alignment::Center))
+            .padding([space::SM, space::LG])
+            .width(Length::Fill)
+            .into()
+    }
+
+    /// A song with no tracks yet, or whose separation failed.
+    fn separate_view<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let chosen = self.separate_preset.or(song.preset).unwrap_or(self.default_preset);
+        let failed = song.state == SeparationState::Failed;
+        let mut content = Column::new()
+            .spacing(space::MD)
+            .align_x(Alignment::Center)
+            .max_width(440)
+            .push(text(if failed { "Separation Failed" } else { "Not Separated Yet" }).size(size::TITLE));
+        match (&song.last_error, failed) {
+            (Some(error), true) => {
+                content = content.push(
+                    container(scrollable(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text)))
+                        .max_height(140),
+                )
+            }
+            _ => {
+                content = content
+                    .push(text("This song has no tracks yet. Choose how many to extract.").style(style::secondary_text))
+            }
+        }
+        content = content
+            .push(preset_picker(chosen, Message::ChoosePreset))
+            .push(
+                button(text(if failed { "Try Again" } else { "Separate" }).size(size::HEADLINE))
+                    .style(button::primary)
+                    .padding([space::SM, space::XL])
+                    .on_press(Message::Separate(song.id, chosen)),
+            )
+            .push(self.preset_footnote(chosen, Alignment::Center));
+        center(content).padding(space::SECTION).into()
+    }
+
+    /// A song waiting in the queue or being separated.
+    fn progress_view<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let current = self.snapshot.current == Some(song.id);
+        let mut content = Column::new()
+            .spacing(space::LG)
+            .align_x(Alignment::Center)
+            .max_width(400)
+            .push(text(if current { "Separating" } else { "Waiting" }).size(size::TITLE));
+        if current {
+            let progress = &self.snapshot.progress;
+            let fraction = progress.fraction() as f32;
+            content = content.push(
+                column![
+                    row![
+                        text(progress.label.as_str()).size(size::CALLOUT).width(Length::Fill),
+                        text(format!("{:.0} %", fraction * 100.0)).size(size::CALLOUT).style(style::secondary_text),
+                    ],
+                    progress_bar(0.0..=1.0, fraction).girth(8),
+                ]
+                .spacing(space::XS),
+            );
+        } else {
+            content = content.push(text("The separation starts after the current one.").style(style::secondary_text));
+        }
+        if let Some(preset) = song.preset {
+            content = content.push(
+                text(format!("{} preset: {}", preset.display_name(), preset.summary()))
+                    .size(size::CALLOUT)
+                    .style(style::secondary_text)
+                    .align_x(Alignment::Center),
+            );
+        }
+        content =
+            content.push(button(text("Cancel")).style(button::secondary).on_press(Message::CancelSeparation(song.id)));
+        center(content).padding(space::SECTION).into()
+    }
+
+    /// What a preset gives, and what its first run downloads, so a long wait is expected.
+    pub(crate) fn preset_footnote(&self, preset: SeparationPreset, align: Alignment) -> Element<'_, Message> {
+        let missing = preset.download_size(&self.models_present);
+        let needs_engine = matches!(self.engine.status(), EngineStatus::Missing | EngineStatus::Failed(_));
+        let size_label = bytes(missing);
+        let note = match (needs_engine, missing > 0) {
+            (true, true) => Some(format!(
+                "The first time, Separatron downloads the engine (1 to 3 GB) and the models ({size_label}). It can take a few minutes."
+            )),
+            (true, false) => Some(
+                "The first time, Separatron downloads the engine (1 to 3 GB). It can take a few minutes.".to_owned(),
+            ),
+            (false, true) => Some(format!(
+                "The first time, Separatron downloads the models ({size_label}). It can take a few minutes."
+            )),
+            (false, false) => None,
+        };
+        let mut content = column![text(preset.summary()).style(style::secondary_text).align_x(align)]
+            .spacing(space::XS)
+            .align_x(align);
+        if let Some(note) = note {
+            content = content.push(text(note).size(size::CAPTION).style(style::secondary_text).align_x(align));
+        }
+        content.into()
+    }
+
+    pub(crate) fn inspector(&self) -> Element<'_, Message> {
+        let Some(song) = self.selected_song() else {
+            return unavailable("No Selection", "Choose a song to see its information.", None);
+        };
+        let field = |label: &'static str, field: Element<'static, Message>| -> Element<'static, Message> {
+            column![text(label).size(size::CALLOUT).style(style::secondary_text), field].spacing(space::XS).into()
+        };
+        let editing = column![
+            field(
+                "Title",
+                text_input("Title", &self.title_draft)
+                    .on_input(Message::TitleEdited)
+                    .on_submit(Message::TitleSubmitted)
+                    .padding([space::XS, space::SM])
+                    .into()
+            ),
+            field(
+                "Artist",
+                text_input("Artist", &self.artist_draft)
+                    .on_input(Message::ArtistEdited)
+                    .padding([space::XS, space::SM])
+                    .into()
+            ),
+            column![
+                text("Notes").size(size::CALLOUT).style(style::secondary_text),
+                text_editor(&self.notes).on_action(Message::NotesEdited).height(96).padding(space::SM),
+            ]
+            .spacing(space::XS),
+        ]
+        .spacing(space::MD);
+        let mut lines: Vec<(&'static str, String)> = Vec::new();
+        let mut line = |label: &'static str, value: String| lines.push((label, value));
+        line("File", song.source_file_name.clone());
+        line("Duration", crate::duration_label(song.duration));
+        line("Status", crate::state_label(song.state).to_owned());
+        if let Some(preset) = song.preset {
+            line("Preset", preset.display_name().to_owned());
+        }
+        if let Some(seconds) = song.processing_seconds {
+            line("Processing", minutes_seconds(seconds));
+        }
+        line("Added", date_label(song.created_at));
+        let playlists: Vec<&str> = self
+            .playlists
+            .iter()
+            .filter(|playlist| self.playlist_songs.get(&playlist.id).is_some_and(|ids| ids.contains(&song.id)))
+            .map(|playlist| playlist.name.as_str())
+            .collect();
+        if !playlists.is_empty() {
+            line("Playlists", playlists.join(", "));
+        }
+        let info = lines.into_iter().fold(Column::new().spacing(space::SM), |info, (label, value)| {
+            info.push(
+                row![
+                    text(label).size(size::CALLOUT).style(style::secondary_text).width(88),
+                    text(value).size(size::CALLOUT).width(Length::Fill),
+                ]
+                .spacing(space::SM),
+            )
+        });
+        let content = column![
+            text("Song").size(size::HEADLINE),
+            container(editing).padding(space::MD).style(style::group).width(Length::Fill),
+            gap().height(space::XS),
+            text("Information").size(size::HEADLINE),
+            container(info).padding(space::MD).style(style::group).width(Length::Fill),
+        ]
+        .spacing(space::SM);
+        scrollable(container(content).padding(space::LG)).height(Length::Fill).into()
+    }
+}
+
+/// The presets side by side; the chosen one lit.
+pub fn preset_picker(
+    chosen: SeparationPreset,
+    on_choose: fn(SeparationPreset) -> Message,
+) -> Element<'static, Message> {
+    SeparationPreset::ALL
+        .into_iter()
+        .fold(row![].spacing(2), |row, preset| {
+            row.push(
+                button(text(preset.display_name()).size(size::CALLOUT))
+                    .style(style::toggle_button(preset == chosen))
+                    .padding([space::XS, space::MD])
+                    .on_press(on_choose(preset)),
+            )
+        })
+        .into()
+}
+
+/// "1.2 GB", "340 MB".
+pub fn bytes(count: i64) -> String {
+    let count = count.max(0) as f64;
+    if count >= 1e9 { format!("{:.1} GB", count / 1e9) } else { format!("{:.0} MB", (count / 1e6).max(1.0)) }
+}
+
+/// "2 min 05 s", "45 s".
+pub fn minutes_seconds(seconds: f64) -> String {
+    let total = seconds.round().max(0.0) as u64;
+    if total >= 60 { format!("{} min {:02} s", total / 60, total % 60) } else { format!("{total} s") }
+}
+
+/// A date in seconds since 1970, as year-month-day (UTC).
+pub fn date_label(seconds: f64) -> String {
+    let days = (seconds / 86_400.0).floor() as i64;
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year}-{month:02}-{day:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_are_written_year_month_day() {
+        assert_eq!(date_label(0.0), "1970-01-01");
+        assert_eq!(date_label(1_796_659_200.0), "2026-12-07");
+        assert_eq!(date_label(951_782_400.0), "2000-02-29");
+    }
+
+    #[test]
+    fn sizes_and_times_read_simply() {
+        assert_eq!(bytes(1_234_000_000), "1.2 GB");
+        assert_eq!(bytes(340_000_000), "340 MB");
+        assert_eq!(minutes_seconds(125.4), "2 min 05 s");
+        assert_eq!(minutes_seconds(45.0), "45 s");
+    }
+}

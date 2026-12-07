@@ -1,0 +1,224 @@
+//! The dialogs over the window: import, delete a song or a playlist, add songs to a playlist, and the
+//! files that couldn't be imported. And the banner under the toolbar (Undo, errors).
+
+use crate::detail::preset_picker;
+use crate::files::ImportDraft;
+use crate::style::{self, size, space};
+use crate::{App, Message};
+use iced::widget::{
+    Column, button, center, checkbox, column, container, mouse_area, opaque, row, scrollable, space as gap, text,
+    text_input,
+};
+use iced::{Alignment, Element, Length};
+use separatron_core::{LibraryRules, SeparationPreset};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+pub enum Dialog {
+    Import(ImportState),
+    DeleteSong(Uuid),
+    DeletePlaylist(Uuid),
+    AddSongs { playlist: Uuid, chosen: BTreeSet<Uuid> },
+    Alert { title: String, message: String },
+}
+
+impl Dialog {
+    /// The files an import couldn't read.
+    pub fn failures(names: Vec<String>) -> Self {
+        let title = if names.len() == 1 {
+            "A file couldn’t be imported".to_owned()
+        } else {
+            format!("{} files couldn’t be imported", names.len())
+        };
+        let list: Vec<String> = names.into_iter().take(8).collect();
+        let message = format!(
+            "Only readable audio files (MP3, WAV, AIFF, M4A, FLAC, CAF) can be imported.\n\n{}",
+            list.join("\n")
+        );
+        Self::Alert { title, message }
+    }
+}
+
+/// The import sheet: the title and artist of each file, filled from its tags or its name, and the preset.
+pub struct ImportState {
+    pub drafts: Vec<ImportDraft>,
+    pub preset: SeparationPreset,
+    /// Files that could not be read, shown once the sheet closes.
+    pub failures: Vec<String>,
+}
+
+impl ImportState {
+    pub fn is_ready(&self) -> bool {
+        self.drafts.iter().all(|draft| !LibraryRules::clean_text(&draft.title).is_empty())
+    }
+}
+
+impl App {
+    pub(crate) fn dialog_view<'a>(&'a self, dialog: &'a Dialog) -> Element<'a, Message> {
+        let content: Element<'a, Message> = match dialog {
+            Dialog::Import(state) => self.import_sheet(state),
+            Dialog::DeleteSong(id) => {
+                let title = self.song(*id).map(|song| song.title.as_str()).unwrap_or("");
+                confirm(
+                    format!("Delete “{title}”?"),
+                    "The file and its tracks go to the trash. Undo puts them back.".to_owned(),
+                    "Delete",
+                    Message::ConfirmDelete(*id),
+                )
+            }
+            Dialog::DeletePlaylist(id) => {
+                let name =
+                    self.playlists.iter().find(|playlist| playlist.id == *id).map(|p| p.name.as_str()).unwrap_or("");
+                confirm(
+                    format!("Delete the playlist “{name}”?"),
+                    "The songs stay in the library.".to_owned(),
+                    "Delete",
+                    Message::ConfirmDeletePlaylist(*id),
+                )
+            }
+            Dialog::AddSongs { playlist, chosen } => self.add_songs(*playlist, chosen),
+            Dialog::Alert { title, message } => sheet(
+                column![
+                    text(title.as_str()).size(size::HEADLINE),
+                    text(message.as_str()).style(style::secondary_text),
+                    buttons(None, ("OK", Some(Message::CloseDialog))),
+                ]
+                .spacing(space::MD)
+                .into(),
+            ),
+        };
+        opaque(mouse_area(center(opaque(content)).style(style::backdrop)).on_press(Message::CloseDialog))
+    }
+
+    fn import_sheet<'a>(&'a self, state: &'a ImportState) -> Element<'a, Message> {
+        let files = state.drafts.iter().enumerate().fold(Column::new().spacing(space::MD), |list, (index, draft)| {
+            list.push(
+                container(
+                    column![
+                        text(format!("♪ {}", draft.file_name())).size(size::CALLOUT).style(style::secondary_text),
+                        text_input("Title", &draft.title)
+                            .on_input(move |title| Message::DraftTitle(index, title))
+                            .on_submit(Message::ConfirmImport)
+                            .padding([space::XS, space::SM]),
+                        text_input("Artist", &draft.artist)
+                            .on_input(move |artist| Message::DraftArtist(index, artist))
+                            .on_submit(Message::ConfirmImport)
+                            .padding([space::XS, space::SM]),
+                    ]
+                    .spacing(space::SM),
+                )
+                .padding(space::MD)
+                .style(style::group),
+            )
+        });
+        let count = state.drafts.len();
+        let label =
+            if count == 1 { "Import and Separate".to_owned() } else { format!("Import {count} Songs and Separate") };
+        let content = column![
+            text(if count == 1 { "Import a Song".to_owned() } else { format!("Import {count} Songs") })
+                .size(size::HEADLINE),
+            scrollable(files).height(Length::Shrink),
+            text("Separation").size(size::CALLOUT),
+            preset_picker(state.preset, Message::ImportPreset),
+            self.preset_footnote(state.preset, Alignment::Start),
+            buttons(
+                Some(("Cancel", Message::CloseDialog)),
+                (&label, state.is_ready().then_some(Message::ConfirmImport))
+            ),
+        ]
+        .spacing(space::MD);
+        sheet(container(content).max_height(640).into())
+    }
+
+    fn add_songs(&self, playlist: Uuid, chosen: &BTreeSet<Uuid>) -> Element<'_, Message> {
+        let inside = self.playlist_songs.get(&playlist).cloned().unwrap_or_default();
+        let missing: Vec<_> = self.songs.iter().filter(|song| !inside.contains(&song.id)).collect();
+        let name = self.playlists.iter().find(|p| p.id == playlist).map(|p| p.name.as_str()).unwrap_or("");
+        let list: Element<'_, Message> = if missing.is_empty() {
+            text("Every song of the library is in this playlist.").style(style::secondary_text).into()
+        } else {
+            let rows = missing.into_iter().fold(Column::new().spacing(space::SM), |rows, song| {
+                let label = if song.artist.is_empty() {
+                    song.title.clone()
+                } else {
+                    format!("{} · {}", song.title, song.artist)
+                };
+                let id = song.id;
+                rows.push(
+                    checkbox(chosen.contains(&id)).label(label).on_toggle(move |on| Message::AddSongsToggled(id, on)),
+                )
+            });
+            scrollable(rows).height(Length::Shrink).into()
+        };
+        let label = match chosen.len() {
+            0 | 1 => "Add".to_owned(),
+            count => format!("Add {count} Songs"),
+        };
+        sheet(
+            container(
+                column![
+                    text(format!("Add Songs to “{name}”")).size(size::HEADLINE),
+                    list,
+                    buttons(
+                        Some(("Cancel", Message::CloseDialog)),
+                        (&label, (!chosen.is_empty()).then_some(Message::ConfirmAddSongs))
+                    ),
+                ]
+                .spacing(space::MD),
+            )
+            .max_height(560)
+            .into(),
+        )
+    }
+}
+
+/// A dialog's box.
+fn sheet(content: Element<'_, Message>) -> Element<'_, Message> {
+    container(content).padding(space::XL).width(style::width::DIALOG).style(style::dialog).into()
+}
+
+/// Cancel, then the default button, on the right.
+fn buttons<'a>(cancel: Option<(&'a str, Message)>, main: (&str, Option<Message>)) -> Element<'a, Message> {
+    let mut row = row![gap().width(Length::Fill)].spacing(space::MD);
+    if let Some((label, message)) = cancel {
+        row = row.push(button(text(label)).style(button::secondary).on_press(message));
+    }
+    row.push(button(text(main.0.to_owned())).style(button::primary).on_press_maybe(main.1)).into()
+}
+
+/// A question with a destructive answer.
+fn confirm(title: String, message: String, action: &str, on_confirm: Message) -> Element<'static, Message> {
+    sheet(
+        column![
+            text(title).size(size::HEADLINE),
+            text(message).style(style::secondary_text),
+            row![
+                gap().width(Length::Fill),
+                button(text("Cancel")).style(button::secondary).on_press(Message::CloseDialog),
+                button(text(action.to_owned())).style(button::danger).on_press(on_confirm),
+            ]
+            .spacing(space::MD),
+        ]
+        .spacing(space::MD)
+        .into(),
+    )
+}
+
+/// A line of news with one button, across the top of a column.
+pub fn banner(message: String, action: &str, on_press: Message) -> Element<'static, Message> {
+    container(
+        row![
+            text(message).size(size::CALLOUT).width(Length::Fill),
+            button(text(action.to_owned()).size(size::CALLOUT))
+                .style(button::secondary)
+                .padding([2.0, space::SM])
+                .on_press(on_press),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center),
+    )
+    .padding([space::SM, space::MD])
+    .width(Length::Fill)
+    .style(style::bar)
+    .into()
+}

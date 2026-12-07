@@ -17,4 +17,11 @@ separatron-library.workspace = true
 separatron-audio.workspace = true
 uuid.workspace = true
 tokio-util.workspace = true
+tokio.workspace = true
 iced.workspace = true
+rfd.workspace = true
+trash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+hound.workspace = true
