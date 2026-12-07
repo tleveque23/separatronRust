@@ -14,5 +14,7 @@ path = "src/main.rs"
 separatron-core.workspace = true
 separatron-engine.workspace = true
 separatron-library.workspace = true
+separatron-audio.workspace = true
+uuid.workspace = true
 tokio-util.workspace = true
 iced.workspace = true

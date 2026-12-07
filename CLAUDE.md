@@ -22,7 +22,20 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   dates are seconds since 1970, states and presets are the Swift raw values. Database
   `<data>/Separatron.sqlite`, songs in `<data>/songs/`; `SEPARATRON_LIBRARY=<file>` uses another one, with its
   songs in `<file>.library/`. Tests in `tests/` (in-memory and on-disk databases, the queue with the library).
-- `crates/separatron-app/` the iced app (binary `separatron`).
+- `crates/separatron-audio/` audio, port of the Swift app's `Audio/MultitrackPlayer.swift` and `Exporter.swift`:
+  `decode.rs` (`TrackReader`, symphonia, stereo f32, sample-accurate seek), `mix.rs` (gain and pan, atomics the
+  audio thread reads), `render.rs` (`Renderer`: mixes the tracks, then the time stretch when the speed isn't
+  100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
+  headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
+  `player.rs` (`Player`: cpal output, an audio thread renders 100 ms ahead into an rtrb ring buffer, the
+  callback only copies and applies the master volume), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
+  and AAC through the engine's FFmpeg), `resample.rs` (linear, only for a file or device at another rate).
+  Linux builds need the ALSA headers (`libasound2-dev`). Sound on the real device:
+  `cargo test -p separatron-audio --test player -- --ignored --nocapture`.
+- `crates/separatron-app/` the iced app (binary `separatron`). `player_panel.rs` is a first player for the
+  library's songs. Try it with real songs in a test library:
+  `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
+  then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.
 - `worker/` the Python workers, copied as-is from the Swift repo's `Worker/`. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
@@ -55,6 +68,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 1. Core logic and tests (done).
 2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`) (done; LRCLIB lookup left for the lyrics screens).
 3. Library storage (SQLite with rusqlite) replacing SwiftData (done; moving song folders to the trash on delete left for the screens).
-4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change.
+4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
+   export (done; the export sheet, peaks and the device choice are left for the screens).
 5. Screens: library, mixer with waveforms, chord lane, lyrics and their editor, settings, PDF export.
 6. Installers for Windows and Linux.

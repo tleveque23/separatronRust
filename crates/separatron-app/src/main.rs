@@ -1,9 +1,12 @@
 //! Separatron, the desktop app. For now: one window with the separation
-//! presets, the state of the separation engine, and the library, to check the
-//! build on Windows, Linux, and macOS.
+//! presets, the state of the separation engine, the library, and a player for
+//! its songs, to check the build on Windows, Linux, and macOS.
 
-use iced::widget::{button, column, container, radio, row, text};
-use iced::{Element, Length, Size, Task};
+mod player_panel;
+
+use iced::widget::{button, column, container, radio, row, rule, scrollable, text};
+use iced::{Element, Length, Size, Subscription, Task};
+use player_panel::{PlayerMessage, PlayerPanel};
 use separatron_core::{SeparationPreset, StemKind};
 use separatron_engine::{EngineRuntime, EngineStatus};
 use separatron_library::{Library, LibraryLocation};
@@ -13,7 +16,8 @@ use tokio_util::sync::CancellationToken;
 fn main() -> iced::Result {
     let result = iced::application(Separatron::new, Separatron::update, Separatron::view)
         .title("Separatron")
-        .window_size(Size::new(720.0, 520.0))
+        .subscription(Separatron::subscription)
+        .window_size(Size::new(860.0, 760.0))
         .run();
     // The engine's tools stop with the app.
     separatron_engine::process::terminate_all();
@@ -31,6 +35,7 @@ struct Separatron {
     /// The song library, or why it could not be opened.
     library: Result<Library, String>,
     library_location: LibraryLocation,
+    player: PlayerPanel,
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +44,7 @@ enum Message {
     EngineChecked,
     InstallEngine,
     EngineInstalled(Result<(), String>),
+    Player(PlayerMessage),
 }
 
 impl Separatron {
@@ -52,6 +58,7 @@ impl Separatron {
         };
         let library_location = LibraryLocation::standard();
         let library = Library::open(&library_location).map_err(|error| error.to_string());
+        let player = PlayerPanel::new(library.as_ref().ok());
         let app = Self {
             preset: SeparationPreset::Standard,
             engine,
@@ -60,6 +67,7 @@ impl Separatron {
             installing: false,
             library,
             library_location,
+            player,
         };
         (app, check)
     }
@@ -82,8 +90,17 @@ impl Separatron {
                 self.installing = false;
                 self.engine_error = result.err();
             }
+            Message::Player(message) => {
+                if let Ok(library) = &self.library {
+                    self.player.update(message, library);
+                }
+            }
         }
         Task::none()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        self.player.subscription().map(Message::Player)
     }
 
     fn view(&self) -> Element<'_, Message> {
@@ -115,12 +132,15 @@ impl Separatron {
             text(format!("Models run on: {device}")),
             text(self.library_summary()),
         ]
-        .spacing(16)
-        .max_width(560);
+        .spacing(16);
         if let Some(error) = &self.engine_error {
             content = content.push(text(error.clone()));
         }
-        container(content).padding(24).width(Length::Fill).height(Length::Fill).into()
+        if let Ok(library) = &self.library {
+            content = content.push(rule::horizontal(1)).push(self.player.view(library).map(Message::Player));
+        }
+        let content = content.max_width(760);
+        scrollable(container(content).padding(24).width(Length::Fill)).height(Length::Fill).into()
     }
 }
 
@@ -132,11 +152,20 @@ impl Separatron {
             Ok(library) => {
                 let songs = library.songs().map(|songs| songs.len()).unwrap_or(0);
                 let playlists = library.playlists().map(|lists| lists.len()).unwrap_or(0);
-                format!("Library: {songs} songs, {playlists} playlists ({place})")
+                format!(
+                    "Library: {}, {} ({place})",
+                    count(songs, "song", "songs"),
+                    count(playlists, "playlist", "playlists")
+                )
             }
             Err(error) => format!("Library: {error} ({place})"),
         }
     }
+}
+
+/// "1 song", "3 songs".
+fn count(number: usize, one: &str, many: &str) -> String {
+    format!("{number} {}", if number == 1 { one } else { many })
 }
 
 impl Drop for Separatron {

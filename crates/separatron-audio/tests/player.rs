@@ -1,0 +1,107 @@
+mod common;
+
+use common::*;
+use separatron_audio::{Player, TrackSource};
+use std::thread::sleep;
+use std::time::Duration;
+
+fn source(name: &str, path: std::path::PathBuf) -> TrackSource {
+    TrackSource { name: name.to_owned(), path, gain: 1.0, pan: 0.0 }
+}
+
+#[test]
+fn load_names_the_missing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let bass = constant(dir.path(), "bass.wav", 44_100, 2.0, [0.1, 0.1]);
+    let mut player = Player::new();
+    let missing = player.load(&[source("Vocals", dir.path().join("vocals.flac")), source("Bass", bass)]);
+    assert_eq!(missing, vec!["Vocals".to_owned()]);
+    assert!(player.has_tracks());
+    assert_eq!(player.duration(), 2.0);
+    // The mixer of the second track reaches its control; the missing one is ignored.
+    player.set_track(1, 0.5, -0.5, false);
+    assert_eq!(player.gain(1), Some(0.25));
+    player.set_track(1, 0.5, -0.5, true);
+    assert_eq!(player.gain(1), Some(0.0));
+    player.set_track(0, 1.0, 0.0, false);
+    assert_eq!(player.gain(0), None);
+
+    player.seek(5.0);
+    assert_eq!(player.position(), 2.0);
+    player.skip(-0.5);
+    assert_eq!(player.position(), 1.5);
+    player.return_to_start();
+    assert_eq!(player.position(), 0.0);
+
+    // Nothing to play: play does nothing.
+    let missing = player.load(&[source("Original", dir.path().join("original.mp3"))]);
+    assert_eq!(missing, vec!["Original".to_owned()]);
+    assert!(!player.has_tracks());
+    player.play();
+    assert!(!player.is_playing());
+}
+
+#[test]
+fn speed_and_volume_stay_in_range() {
+    let mut player = Player::new();
+    player.set_rate(0.1);
+    assert_eq!(player.rate(), 0.5);
+    player.set_rate(1.234);
+    assert_eq!(player.rate(), 1.25);
+    player.set_master_volume(2.0);
+    assert_eq!(player.master_volume(), 1.0);
+    player.set_looping(true);
+    assert!(player.is_looping());
+}
+
+/// Plays through the real output device: `cargo test -p separatron-audio --test player -- --ignored`.
+#[test]
+#[ignore = "plays sound on the default output device"]
+fn plays_through_the_output_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = sine(dir.path(), "tone.wav", 44_100, 2, 4.0, 440.0, 0.1);
+    let low = sine(dir.path(), "low.wav", 44_100, 2, 4.0, 220.0, 0.1);
+    let mut player = Player::new();
+    assert!(player.load(&[source("Tone", tone), source("Low", low)]).is_empty());
+    player.play();
+    sleep(Duration::from_millis(1_000));
+    assert_eq!(player.error(), None);
+    let state = player.state();
+    println!("after 1 s at 100 %: {:.3} s", state.position);
+    assert!(state.is_playing);
+    assert!((state.position - 1.0).abs() < 0.2, "{}", state.position);
+
+    // Half speed, same pitch.
+    player.set_rate(0.5);
+    let before = player.position();
+    sleep(Duration::from_millis(1_000));
+    let moved = player.position() - before;
+    println!("1 s at 50 %: moved {moved:.3} s");
+    assert!((moved - 0.5).abs() < 0.15, "{moved}");
+
+    // Pause keeps the place.
+    player.pause();
+    sleep(Duration::from_millis(100));
+    let paused = player.position();
+    sleep(Duration::from_millis(300));
+    assert_eq!(player.position(), paused);
+
+    // Mute one track, solo-like, then seek near the end and loop.
+    player.set_track(1, 1.0, 0.0, true);
+    player.set_rate(1.0);
+    player.set_looping(true);
+    player.seek(3.5);
+    player.play();
+    sleep(Duration::from_millis(1_000));
+    let looped = player.position();
+    println!("looped to {looped:.3} s");
+    assert!(player.is_playing());
+    assert!(looped < 1.0, "{looped}");
+
+    // Without the loop it stops at the start.
+    player.set_looping(false);
+    player.seek(3.7);
+    sleep(Duration::from_millis(800));
+    assert!(!player.is_playing());
+    assert_eq!(player.position(), 0.0);
+}
