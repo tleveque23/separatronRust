@@ -84,3 +84,13 @@ fn site_packages_found_under_lib() {
     std::fs::create_dir_all(paths.venv().join("lib").join("python3.12").join("site-packages")).unwrap();
     assert_eq!(paths.site_packages(), [paths.venv().join("lib").join("python3.12").join("site-packages")]);
 }
+
+#[test]
+fn a_runtime_in_the_temporary_folder_is_taken_for_tests() {
+    use separatron_engine::paths::is_temporary;
+    assert!(is_temporary(&std::env::temp_dir().join("sep")));
+    if cfg!(unix) {
+        assert!(is_temporary(std::path::Path::new("/tmp/sep")));
+        assert!(!is_temporary(std::path::Path::new("/home/sep")));
+    }
+}

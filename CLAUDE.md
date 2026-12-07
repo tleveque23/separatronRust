@@ -64,7 +64,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 ## Engine
 
 - Runtime in `<data>/runtime` (`%LOCALAPPDATA%\Separatron`, `~/.local/share/separatron`), models in `<data>/models`.
-  `SEPARATRON_RUNTIME=<folder in the temp folder>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
+  `SEPARATRON_RUNTIME=<folder in the temp folder or /tmp>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
 - uv is found next to the app, on `PATH`, or in `~/.local/bin`. PyTorch: `uv pip install --torch-backend auto`
   (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
 - diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
