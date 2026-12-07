@@ -67,6 +67,15 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
   `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data
   folder as `cargo run`. The window icon on Windows and Linux: `crates/separatron-app/icon/` (flat, from the SVG there).
+- `packaging/linux/build.sh [deb] [appimage]` builds `dist/separatron_<v>_amd64.deb` and `dist/Separatron-<v>-x86_64.AppImage`:
+  the binary, uv and `worker/` side by side in `/usr/lib/separatron` (the `.deb`, with `/usr/bin/separatron` a link) or
+  in the AppImage, `separatron.desktop` (app id `separatron`, set in `main.rs`) and the icon. `UV=<uv>`, `APPIMAGETOOL=<tool>`.
+- `packaging/windows/build.ps1` builds `dist/Separatron-<v>-windows-x64-setup.exe` (Inno Setup 6, `separatron.iss`:
+  per user in `%LOCALAPPDATA%\Programs\Separatron`, no admin) and a `.zip` of the same folder: `separatron.exe`, `uv.exe`,
+  `worker\`. `build.rs` puts `icon/separatron.ico` in the exe; release builds have no console window.
+- Release: `.github/workflows/release.yml` builds the three systems' packages on a pull request that touches packaging
+  (as artifacts) and, for a tag `v*`, publishes them in a GitHub release with `docs/release-notes/<tag>.md` and
+  `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. The Linux build runs on ubuntu-22.04 (glibc 2.35).
 - `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
   finds the language from a log-mel spectrogram (it always fell back to English). Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
@@ -116,4 +125,4 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
    and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings,
    French, menus (done).
-6. Installers for Windows and Linux (the Mac app bundle is done: `packaging/macos/bundle.sh`).
+6. Installers for Windows and Linux, and the release workflow (done; v0.1.0 is the first release).

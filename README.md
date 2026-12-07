@@ -20,6 +20,20 @@ and reads JSON lines on stdout.
 Next: run the workers (`tokio::process`), the library database (SQLite), audio playback (cpal, symphonia,
 time-stretch), the screens, and installers.
 
+## Install
+
+Download the installer for your system from the [releases](https://github.com/tleveque23/separatronRust/releases):
+`Separatron-<version>-windows-x64-setup.exe` (Windows 10/11), `separatron_<version>_amd64.deb` (Ubuntu, Debian),
+`Separatron-<version>-x86_64.AppImage` (other Linux), `Separatron-<version>-macos-arm64.zip` (macOS, Apple silicon).
+Each one ships uv and the Python workers; the app installs Python and the models on first use.
+
+## Release
+
+Set the version in `Cargo.toml`, write `docs/release-notes/v<version>.md`, then push the tag `v<version>`:
+`.github/workflows/release.yml` builds the packages on Windows, Linux and macOS and publishes the release.
+To build one by hand: `packaging/linux/build.sh`, `packaging\windows\build.ps1` (Inno Setup 6),
+`packaging/macos/bundle.sh`.
+
 ## Build
 
 ```sh
@@ -40,3 +54,7 @@ Les modèles d'IA restent dans les workers Python de l'app d'origine (`worker/`)
 - `crates/separatron-app` : une première fenêtre iced.
 
 `cargo test` lance les tests, `cargo run -p separatron-app` ouvre la fenêtre.
+
+Pour installer l'app, télécharger le fichier de son système dans les
+[versions publiées](https://github.com/tleveque23/separatronRust/releases) : l'installateur Windows, le `.deb`
+ou l'AppImage pour Linux, le `.zip` pour macOS.
