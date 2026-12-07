@@ -154,6 +154,43 @@ impl EnginePaths {
         self.runtime.join("python")
     }
 
+    /// The version (`3.12.<patch>`) of the newest Python 3.12 that uv installed, in a real
+    /// `cpython-3.12.<patch>-…` folder. None when there is none.
+    pub fn installed_python(&self) -> Option<String> {
+        let prefix = format!("cpython-{}.", crate::install::PYTHON_VERSION);
+        let mut found: Vec<u32> = std::fs::read_dir(self.python_install_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let patch: u32 = name.strip_prefix(&prefix)?.split('-').next()?.parse().ok()?;
+                let real_folder = std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.is_dir());
+                let program = match self.target.platform {
+                    Platform::Windows => entry.path().join("python.exe"),
+                    _ => entry.path().join("bin").join(format!("python{}", crate::install::PYTHON_VERSION)),
+                };
+                (real_folder && is_executable(&program)).then_some(patch)
+            })
+            .collect();
+        found.sort();
+        found.pop().map(|patch| format!("{}.{patch}", crate::install::PYTHON_VERSION))
+    }
+
+    /// Removes uv's minor version links (`cpython-3.12-…`, junctions on Windows), so that nothing
+    /// goes through them: see `InstallPlan::venv_arguments`. Real folders stay.
+    pub fn remove_minor_version_links(&self) {
+        let name = format!("cpython-{}-", crate::install::PYTHON_VERSION);
+        for entry in std::fs::read_dir(self.python_install_dir()).into_iter().flatten().flatten() {
+            let is_link =
+                std::fs::symlink_metadata(entry.path()).is_ok_and(|metadata| metadata.file_type().is_symlink());
+            if is_link && entry.file_name().to_string_lossy().starts_with(&name) {
+                // A junction or a directory link is removed as a folder on Windows, a link as a file elsewhere.
+                let _ = std::fs::remove_dir(entry.path()).or_else(|_| std::fs::remove_file(entry.path()));
+            }
+        }
+    }
+
     pub fn uv_cache(&self) -> PathBuf {
         self.runtime.join("cache")
     }

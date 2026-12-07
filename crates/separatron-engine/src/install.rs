@@ -66,13 +66,48 @@ impl InstallPlan {
         Self { packages, overrides, torch_backend }
     }
 
-    /// The arguments of `uv` that create the venv.
-    pub fn venv_arguments(venv: &Path) -> Vec<String> {
+    /// Linux on ARM: diffq has no wheel there, so the packages bring one built for it
+    /// (`worker/wheels/diffq-…-manylinux_…_aarch64.whl`, by `packaging/linux/build_diffq_wheel.sh`),
+    /// which spares people a C compiler. Without it, uv builds diffq from source.
+    pub fn with_local_wheels(mut self, target: Target, wheels: &Path) -> Self {
+        if target.platform != Platform::Linux {
+            return self;
+        }
+        let Arch::Aarch64 = target.arch else { return self };
+        let tag = "aarch64";
+        let wheel = std::fs::read_dir(wheels)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+                name.starts_with("diffq-") && name.contains("cp312") && name.ends_with(&format!("{tag}.whl"))
+            })
+            .max();
+        if let Some(wheel) = wheel {
+            self.packages.insert(2, format!("diffq @ file://{}", wheel.display()));
+        }
+        self
+    }
+
+    /// The arguments of `uv` that install the runtime's Python (in `UV_PYTHON_INSTALL_DIR`).
+    pub fn python_install_arguments() -> Vec<String> {
+        vec!["python".to_owned(), "install".to_owned(), PYTHON_VERSION.to_owned()]
+    }
+
+    /// The arguments of `uv` that create the venv with the Python just installed, asked by its
+    /// exact version (`3.12.<patch>`): the venv then uses that Python's own folder, never uv's
+    /// minor version link (`cpython-3.12-…`, a junction on Windows). Windows refuses to go through
+    /// a junction a user made in a process with RedirectionGuard on (an installer, and the app it
+    /// opens at the end), and uv failed there with os error 448.
+    pub fn venv_arguments(venv: &Path, python_version: &str) -> Vec<String> {
         vec![
             "venv".to_owned(),
             "--managed-python".to_owned(),
+            "--no-python-downloads".to_owned(),
             "--python".to_owned(),
-            PYTHON_VERSION.to_owned(),
+            python_version.to_owned(),
             venv.to_string_lossy().into_owned(),
         ]
     }

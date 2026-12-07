@@ -1,0 +1,89 @@
+# The real engine on the systems the packages are for: installs Python and the packages with the
+# bundled-style uv (latest release), then separates a short song with the Fast preset.
+# - Windows, in a process with RedirectionGuard on (what an installer passes to the app it opens):
+#   uv's junctions can't be gone through there (os error 448), and the install must still work.
+# - Linux on ARM (aarch64), with the diffq wheel the packages bring.
+name: Engine
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/engine.yml"
+      - ".github/scripts/**"
+      - "crates/separatron-engine/**"
+      - "worker/**"
+      - "packaging/linux/build_diffq_wheel.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows, RedirectionGuard on
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: uv
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'uv.zip'
+          Invoke-WebRequest -Uri https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip -OutFile $zip
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'uv')
+          $uv = Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP 'uv') -Recurse -Filter uv.exe | Select-Object -First 1
+          & $uv.FullName --version
+          $uv.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build the test
+        run: cargo test -p separatron-engine --test real_engine --no-run
+      - name: Install and separate, with RedirectionGuard on
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Mitigation {
+            [DllImport("kernel32.dll", SetLastError = true)]
+            public static extern bool SetProcessMitigationPolicy(int policy, ref uint flags, UIntPtr size);
+          }
+          "@
+          # ProcessRedirectionTrustPolicy (16), EnforceRedirectionTrust: children inherit it.
+          $flags = [uint32]1
+          if (-not [Mitigation]::SetProcessMitigationPolicy(16, [ref]$flags, [UIntPtr]4)) {
+            throw "SetProcessMitigationPolicy failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+          }
+          # The failure of v0.1.0: uv installs Python, then can't check its minor version link.
+          $env:UV_PYTHON_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'python-guard'
+          uv python install 3.12
+          Write-Host "uv python install under RedirectionGuard: exit $LASTEXITCODE (v0.1.0 failed here with os error 448)"
+          Remove-Item Env:UV_PYTHON_INSTALL_DIR
+          # The engine as the app runs it.
+          $audio = Join-Path $env:RUNNER_TEMP 'song.wav'
+          python .github/scripts/test_audio.py $audio
+          $env:SEPARATRON_TEST_RUNTIME = Join-Path $env:RUNNER_TEMP 'sep'
+          $env:SEPARATRON_TEST_AUDIO = $audio
+          cargo test -p separatron-engine --test real_engine -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'the real engine failed' }
+
+  linux-arm:
+    name: Linux aarch64
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: uv
+        run: |
+          curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-unknown-linux-musl.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/uv-aarch64-unknown-linux-musl" >> "$GITHUB_PATH"
+      - name: diffq wheel
+        run: packaging/linux/build_diffq_wheel.sh
+      - name: Install and separate
+        run: |
+          python3 .github/scripts/test_audio.py "$RUNNER_TEMP/song.wav"
+          SEPARATRON_TEST_RUNTIME="$RUNNER_TEMP/sep" SEPARATRON_TEST_AUDIO="$RUNNER_TEMP/song.wav" \
+            cargo test -p separatron-engine --test real_engine -- --ignored --nocapture

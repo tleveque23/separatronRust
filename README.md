@@ -23,8 +23,9 @@ time-stretch), the screens, and installers.
 ## Install
 
 Download the installer for your system from the [releases](https://github.com/tleveque23/separatronRust/releases):
-`Separatron-<version>-windows-x64-setup.exe` (Windows 10/11), `separatron_<version>_amd64.deb` (Ubuntu, Debian),
-`Separatron-<version>-x86_64.AppImage` (other Linux), `Separatron-<version>-macos-arm64.zip` (macOS, Apple silicon).
+`Separatron-<version>-windows-x64-setup.exe` (Windows 10/11), `separatron_<version>_<amd64|arm64>.deb` (Ubuntu, Debian),
+`separatron-<version>-1.<x86_64|aarch64>.rpm` (Fedora, openSUSE), `Separatron-<version>-<arch>.AppImage` (other Linux),
+`Separatron-<version>-macos-arm64.zip` (macOS, Apple silicon).
 Each one ships uv and the Python workers; the app installs Python and the models on first use.
 
 ## Release
@@ -56,5 +57,5 @@ Les modèles d'IA restent dans les workers Python de l'app d'origine (`worker/`)
 `cargo test` lance les tests, `cargo run -p separatron-app` ouvre la fenêtre.
 
 Pour installer l'app, télécharger le fichier de son système dans les
-[versions publiées](https://github.com/tleveque23/separatronRust/releases) : l'installateur Windows, le `.deb`
-ou l'AppImage pour Linux, le `.zip` pour macOS.
+[versions publiées](https://github.com/tleveque23/separatronRust/releases) : l'installateur Windows, le `.deb`,
+le `.rpm` ou l'AppImage pour Linux (x86_64 ou ARM), le `.zip` pour macOS.

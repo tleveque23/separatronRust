@@ -174,6 +174,7 @@ impl EngineRuntime {
     /// The packages this computer gets.
     pub fn install_plan(&self) -> InstallPlan {
         InstallPlan::new(self.paths.target, self.nvidia)
+            .with_local_wheels(self.paths.target, &self.worker_dir.join("wheels"))
     }
 
     /// The venv's programs first (python, ffmpeg), then the system's.
@@ -282,8 +283,17 @@ impl EngineRuntime {
             self.status.send_replace(EngineStatus::Installing);
         }
 
+        // Python first. uv then makes its minor version link, which fails on Windows in a
+        // process with RedirectionGuard on (see `venv_arguments`) once Python is in place:
+        // the venv doesn't need the link, so it goes.
+        let output =
+            process::run(&self.command(&uv).args(InstallPlan::python_install_arguments()), |_| {}, cancel).await?;
+        let Some(python) = self.paths.installed_python() else {
+            return Err(EngineError::InstallFailed(last_chars(&output.error_tail, 600)));
+        };
+        self.paths.remove_minor_version_links();
         let _ = std::fs::remove_dir_all(self.paths.venv());
-        for arguments in [InstallPlan::venv_arguments(&self.paths.venv()), add] {
+        for arguments in [InstallPlan::venv_arguments(&self.paths.venv(), &python), add] {
             let output = process::run(&self.command(&uv).args(&arguments), |_| {}, cancel).await?;
             if !output.success() {
                 return Err(EngineError::InstallFailed(last_chars(&output.error_tail, 600)));

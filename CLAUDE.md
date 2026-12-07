@@ -67,15 +67,21 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
   `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data
   folder as `cargo run`. The window icon on Windows and Linux: `crates/separatron-app/icon/` (flat, from the SVG there).
-- `packaging/linux/build.sh [deb] [appimage]` builds `dist/separatron_<v>_amd64.deb` and `dist/Separatron-<v>-x86_64.AppImage`:
-  the binary, uv and `worker/` side by side in `/usr/lib/separatron` (the `.deb`, with `/usr/bin/separatron` a link) or
-  in the AppImage, `separatron.desktop` (app id `separatron`, set in `main.rs`) and the icon. `UV=<uv>`, `APPIMAGETOOL=<tool>`.
+- `packaging/linux/build.sh [deb] [rpm] [appimage]` builds, for this computer's processor (x86_64 or aarch64),
+  `dist/separatron_<v>_<amd64|arm64>.deb`, `dist/separatron-<v>-1.<arch>.rpm` and `dist/Separatron-<v>-<arch>.AppImage`:
+  the binary, uv and `worker/` side by side in `/usr/lib/separatron` (with `/usr/bin/separatron` a link) or in the
+  AppImage, `separatron.desktop` (app id `separatron`, set in `main.rs`) and the icon. `UV=<uv>`, `APPIMAGETOOL=<tool>`.
+  On aarch64, `packaging/linux/build_diffq_wheel.sh` (Docker, manylinux_2_28) first puts a diffq wheel in `worker/wheels/`
+  (not in git): PyPI has none there; the engine installs it (`InstallPlan::with_local_wheels`).
 - `packaging/windows/build.ps1` builds `dist/Separatron-<v>-windows-x64-setup.exe` (Inno Setup 6, `separatron.iss`:
-  per user in `%LOCALAPPDATA%\Programs\Separatron`, no admin) and a `.zip` of the same folder: `separatron.exe`, `uv.exe`,
+  per user in `%LOCALAPPDATA%\Programs\Separatron`, no admin, `RedirectionGuard=no`: the app it opens at the end
+  inherits it, and uv then can't go through its own junctions, os error 448) and a `.zip` of the same folder: `separatron.exe`, `uv.exe`,
   `worker\`. `build.rs` puts `icon/separatron.ico` in the exe; release builds have no console window.
 - Release: `.github/workflows/release.yml` builds the three systems' packages on a pull request that touches packaging
   (as artifacts) and, for a tag `v*`, publishes them in a GitHub release with `docs/release-notes/<tag>.md` and
-  `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. The Linux build runs on ubuntu-22.04 (glibc 2.35).
+  `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. Linux builds run on ubuntu-22.04 and
+  ubuntu-22.04-arm (glibc 2.35); the `.rpm` is installed in a Fedora container. `.github/workflows/engine.yml` runs the
+  real engine test (install and a Fast separation of a generated WAV) on Windows with RedirectionGuard on and on Linux aarch64.
 - `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
   finds the language from a log-mel spectrogram (it always fell back to English). Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
@@ -104,7 +110,9 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 - Runtime in `<data>/runtime` (`%LOCALAPPDATA%\Separatron`, `~/.local/share/separatron`), models in `<data>/models`.
   `SEPARATRON_RUNTIME=<folder in the temp folder or /tmp>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
-- uv is found next to the app, on `PATH`, or in `~/.local/bin`. PyTorch: `uv pip install --torch-backend auto`
+- uv is found next to the app, on `PATH`, or in `~/.local/bin`. Install: `uv python install 3.12`, then the venv from
+  `--python 3.12.<patch>` (the real folder, never uv's minor version link, which is removed: on Windows it is a
+  junction that RedirectionGuard refuses). PyTorch: `uv pip install --torch-backend auto`
   (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
 - diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
   `diffq-fixed` (both have cp312 wheels); other Linux builds diffq from source (needs a C compiler).
