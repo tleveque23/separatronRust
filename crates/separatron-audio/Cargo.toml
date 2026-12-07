@@ -1,0 +1,20 @@
+[package]
+name = "separatron-audio"
+description = "Separatron's audio: multitrack playback, speed without pitch change, export."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+separatron-core.workspace = true
+cpal.workspace = true
+symphonia.workspace = true
+rtrb.workspace = true
+hound.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[build-dependencies]
+cc.workspace = true
