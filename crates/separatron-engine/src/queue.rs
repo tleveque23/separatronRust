@@ -36,8 +36,7 @@ pub trait Engine: Send + Sync + 'static {
     /// Where the models are downloaded.
     fn models_dir(&self) -> PathBuf;
 
-    /// The plain lyrics of a song on LRCLIB, when they may be looked up. None for now:
-    /// the lookup comes with the lyrics screens.
+    /// The plain lyrics of a song on LRCLIB, when they may be looked up. None by default (tests).
     fn find_lyrics_online(
         &self,
         _title: &str,
@@ -69,6 +68,16 @@ impl Engine for EngineRuntime {
 
     fn models_dir(&self) -> PathBuf {
         self.paths().models.clone()
+    }
+
+    fn find_lyrics_online(
+        &self,
+        title: &str,
+        artist: &str,
+        duration: f64,
+    ) -> impl Future<Output = Option<String>> + Send {
+        let (title, artist) = (title.to_owned(), artist.to_owned());
+        async move { crate::lrclib::find(&title, &artist, duration).await }
     }
 }
 

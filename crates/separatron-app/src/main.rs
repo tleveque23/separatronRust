@@ -1,9 +1,11 @@
 //! Separatron, the desktop app: the library (songs and playlists) on the left, the song's player and
 //! tracks on the right. Port of the Mac app's `ContentView` and `AppModel`.
 
+mod chord_lane;
 mod detail;
 mod dialogs;
 mod files;
+mod lyrics_view;
 mod mixer;
 mod sidebar;
 mod song_list;
@@ -15,12 +17,13 @@ use files::ImportDraft;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, container, row, rule, stack, text, text_editor};
 use iced::{Element, Length, Size, Subscription, Task, event, window};
+use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
 use separatron_core::{LibraryRules, SeparationPreset, SeparationState};
 use separatron_engine::EngineRuntime;
-use separatron_engine::queue::{self, QueueHandle, QueueOptions, QueueSnapshot};
+use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -99,6 +102,18 @@ pub struct App {
     drop_hover: bool,
     /// Something went wrong that the person should know.
     error: Option<String>,
+    /// The song's page shows its tracks or its lyrics.
+    detail_mode: DetailMode,
+    /// The chord lane under the tracks and under the lyrics.
+    show_chords: bool,
+    /// The chords and lyrics of the selected song.
+    texts: SongTexts,
+    /// The lyrics' visible height and content height, once scrolled.
+    lyrics_viewport: Option<(f32, f32)>,
+    /// The row of the lyrics last scrolled to.
+    followed_row: Option<usize>,
+    /// Chords and lyrics already asked for this session, so a failure isn't retried on its own.
+    asked: HashSet<(Analysis, Uuid)>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +165,11 @@ pub enum Message {
     ConfirmAddSongs,
     CloseDialog,
     DismissError,
+    ShowDetail(DetailMode),
+    ToggleChords,
+    FindChords(Uuid),
+    FindLyrics(Uuid),
+    LyricsScrolled(iced::widget::scrollable::Viewport),
     Key(keyboard::Event),
 }
 
@@ -262,6 +282,12 @@ impl App {
             dropped: Vec::new(),
             drop_hover: false,
             error: None,
+            detail_mode: DetailMode::Tracks,
+            show_chords: false,
+            texts: SongTexts::default(),
+            lyrics_viewport: None,
+            followed_row: None,
+            asked: HashSet::new(),
         };
         app.reload();
         app.read_models();
@@ -376,6 +402,70 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        let follow = self.after_update();
+        Task::batch([task, follow])
+    }
+
+    /// Reads the song's chords and lyrics when they changed, asks for the missing ones the page shows,
+    /// and keeps the line sung in view.
+    fn after_update(&mut self) -> Task<Message> {
+        let song = self.selected_song().cloned();
+        let separated =
+            song.as_ref().filter(|song| song.state == SeparationState::Separated && !self.snapshot.is_busy(song.id));
+        let folder = separated.map(|song| self.library.folder(song.id));
+        if self.texts.refresh(
+            separated.map(|song| song.id),
+            folder,
+            (self.snapshot.chords_version, self.snapshot.lyrics_version),
+        ) {
+            self.followed_row = None;
+        }
+        let Some(song) = separated else { return Task::none() };
+        let id = song.id;
+        let folder = self.library.folder(id);
+        let wants_lyrics = self.detail_mode == DetailMode::Lyrics;
+        if (self.show_chords || wants_lyrics) && !folder.chords().exists() {
+            self.ask(Analysis::Chords, id);
+        }
+        if wants_lyrics && !folder.lyrics().exists() {
+            self.ask(Analysis::Lyrics, id);
+        }
+        if !wants_lyrics {
+            return Task::none();
+        }
+        let row = self.texts.current_row(self.mixer.position());
+        if row.is_none() || row == self.followed_row {
+            return Task::none();
+        }
+        self.followed_row = row;
+        let y = self.texts.offset_for(row.unwrap_or(0), self.lyrics_viewport);
+        iced::widget::operation::scroll_to(
+            lyrics_view::LYRICS_SCROLL,
+            iced::widget::scrollable::AbsoluteOffset { x: None, y: Some(y) },
+        )
+    }
+
+    /// Asks the queue for a song's chords or lyrics, once a session unless asked again.
+    fn ask(&mut self, kind: Analysis, id: Uuid) {
+        let failed = match kind {
+            Analysis::Chords => self.snapshot.chord_errors.contains_key(&id),
+            Analysis::Lyrics => self.snapshot.lyrics_errors.contains_key(&id),
+        };
+        let running = match kind {
+            Analysis::Chords => self.snapshot.is_finding_chords(id),
+            Analysis::Lyrics => self.snapshot.is_finding_lyrics(id),
+        };
+        if failed || running || !self.asked.insert((kind, id)) {
+            return;
+        }
+        match kind {
+            Analysis::Chords => self.queue.find_chords(id),
+            Analysis::Lyrics => self.queue.find_lyrics(id),
+        }
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Snapshot(snapshot) => {
                 let finished = self.snapshot.current.is_some() && snapshot.current != self.snapshot.current;
@@ -608,6 +698,28 @@ impl App {
             }
             Message::CloseDialog => self.dialog = None,
             Message::DismissError => self.error = None,
+            Message::ShowDetail(mode) => {
+                self.detail_mode = mode;
+                self.followed_row = None;
+            }
+            Message::ToggleChords => {
+                self.show_chords = !self.show_chords;
+                self.queue.set_options(QueueOptions {
+                    finds_chords_after_separating: self.show_chords,
+                    ..QueueOptions::default()
+                });
+            }
+            Message::FindChords(id) => {
+                self.asked.insert((Analysis::Chords, id));
+                self.queue.find_chords(id);
+            }
+            Message::FindLyrics(id) => {
+                self.asked.insert((Analysis::Lyrics, id));
+                self.queue.find_lyrics(id);
+            }
+            Message::LyricsScrolled(viewport) => {
+                self.lyrics_viewport = Some((viewport.bounds().height, viewport.content_bounds().height));
+            }
             Message::Key(event) => return self.key(event),
         }
         Task::none()
@@ -782,6 +894,9 @@ impl App {
                 "-" => Some(mixer(MixerMessage::ZoomOut)),
                 "." => self.selection.map(Message::CancelSeparation),
                 "z" => Some(Message::Undo),
+                "1" => Some(Message::ShowDetail(DetailMode::Tracks)),
+                "2" => Some(Message::ShowDetail(DetailMode::Lyrics)),
+                "k" | "K" if modifiers.shift() => Some(Message::ToggleChords),
                 _ => None,
             },
             Key::Character("m") => {

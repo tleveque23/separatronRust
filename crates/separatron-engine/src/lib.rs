@@ -5,6 +5,7 @@
 //! app's `Sources/Separatron/Engine/`. Text shown to people is in English; the app translates it.
 
 pub mod install;
+pub mod lrclib;
 pub mod paths;
 pub mod process;
 pub mod queue;

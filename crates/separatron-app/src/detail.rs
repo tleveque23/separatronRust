@@ -1,6 +1,7 @@
 //! The song's page: its toolbar, then its tracks, its separation in progress, or the choice of a preset
 //! when it has no tracks yet. And the inspector beside it: title, artist, notes, information.
 
+use crate::lyrics_view::DetailMode;
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
 use crate::{App, Message, Page};
@@ -44,12 +45,18 @@ impl App {
         };
         let busy = self.snapshot.is_busy(song.id);
         let body: Element<'_, Message> = match song.state {
-            SeparationState::Separated if !busy => column![
-                self.mixer.transport().map(Message::Mixer),
-                rule::horizontal(1),
-                self.mixer.lanes().map(Message::Mixer),
-            ]
-            .into(),
+            SeparationState::Separated if !busy && self.detail_mode == DetailMode::Lyrics => self.lyrics_page(song),
+            SeparationState::Separated if !busy => {
+                let mut page = column![
+                    self.mixer.transport().map(Message::Mixer),
+                    rule::horizontal(1),
+                    self.mixer.lanes().map(Message::Mixer),
+                ];
+                if self.show_chords {
+                    page = page.push(rule::horizontal(1)).push(self.chord_bar(song));
+                }
+                page.into()
+            }
             SeparationState::Queued | SeparationState::Separating => self.progress_view(song),
             _ if busy => self.progress_view(song),
             _ => column![self.mixer.transport().map(Message::Mixer), rule::horizontal(1), self.separate_view(song),]
@@ -82,7 +89,19 @@ impl App {
             .map(|playlist| PlaylistChoice { id: Some(playlist.id), name: playlist.name.clone() })
             .collect();
         playlists.push(PlaylistChoice { id: None, name: "New Playlist with Song".to_owned() });
+        let separated = song.state == SeparationState::Separated;
+        let mode = |label: &'static str, mode: DetailMode| {
+            button(text(label).size(size::CALLOUT))
+                .style(style::toggle_button(self.detail_mode == mode))
+                .padding([space::XS, space::SM])
+                .on_press_maybe(separated.then_some(Message::ShowDetail(mode)))
+        };
         let mut actions = row![
+            row![mode("Tracks", DetailMode::Tracks), mode("Lyrics", DetailMode::Lyrics)].spacing(2),
+            button(text("Chords").size(size::CALLOUT))
+                .style(style::toggle_button(self.show_chords))
+                .padding([space::XS, space::SM])
+                .on_press(Message::ToggleChords),
             separate,
             pick_list(playlists, None::<PlaylistChoice>, Message::AddToPlaylist)
                 .placeholder("Add to Playlist…")
