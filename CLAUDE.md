@@ -32,10 +32,19 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   and AAC through the engine's FFmpeg), `resample.rs` (linear, only for a file or device at another rate).
   Linux builds need the ALSA headers (`libasound2-dev`). Sound on the real device:
   `cargo test -p separatron-audio --test player -- --ignored --nocapture`.
-- `crates/separatron-app/` the iced app (binary `separatron`). `player_panel.rs` is a first player for the
-  library's songs. Try it with real songs in a test library:
+- `crates/separatron-app/` the iced app (binary `separatron`), port of the Swift app's `ContentView` and
+  `AppModel`. `main.rs` (`App`: state, messages, update, keyboard shortcuts; the queue runs on its own tokio
+  runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states),
+  `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
+  wraps `separatron_audio::Player`), `waveform.rs` (canvas lanes and ruler: click or drag to seek, Shift-scroll
+  to move, Ctrl/⌘-scroll to zoom), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
+  system trash), `style.rs` (4 pt grid, colors per track kind, widget styles; the theme follows the system).
+  Try it with real songs in a test library:
   `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
-  then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.
+  then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:
+  `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
+  `import -window root shot.png` to look at it.
 - `worker/` the Python workers, copied as-is from the Swift repo's `Worker/`. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
@@ -70,5 +79,6 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 3. Library storage (SQLite with rusqlite) replacing SwiftData (done; moving song folders to the trash on delete left for the screens).
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
    export (done; the export sheet, peaks and the device choice are left for the screens).
-5. Screens: library, mixer with waveforms, chord lane, lyrics and their editor, settings, PDF export.
+5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
+   and LRCLIB; lyrics editor, PDF and audio export windows; settings, French, menus.
 6. Installers for Windows and Linux.

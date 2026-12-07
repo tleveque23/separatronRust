@@ -2,6 +2,7 @@
 //! (Signalsmith Stretch, vendored), and export. Port of the Swift app's `Audio/MultitrackPlayer.swift`
 //! and `Audio/Exporter.swift`.
 
+pub mod analysis;
 pub mod decode;
 pub mod export;
 pub mod mix;
@@ -10,6 +11,7 @@ pub mod render;
 pub mod resample;
 pub mod stretch;
 
+pub use analysis::{AudioInfo, audio_info, build_peaks, load_or_build_peaks};
 pub use decode::TrackReader;
 pub use export::Exporter;
 pub use player::{Player, PlayerState};
