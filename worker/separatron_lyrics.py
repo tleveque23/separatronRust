@@ -20,7 +20,7 @@ import time
 import warnings
 
 # Keep the real stdout for events, and send everything else to stderr.
-EVENTS = os.fdopen(os.dup(1), "w", buffering=1)
+EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
 os.dup2(2, 1)
 sys.stdout = sys.stderr
 warnings.filterwarnings("ignore")
@@ -48,6 +48,31 @@ def lines_of(result):
     return lines
 
 
+def device():
+    """CUDA when PyTorch sees an NVIDIA card (Windows and Linux), else the CPU.
+
+    Whisper on the CPU takes minutes for a song; on MPS it fails, so a Mac keeps the CPU.
+    """
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            return "cuda"
+    except Exception:  # noqa: BLE001 - no CUDA: the CPU
+        pass
+    return "cpu"
+
+
+def load_model(stable_whisper, folder):
+    chosen = device()
+    if chosen != "cpu":
+        try:
+            return stable_whisper.load_model(MODEL, download_root=folder, device=chosen)
+        except Exception as error:  # noqa: BLE001 - not enough GPU memory: the CPU
+            print(f"whisper on {chosen} failed, using the CPU: {error}", file=sys.stderr)
+    return stable_whisper.load_model(MODEL, download_root=folder, device="cpu")
+
+
 def main():
     started = time.monotonic()
     try:
@@ -60,7 +85,7 @@ def main():
         os.makedirs(folder, exist_ok=True)
         if not os.path.exists(os.path.join(folder, MODEL_FILE)):
             emit(event="downloading", model=MODEL)
-        model = stable_whisper.load_model(MODEL, download_root=folder, device="cpu")
+        model = load_model(stable_whisper, folder)
 
         text = (job.get("text") or "").strip()
         source = "transcribed"
@@ -93,7 +118,7 @@ def main():
         lyrics = {"source": source, "language": getattr(result, "language", None), "lines": lines_of(result)}
         output = job["output"]
         partial = output + ".part"
-        with open(partial, "w") as file:
+        with open(partial, "w", encoding="utf-8") as file:
             json.dump(lyrics, file, ensure_ascii=False)
         os.replace(partial, output)
         emit(event="done", seconds=round(time.monotonic() - started, 1))

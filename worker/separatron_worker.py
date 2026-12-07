@@ -26,7 +26,7 @@ import threading
 import time
 
 # Keep the real stdout for events, and send everything else to stderr.
-EVENTS = os.fdopen(os.dup(1), "w", buffering=1)
+EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
 os.dup2(2, 1)
 sys.stdout = sys.stderr
 
