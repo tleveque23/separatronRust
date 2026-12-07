@@ -1,0 +1,40 @@
+//! Separatron's rules and data logic, with no UI.
+//!
+//! A port of `SeparatronKit` from the Swift app. Every module keeps the
+//! names and behavior of its Swift file, so the two can be read side by side.
+//! Text shown to people is in English here; the app translates it.
+
+// Guards like `!(end > start)` are on purpose: they also refuse NaN, as the Swift guards do.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
+pub mod chords;
+pub mod export;
+pub mod library;
+pub mod lyrics;
+pub mod lyrics_edit;
+pub mod lyrics_sheet;
+pub mod mix_rules;
+pub mod peaks;
+pub mod playback_speed;
+pub mod preset;
+pub mod stem_kind;
+pub mod text;
+pub mod timeline;
+pub mod worker_protocol;
+
+pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
+pub use export::{ExportFormat, ExportKind, ExportNaming};
+pub use library::{LibraryRules, SongFolder};
+pub use lyrics::{
+    LRCLib, LRCLibResult, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob, LyricsLayout, LyricsPart,
+    LyricsSource,
+};
+pub use lyrics_edit::{ChordId, ChordPlace, DraftChord, DraftLine, LineId, LyricsDraft, LyricsEdit};
+pub use lyrics_sheet::{LyricsSheet, SheetBlock, SheetChord};
+pub use mix_rules::MixRules;
+pub use peaks::{Peaks, PeaksBuilder};
+pub use playback_speed::PlaybackSpeed;
+pub use preset::{SeparationPreset, SeparationState, SeparationStep};
+pub use stem_kind::StemKind;
+pub use timeline::TimelineWindow;
+pub use worker_protocol::{SeparationProgress, WorkerEvent, WorkerFailure, WorkerJob, WorkerStep};

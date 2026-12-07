@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Separatron chord finder.
+
+Reads a job as JSON on stdin (ChordJob in SeparatronKit/Chords.swift): the
+audio files to mix, and where to write the chords. Mixes them in mono,
+finds the chords with lv-chordia (MIT, Jiang et al., ISMIR 2019), and writes
+[{"start": 0.0, "end": 2.5, "chord": "C:maj"}, ...] to the output file.
+Prints one JSON event per line on stdout; library logs go to stderr.
+
+    {"event": "done", "seconds": 12.3, "count": 87}
+    {"event": "error", "message": "..."}
+"""
+import json
+import os
+import sys
+import tempfile
+import time
+
+# Keep the real stdout for events, and send everything else to stderr.
+EVENTS = os.fdopen(os.dup(1), "w", buffering=1)
+os.dup2(2, 1)
+sys.stdout = sys.stderr
+
+RATE = 22050
+
+
+def emit(**fields):
+    EVENTS.write(json.dumps(fields, ensure_ascii=False) + "\n")
+    EVENTS.flush()
+
+
+def mix(paths, target):
+    """Sums the files in mono at 22.05 kHz, peak at 0.9, as a WAV file."""
+    import librosa
+    import numpy as np
+    import soundfile
+
+    total = None
+    for path in paths:
+        audio, _ = librosa.load(path, sr=RATE, mono=True)
+        if total is None:
+            total = audio
+        else:
+            if len(audio) > len(total):
+                audio, total = total, audio
+            total[: len(audio)] += audio
+    peak = float(np.max(np.abs(total))) if total is not None and len(total) else 0.0
+    if peak > 0:
+        total = total * (0.9 / peak)
+    soundfile.write(target, total, RATE)
+
+
+def main():
+    started = time.monotonic()
+    try:
+        job = json.load(sys.stdin)
+        inputs = [path for path in job["inputs"] if os.path.exists(path)]
+        if not inputs:
+            raise RuntimeError("No audio file to find the chords in.")
+        from lv_chordia import LVChordiaSession
+
+        with tempfile.TemporaryDirectory() as folder:
+            mixed = os.path.join(folder, "harmony.wav")
+            mix(inputs, mixed)
+            # lv-chordia runs on the CPU (it refuses MPS).
+            with LVChordiaSession(chord_dict_name="submission", device="cpu") as session:
+                found = session.infer(mixed)
+        spans = [
+            {"start": round(float(item["start_time"]), 3), "end": round(float(item["end_time"]), 3), "chord": str(item["chord"])}
+            for item in found
+        ]
+        output = job["output"]
+        partial = output + ".part"
+        with open(partial, "w") as file:
+            json.dump(spans, file)
+        os.replace(partial, output)
+        emit(event="done", seconds=round(time.monotonic() - started, 1), count=len(spans))
+    except Exception as error:  # noqa: BLE001 - every failure becomes a message for the app
+        emit(event="error", message=str(error) or type(error).__name__)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,15 @@
+[package]
+name = "separatron-app"
+description = "Separatron, the desktop app (iced)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "separatron"
+path = "src/main.rs"
+
+[dependencies]
+separatron-core.workspace = true
+iced.workspace = true
