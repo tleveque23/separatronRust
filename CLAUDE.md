@@ -8,6 +8,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 - `crates/separatron-core/` rules and data logic, no UI. Port of `Sources/SeparatronKit/` from the Swift
   repo: one module per Swift file, same names in snake_case, same behavior. Tests in `tests/`, ported from
   `Tests/SeparatronKitTests/`. Keep the two in step when porting more.
+- `crates/separatron-engine/` the engine, port of the Swift app's `Sources/Separatron/Engine/`:
+  `install.rs` (packages per system), `paths.rs` (runtime and models folders, venv layout),
+  `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
+  `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
+  then chords and lyrics; the app reads and saves songs through `SongStore`).
+  Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
+  `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
 - `crates/separatron-app/` the iced app (binary `separatron`).
 - `worker/` the Python workers, copied as-is from the Swift repo's `Worker/`. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
@@ -21,6 +28,16 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   peaks `SPK1` format).
 - Text shown to people is in English in the core; the app will translate it (English and French).
 
+## Engine
+
+- Runtime in `<data>/runtime` (`%LOCALAPPDATA%\Separatron`, `~/.local/share/separatron`), models in `<data>/models`.
+  `SEPARATRON_RUNTIME=<folder in the temp folder>` tests a first install. `SEPARATRON_WORKER_DIR` points at the scripts.
+- uv is found next to the app, on `PATH`, or in `~/.local/bin`. PyTorch: `uv pip install --torch-backend auto`
+  (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
+- diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
+  `diffq-fixed` (both have cp312 wheels); other Linux builds diffq from source (needs a C compiler).
+- FFmpeg comes from imageio-ffmpeg, linked (copied on Windows) into the venv's `bin`/`Scripts`.
+
 ## Check
 
 - `cargo fmt`, `cargo clippy --all-targets` (no warnings), `cargo test`.
@@ -29,7 +46,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 ## Plan
 
 1. Core logic and tests (done).
-2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`).
+2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`) (done; LRCLIB lookup left for the lyrics screens).
 3. Library storage (SQLite with rusqlite) replacing SwiftData.
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change.
 5. Screens: library, mixer with waveforms, chord lane, lyrics and their editor, settings, PDF export.

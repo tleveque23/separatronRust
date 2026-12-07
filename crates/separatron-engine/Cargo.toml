@@ -1,0 +1,28 @@
+[package]
+name = "separatron-engine"
+description = "Separatron's engine: installs the Python runtime with uv, runs the workers, and queues the songs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+separatron-core.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+dirs.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# A stand-in for the Python workers, for the tests only.
+[[bin]]
+name = "separatron-fake-worker"
+path = "src/bin/fake_worker.rs"
+test = false
+doc = false
