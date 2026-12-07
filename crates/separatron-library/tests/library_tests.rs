@@ -1,0 +1,316 @@
+use rusqlite::Connection;
+use separatron_core::{SeparationPreset, SeparationState, StemKind};
+use separatron_engine::SongStore;
+use separatron_library::{Library, LibraryError, LibraryLocation, SCHEMA_VERSION, Song, Stem, schema};
+use uuid::Uuid;
+
+fn library() -> (tempfile::TempDir, Library) {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::open_in_memory(dir.path()).unwrap();
+    (dir, library)
+}
+
+fn song(library: &Library, title: &str, created_at: f64) -> Song {
+    let mut song = Song::new(title);
+    song.created_at = created_at;
+    song.source_extension = "mp3".to_owned();
+    song.source_file_name = format!("{title}.mp3");
+    song.duration = 180.5;
+    library.add_song(&song).unwrap();
+    song
+}
+
+#[test]
+fn a_new_file_gets_the_whole_schema_and_opens_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = LibraryLocation::for_database(&dir.path().join("Separatron.sqlite"));
+    assert_eq!(location.root, dir.path().join("Separatron.library"));
+    let id = {
+        let library = Library::open(&location).unwrap();
+        song(&library, "Take Five", 1.0).id
+    };
+    assert!(location.root.is_dir());
+    let library = Library::open(&location).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().title, "Take Five");
+    let connection = Connection::open(&location.database).unwrap();
+    assert_eq!(schema::version(&connection).unwrap(), SCHEMA_VERSION);
+}
+
+#[test]
+fn a_file_from_a_newer_app_is_refused_and_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("newer.sqlite");
+    let connection = Connection::open(&file).unwrap();
+    connection.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+    drop(connection);
+    match Library::open(&LibraryLocation::for_database(&file)) {
+        Err(LibraryError::NewerSchema { found, known }) => {
+            assert_eq!((found, known), (SCHEMA_VERSION + 1, SCHEMA_VERSION));
+        }
+        other => panic!("expected NewerSchema, got {:?}", other.err()),
+    }
+    let connection = Connection::open(&file).unwrap();
+    let tables: i64 = connection.query_row("SELECT COUNT(*) FROM sqlite_master", [], |row| row.get(0)).unwrap();
+    assert_eq!(tables, 0);
+}
+
+#[test]
+fn every_field_of_a_song_round_trips() {
+    let (_dir, library) = library();
+    let mut original = song(&library, "Été indien", 1_700_000_000.25);
+    original.artist = "Joe Dassin".to_owned();
+    original.notes = "Capo 2\nIntro x2".to_owned();
+    original.state = SeparationState::Failed;
+    original.preset = Some(SeparationPreset::Maximum);
+    original.last_error = Some("Out of memory".to_owned());
+    original.processing_seconds = Some(42.5);
+    library.update_song(&original).unwrap();
+    assert_eq!(library.song(original.id).unwrap(), Some(original.clone()));
+    assert_eq!(library.songs().unwrap(), vec![original]);
+}
+
+#[test]
+fn ids_are_saved_in_capitals_like_the_song_folders() {
+    let (_dir, library) = library();
+    let song = song(&library, "A", 1.0);
+    let folder = library.folder(song.id);
+    let name = folder.path.file_name().unwrap().to_str().unwrap().to_owned();
+    assert_eq!(name, name.to_uppercase());
+    assert_eq!(folder.path, library.root().join("songs").join(&name));
+}
+
+#[test]
+fn unknown_states_and_presets_read_as_the_swift_app_reads_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("lib.sqlite");
+    let location = LibraryLocation::for_database(&file);
+    let id = song(&Library::open(&location).unwrap(), "A", 1.0).id;
+    let connection = Connection::open(&file).unwrap();
+    connection.execute("UPDATE song SET state = 'exploded', preset = 'huge'", []).unwrap();
+    drop(connection);
+    let read = Library::open(&location).unwrap().song(id).unwrap().unwrap();
+    assert_eq!(read.state, SeparationState::NotSeparated);
+    assert_eq!(read.preset, None);
+}
+
+#[test]
+fn songs_come_oldest_first_and_search_ignores_case_and_accents() {
+    let (_dir, library) = library();
+    let late = song(&library, "Zombie", 30.0);
+    let early = song(&library, "Été indien", 10.0);
+    let mut middle = song(&library, "Africa", 20.0);
+    middle.artist = "Toto".to_owned();
+    library.update_song(&middle).unwrap();
+    let titles: Vec<String> = library.songs().unwrap().into_iter().map(|song| song.title).collect();
+    assert_eq!(titles, ["Été indien", "Africa", "Zombie"]);
+    assert_eq!(library.search("ete").unwrap(), vec![early]);
+    assert_eq!(library.search("toto afr").unwrap(), vec![middle]);
+    assert_eq!(library.search("").unwrap().len(), 3);
+    assert!(library.search("nothing").unwrap().is_empty());
+    assert!(late.is_recent(30.0 + 6.0 * 24.0 * 3_600.0));
+    assert!(!late.is_recent(30.0 + 8.0 * 24.0 * 3_600.0));
+}
+
+#[test]
+fn editing_cleans_the_title_and_artist() {
+    let (_dir, library) = library();
+    let id = song(&library, "A", 1.0).id;
+    library.edit_song(id, "  ", "  Miles   Davis ").unwrap();
+    let edited = library.song(id).unwrap().unwrap();
+    assert_eq!(edited.title, "Untitled");
+    assert_eq!(edited.artist, "Miles Davis");
+    library.set_notes(id, "Swing").unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().notes, "Swing");
+    let mut other = song(&library, "B", 2.0);
+    other.artist = String::new();
+    library.update_song(&other).unwrap();
+    assert_eq!(library.artists().unwrap(), ["Miles Davis"]);
+}
+
+#[test]
+fn a_separation_replaces_the_tracks_in_mixer_order_with_fresh_settings() {
+    let (_dir, library) = library();
+    let id = song(&library, "A", 1.0).id;
+    library.set_separated_stems(id, &[StemKind::Vocals, StemKind::Bass], 10.0).unwrap();
+    let mut vocals = library.stems(id).unwrap().into_iter().find(|stem| stem.kind() == Some(StemKind::Vocals)).unwrap();
+    vocals.volume = 0.25;
+    vocals.pan = -0.5;
+    vocals.is_muted = true;
+    library.update_stem(id, &vocals).unwrap();
+    assert!(library.stems(id).unwrap().contains(&vocals));
+
+    let kinds = SeparationPreset::Standard.final_stems();
+    let mut shuffled = kinds.clone();
+    shuffled.reverse();
+    library.set_separated_stems(id, &shuffled, 61.5).unwrap();
+    let stems = library.stems(id).unwrap();
+    assert_eq!(stems.iter().map(|stem| stem.kind().unwrap()).collect::<Vec<_>>(), kinds);
+    assert!(stems.iter().all(|stem| *stem == Stem::new(stem.kind().unwrap())));
+    assert_eq!(library.song(id).unwrap().unwrap().processing_seconds, Some(61.5));
+}
+
+#[test]
+fn tracks_mute_one_by_one_or_all_together() {
+    let (_dir, library) = library();
+    let id = song(&library, "A", 1.0).id;
+    library.set_separated_stems(id, &[StemKind::Vocals, StemKind::Drums, StemKind::Bass], 1.0).unwrap();
+    library.set_muted(id, Some(&[StemKind::Drums]), true).unwrap();
+    let muted: Vec<StemKind> =
+        library.stems(id).unwrap().iter().filter(|stem| stem.is_muted).filter_map(Stem::kind).collect();
+    assert_eq!(muted, [StemKind::Drums]);
+    library.set_muted(id, None, true).unwrap();
+    assert!(library.stems(id).unwrap().iter().all(|stem| stem.is_muted));
+    library.set_muted(id, None, false).unwrap();
+    assert!(library.stems(id).unwrap().iter().all(|stem| !stem.is_muted));
+}
+
+#[test]
+fn a_track_kind_this_version_doesnt_know_is_kept_and_sorted_last() {
+    let (_dir, library) = library();
+    let id = song(&library, "A", 1.0).id;
+    library.set_separated_stems(id, &[StemKind::Bass], 1.0).unwrap();
+    let mut future = Stem::new(StemKind::Bass);
+    future.kind_raw = "theremin".to_owned();
+    let deleted = library.delete_song(id).unwrap().unwrap();
+    let mut with_future = deleted.clone();
+    with_future.stems.insert(0, future.clone());
+    library.restore_song(&with_future).unwrap();
+    let stems = library.stems(id).unwrap();
+    assert_eq!(stems.last(), Some(&future));
+    assert_eq!(future.title(), "theremin");
+    // The queue only sees the kinds it knows.
+    assert_eq!(SongStore::song(&library, id).unwrap().stems, [StemKind::Bass]);
+}
+
+#[test]
+fn playlists_keep_their_order_and_skip_songs_already_in() {
+    let (_dir, library) = library();
+    let a = song(&library, "A", 1.0).id;
+    let b = song(&library, "B", 2.0).id;
+    let c = song(&library, "C", 3.0).id;
+    let list = library.new_playlist("Untitled Playlist", &[c, a]).unwrap();
+    assert_eq!(list.name, "Untitled Playlist");
+    library.add_to_playlist(list.id, &[a, b, Uuid::new_v4()]).unwrap();
+    let titles = |id| library.playlist_songs(id).unwrap().into_iter().map(|song| song.title).collect::<Vec<_>>();
+    assert_eq!(titles(list.id), ["C", "A", "B"]);
+    library.remove_from_playlist(list.id, a).unwrap();
+    assert_eq!(titles(list.id), ["C", "B"]);
+    library.add_to_playlist(list.id, &[a]).unwrap();
+    assert_eq!(titles(list.id), ["C", "B", "A"]);
+    assert_eq!(library.songs().unwrap().len(), 3, "the songs stay in the library");
+}
+
+#[test]
+fn new_playlists_get_a_free_name_and_blank_renames_keep_the_old_one() {
+    let (_dir, library) = library();
+    let first = library.new_playlist("Untitled Playlist", &[]).unwrap();
+    let second = library.new_playlist("Untitled Playlist", &[]).unwrap();
+    assert_eq!(second.name, "Untitled Playlist 2");
+    assert_eq!(library.rename_playlist(first.id, "  Gig   Friday ").unwrap().as_deref(), Some("Gig Friday"));
+    assert_eq!(library.rename_playlist(first.id, "   ").unwrap().as_deref(), Some("Gig Friday"));
+    let names: Vec<String> = library.playlists().unwrap().into_iter().map(|list| list.name).collect();
+    assert_eq!(names, ["Gig Friday", "Untitled Playlist 2"]);
+    library.delete_playlist(first.id).unwrap();
+    assert_eq!(library.playlists().unwrap(), vec![second]);
+}
+
+#[test]
+fn deleting_a_playlist_keeps_its_songs() {
+    let (_dir, library) = library();
+    let a = song(&library, "A", 1.0).id;
+    let list = library.new_playlist("Set", &[a]).unwrap();
+    assert_eq!(library.playlists_of(a).unwrap(), vec![list.clone()]);
+    library.delete_playlist(list.id).unwrap();
+    assert!(library.song(a).unwrap().is_some());
+    assert!(library.playlists_of(a).unwrap().is_empty());
+}
+
+#[test]
+fn the_add_songs_sheet_lists_the_songs_missing_by_title() {
+    let (_dir, library) = library();
+    let zebra = song(&library, "zebra", 1.0).id;
+    song(&library, "Apple", 2.0);
+    song(&library, "Été", 3.0);
+    let list = library.new_playlist("Set", &[zebra]).unwrap();
+    let titles: Vec<String> = library.songs_missing_from(list.id).unwrap().into_iter().map(|song| song.title).collect();
+    assert_eq!(titles, ["Apple", "Été"]);
+}
+
+#[test]
+fn undo_puts_a_deleted_song_back_with_its_tracks_and_playlist_places() {
+    let (_dir, library) = library();
+    let a = song(&library, "A", 1.0).id;
+    let b = song(&library, "B", 2.0).id;
+    let c = song(&library, "C", 3.0).id;
+    let list = library.new_playlist("Set", &[a, b, c]).unwrap();
+    let gone = library.new_playlist("Gone", &[b]).unwrap();
+    library.set_separated_stems(b, &[StemKind::Vocals, StemKind::Drums], 5.0).unwrap();
+    library.set_muted(b, Some(&[StemKind::Drums]), true).unwrap();
+    library.set_state(b, SeparationState::Separating, None).unwrap();
+    let before_stems = library.stems(b).unwrap();
+
+    let deleted = library.delete_song(b).unwrap().unwrap();
+    assert!(library.song(b).unwrap().is_none());
+    assert!(library.stems(b).unwrap().is_empty());
+    assert_eq!(library.playlist_songs(list.id).unwrap().len(), 2);
+    assert!(library.delete_song(b).unwrap().is_none());
+    // A separation stopped by the deletion comes back as not separated.
+    assert_eq!(deleted.song.state, SeparationState::NotSeparated);
+
+    library.delete_playlist(gone.id).unwrap();
+    library.add_to_playlist(list.id, &[a]).unwrap();
+    library.restore_song(&deleted).unwrap();
+    assert_eq!(library.song(b).unwrap().unwrap(), deleted.song);
+    assert_eq!(library.stems(b).unwrap(), before_stems);
+    let titles: Vec<String> = library.playlist_songs(list.id).unwrap().into_iter().map(|song| song.title).collect();
+    assert_eq!(titles, ["A", "B", "C"]);
+    assert_eq!(library.playlists_of(b).unwrap(), vec![list]);
+}
+
+#[test]
+fn the_queue_reads_and_saves_songs_through_the_library() {
+    let (_dir, library) = library();
+    let mut record = song(&library, "Take Five", 1.0);
+    record.artist = "Dave Brubeck".to_owned();
+    library.update_song(&record).unwrap();
+    let id = record.id;
+    assert_eq!(library.song_ids(), vec![id]);
+
+    library.set_preset(id, Some(SeparationPreset::Fast)).unwrap();
+    SongStore::set_state(&library, id, SeparationState::Failed, Some("No GPU".to_owned()));
+    let read = library.song(id).unwrap().unwrap();
+    assert_eq!((read.state, read.last_error.as_deref()), (SeparationState::Failed, Some("No GPU")));
+    SongStore::set_state(&library, id, SeparationState::Separated, None);
+    assert_eq!(library.song(id).unwrap().unwrap().last_error, None);
+    SongStore::set_preset(&library, id, SeparationPreset::Maximum);
+    SongStore::replace_stems(&library, id, vec![StemKind::Vocals, StemKind::Instrumental], 12.0);
+
+    let info = SongStore::song(&library, id).unwrap();
+    assert_eq!(info.folder, library.folder(id));
+    assert_eq!(info.source_extension, "mp3");
+    assert_eq!(info.preset, Some(SeparationPreset::Maximum));
+    assert_eq!(info.state, SeparationState::Separated);
+    assert_eq!(info.stems, [StemKind::Vocals, StemKind::Instrumental]);
+    assert_eq!((info.title.as_str(), info.artist.as_str(), info.duration), ("Take Five", "Dave Brubeck", 180.5));
+    assert_eq!(library.song(id).unwrap().unwrap().processing_seconds, Some(12.0));
+
+    library.delete_song(id).unwrap();
+    assert!(SongStore::song(&library, id).is_none());
+    assert!(library.song_ids().is_empty());
+}
+
+#[test]
+fn the_library_is_shared_between_threads() {
+    let (_dir, library) = library();
+    let library = std::sync::Arc::new(library);
+    let threads: Vec<_> = (0..8)
+        .map(|index| {
+            let library = std::sync::Arc::clone(&library);
+            std::thread::spawn(move || song(&library, &format!("Song {index}"), index as f64).id)
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
+    assert_eq!(library.songs().unwrap().len(), 8);
+}

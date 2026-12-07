@@ -15,6 +15,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   then chords and lyrics; the app reads and saves songs through `SongStore`).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
+- `crates/separatron-library/` the song library in SQLite (rusqlite, SQLite bundled), port of the Swift app's
+  SwiftData models `Song`, `Stem`, `Playlist` and what `AppModel` does with them. `Library` implements the
+  engine's `SongStore`. Schema and migrations in `schema.rs` (`PRAGMA user_version`; add a migration at the end,
+  never change one that shipped; a newer file is refused). Ids are uuids in capitals (like the song folders),
+  dates are seconds since 1970, states and presets are the Swift raw values. Database
+  `<data>/Separatron.sqlite`, songs in `<data>/songs/`; `SEPARATRON_LIBRARY=<file>` uses another one, with its
+  songs in `<file>.library/`. Tests in `tests/` (in-memory and on-disk databases, the queue with the library).
 - `crates/separatron-app/` the iced app (binary `separatron`).
 - `worker/` the Python workers, copied as-is from the Swift repo's `Worker/`. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
@@ -47,7 +54,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 1. Core logic and tests (done).
 2. Worker orchestration: runtime install with uv, one song at a time, cancel (`tokio::process`) (done; LRCLIB lookup left for the lyrics screens).
-3. Library storage (SQLite with rusqlite) replacing SwiftData.
+3. Library storage (SQLite with rusqlite) replacing SwiftData (done; moving song folders to the trash on delete left for the screens).
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change.
 5. Screens: library, mixer with waveforms, chord lane, lyrics and their editor, settings, PDF export.
 6. Installers for Windows and Linux.

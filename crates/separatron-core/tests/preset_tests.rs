@@ -40,3 +40,17 @@ fn final_stems_follow_mixer_order() {
     sorted.sort_by_key(|kind| kind.sort_index());
     assert_eq!(stems, sorted);
 }
+
+#[test]
+fn presets_and_states_read_back_their_raw_values() {
+    for preset in SeparationPreset::ALL {
+        assert_eq!(SeparationPreset::from_raw(preset.raw_value()), Some(preset));
+    }
+    for state in SeparationState::ALL {
+        assert_eq!(SeparationState::from_raw(state.raw_value()), Some(state));
+        // The same names as the JSON the Swift app writes.
+        assert_eq!(serde_json::to_string(&state).unwrap(), format!("\"{}\"", state.raw_value()));
+    }
+    assert_eq!(SeparationPreset::from_raw("huge"), None);
+    assert_eq!(SeparationState::from_raw(""), None);
+}

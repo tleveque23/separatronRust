@@ -1,11 +1,12 @@
 //! Separatron, the desktop app. For now: one window with the separation
-//! presets and the state of the separation engine, to check the build on
-//! Windows, Linux, and macOS.
+//! presets, the state of the separation engine, and the library, to check the
+//! build on Windows, Linux, and macOS.
 
 use iced::widget::{button, column, container, radio, row, text};
 use iced::{Element, Length, Size, Task};
 use separatron_core::{SeparationPreset, StemKind};
 use separatron_engine::{EngineRuntime, EngineStatus};
+use separatron_library::{Library, LibraryLocation};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -27,6 +28,9 @@ struct Separatron {
     /// What the last install said, when it failed.
     engine_error: Option<String>,
     installing: bool,
+    /// The song library, or why it could not be opened.
+    library: Result<Library, String>,
+    library_location: LibraryLocation,
 }
 
 #[derive(Debug, Clone)]
@@ -46,7 +50,18 @@ impl Separatron {
             let cancel = cancel.clone();
             Task::perform(async move { engine.check(&cancel).await }, |_| Message::EngineChecked)
         };
-        (Self { preset: SeparationPreset::Standard, engine, cancel, engine_error: None, installing: false }, check)
+        let library_location = LibraryLocation::standard();
+        let library = Library::open(&library_location).map_err(|error| error.to_string());
+        let app = Self {
+            preset: SeparationPreset::Standard,
+            engine,
+            cancel,
+            engine_error: None,
+            installing: false,
+            library,
+            library_location,
+        };
+        (app, check)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -98,6 +113,7 @@ impl Separatron {
             text(format!("Tracks: {}", tracks.join(", "))),
             engine,
             text(format!("Models run on: {device}")),
+            text(self.library_summary()),
         ]
         .spacing(16)
         .max_width(560);
@@ -105,6 +121,21 @@ impl Separatron {
             content = content.push(text(error.clone()));
         }
         container(content).padding(24).width(Length::Fill).height(Length::Fill).into()
+    }
+}
+
+impl Separatron {
+    /// How many songs and playlists the library holds, and where it is.
+    fn library_summary(&self) -> String {
+        let place = self.library_location.database.display();
+        match &self.library {
+            Ok(library) => {
+                let songs = library.songs().map(|songs| songs.len()).unwrap_or(0);
+                let playlists = library.playlists().map(|lists| lists.len()).unwrap_or(0);
+                format!("Library: {songs} songs, {playlists} playlists ({place})")
+            }
+            Err(error) => format!("Library: {error} ({place})"),
+        }
     }
 }
 
