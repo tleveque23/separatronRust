@@ -1,0 +1,172 @@
+//! Where the engine lives on each system, and the layout of its Python environment.
+//!
+//!   <support>/runtime/venv     Python 3.12 + audio-separator (PyTorch, CUDA or CPU)
+//!   <support>/runtime/python   Python itself, downloaded by uv
+//!   <support>/runtime/cache    uv's downloads
+//!   <support>/models           model files, downloaded on first use
+//!
+//! `<support>` is `%LOCALAPPDATA%\Separatron` on Windows, `~/.local/share/separatron`
+//! on Linux, and `~/Library/Application Support/Separatron` on macOS (the Swift app's folder).
+
+use std::path::{Path, PathBuf};
+
+/// The system the engine runs on. A value, so the rules can be tested for every system on any one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    Linux,
+    MacOs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arch {
+    X86_64,
+    Aarch64,
+    Other,
+}
+
+/// The system and processor the app was built for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Target {
+    pub platform: Platform,
+    pub arch: Arch,
+}
+
+impl Target {
+    pub fn current() -> Self {
+        let platform = if cfg!(windows) {
+            Platform::Windows
+        } else if cfg!(target_os = "macos") {
+            Platform::MacOs
+        } else {
+            Platform::Linux
+        };
+        let arch = if cfg!(target_arch = "x86_64") {
+            Arch::X86_64
+        } else if cfg!(target_arch = "aarch64") {
+            Arch::Aarch64
+        } else {
+            Arch::Other
+        };
+        Self { platform, arch }
+    }
+
+    /// The suffix of programs: `.exe` on Windows.
+    pub fn exe(self, name: &str) -> String {
+        match self.platform {
+            Platform::Windows => format!("{name}.exe"),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// The separator of folders in `PATH`.
+    pub fn path_separator(self) -> &'static str {
+        match self.platform {
+            Platform::Windows => ";",
+            _ => ":",
+        }
+    }
+}
+
+/// The app's data folder, shared by the engine, the models, and (later) the library.
+pub fn support_root() -> PathBuf {
+    let name = if cfg!(target_os = "linux") { "separatron" } else { "Separatron" };
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(name)
+}
+
+/// The engine's folders: the runtime (Python and its packages) and the models.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnginePaths {
+    pub target: Target,
+    pub runtime: PathBuf,
+    pub models: PathBuf,
+}
+
+impl EnginePaths {
+    pub fn new(target: Target, runtime: PathBuf, models: PathBuf) -> Self {
+        Self { target, runtime, models }
+    }
+
+    /// The real folders. `SEPARATRON_RUNTIME=<folder in the temporary folder>` tests a
+    /// first install without touching the shared runtime, like `APP_RUNTIME` in the Swift app.
+    pub fn standard() -> Self {
+        let support = support_root();
+        let runtime = std::env::var_os("SEPARATRON_RUNTIME")
+            .map(PathBuf::from)
+            .filter(|path| path.starts_with(std::env::temp_dir()))
+            .unwrap_or_else(|| support.join("runtime"));
+        Self::new(Target::current(), runtime, support.join("models"))
+    }
+
+    pub fn venv(&self) -> PathBuf {
+        self.runtime.join("venv")
+    }
+
+    /// Where the venv keeps its programs: `Scripts` on Windows, `bin` elsewhere.
+    pub fn venv_bin(&self) -> PathBuf {
+        match self.target.platform {
+            Platform::Windows => self.venv().join("Scripts"),
+            _ => self.venv().join("bin"),
+        }
+    }
+
+    pub fn python(&self) -> PathBuf {
+        self.venv_bin().join(self.target.exe("python"))
+    }
+
+    /// FFmpeg, where every library of the engine looks for it (on `PATH`).
+    pub fn ffmpeg(&self) -> PathBuf {
+        self.venv_bin().join(self.target.exe("ffmpeg"))
+    }
+
+    /// The folders that may hold the venv's packages: `Lib/site-packages` on Windows,
+    /// `lib/python3.x/site-packages` elsewhere.
+    pub fn site_packages(&self) -> Vec<PathBuf> {
+        match self.target.platform {
+            Platform::Windows => vec![self.venv().join("Lib").join("site-packages")],
+            _ => {
+                let lib = self.venv().join("lib");
+                let mut found: Vec<PathBuf> = std::fs::read_dir(&lib)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|entry| entry.file_name().to_string_lossy().starts_with("python"))
+                    .map(|entry| entry.path().join("site-packages"))
+                    .collect();
+                found.sort();
+                found
+            }
+        }
+    }
+
+    /// uv keeps Python and its downloads with the runtime, not in the home folder.
+    pub fn python_install_dir(&self) -> PathBuf {
+        self.runtime.join("python")
+    }
+
+    pub fn uv_cache(&self) -> PathBuf {
+        self.runtime.join("cache")
+    }
+
+    /// The file that removes packages from audio-separator's list (`uv pip install --overrides`).
+    pub fn overrides_file(&self) -> PathBuf {
+        self.runtime.join("overrides.txt")
+    }
+}
+
+/// True when the file exists and can be run.
+pub fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else { return false };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
