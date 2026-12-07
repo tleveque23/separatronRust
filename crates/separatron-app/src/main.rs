@@ -7,6 +7,7 @@
 mod chord_lane;
 mod detail;
 mod dialogs;
+mod editor_lines;
 mod export_sheet;
 mod files;
 mod fr;

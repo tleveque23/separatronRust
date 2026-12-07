@@ -42,8 +42,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it; Ctrl+1/Ctrl+2 switch Tracks
   and Lyrics, Ctrl+Shift+K shows the chords), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
-  as chips over the words, a chord opens under its line to rename, move with ← →, or delete; a click on a line
-  types in it with Return to cut and Backspace to join; Save Ctrl+S, leaving with changes asks; Revert to Original
+  as chips over the words, a chord opens under its line to rename, move with ← →, or delete, and is dragged to
+  any letter, after a line or before the first one; a click on a line types in it, the caret where it was clicked,
+  with Return to cut and Backspace to join; the lines are one widget, `editor_lines.rs` (`iced::advanced`: words
+  measured with the paragraph's cosmic-text runs, the typed line's text editor drawn invisible under the words,
+  caret and selection it draws, so nothing moves); Save Ctrl+S, leaving with changes asks; Revert to Original
   Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
   `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
@@ -132,6 +135,6 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 4. Audio: decoding (symphonia), multitrack playback (cpal), speed without pitch change (Signalsmith Stretch),
    export (done; the export sheet, peaks and the device choice are left for the screens).
 5. Screens, in four PRs: library, playlists, import, separation, mixer with waveforms (done); chord lane, lyrics
-   and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords move with arrows, not dragged); settings,
+   and LRCLIB (done); lyrics editor, PDF and audio export windows (done; chords are dragged or moved with arrows); settings,
    French, menus (done).
 6. Installers for Windows and Linux, and the release workflow (done; v0.1.0 is the first release).

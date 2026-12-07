@@ -19,7 +19,7 @@ regex = "1"
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
-iced = { version = "0.14", features = ["tokio", "canvas", "image"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "image", "advanced"] }
 tokio = { version = "1", features = ["process", "io-util", "rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7"
 dirs = "6"
