@@ -102,6 +102,25 @@ pub fn backdrop(_theme: &Theme) -> container::Style {
     container::Style { background: Some(Background::Color(Color::BLACK.scale_alpha(0.35))), ..Default::default() }
 }
 
+/// A page of paper in a preview: its own white, whatever the theme.
+pub fn page(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(Color::WHITE)),
+        shadow: iced::Shadow {
+            color: Color::BLACK.scale_alpha(0.25),
+            offset: iced::Vector::new(0.0, 1.0),
+            blur_radius: 4.0,
+        },
+        ..Default::default()
+    }
+}
+
+/// The ground under the pages of a preview.
+pub fn preview_ground(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style { background: Some(Background::Color(palette.background.weak.color)), ..Default::default() }
+}
+
 /// A grouped box, like a Form section.
 pub fn group(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
@@ -165,6 +184,24 @@ pub fn toggle_button(on: bool) -> impl Fn(&Theme, button::Status) -> button::Sty
         let mut style = toolbar(theme, status);
         style.border = Border { color: palette.background.strong.color, width: 1.0, radius: radius::SMALL.into() };
         style
+    }
+}
+
+/// A chord in the lyrics editor: on a light fill, outlined while it is open.
+pub fn chip(theme: &Theme, status: button::Status, open: bool) -> button::Style {
+    let palette = theme.extended_palette();
+    let fill = match status {
+        button::Status::Hovered | button::Status::Pressed => palette.background.strong.color,
+        _ => palette.background.weak.color,
+    };
+    button::Style {
+        background: Some(Background::Color(fill)),
+        border: Border {
+            color: if open { palette.primary.base.color } else { Color::TRANSPARENT },
+            width: if open { 2.0 } else { 0.0 },
+            radius: radius::SMALL.into(),
+        },
+        ..Default::default()
     }
 }
 

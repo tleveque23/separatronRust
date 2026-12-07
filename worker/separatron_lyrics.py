@@ -69,8 +69,14 @@ def main():
             emit(event="step", index=0, count=1, model="align")
             try:
                 # The language of the text, heard in the first 30 s of the vocals.
+                # detect_language takes a log-mel spectrogram, not the samples.
+                import whisper
+
                 audio = stable_whisper.audio.prep_audio(job["vocals"])
-                language = model.detect_language(audio[: 16000 * 30])[0] if hasattr(model, "detect_language") else None
+                clip = whisper.pad_or_trim(audio[: 16000 * 30])
+                mel = whisper.log_mel_spectrogram(clip, n_mels=model.dims.n_mels).to(model.device)
+                _, probabilities = model.detect_language(mel)
+                language = max(probabilities, key=probabilities.get)
             except Exception:  # noqa: BLE001 - align guesses the language itself
                 language = None
             try:
