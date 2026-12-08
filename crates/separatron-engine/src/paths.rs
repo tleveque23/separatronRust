@@ -199,6 +199,12 @@ impl EnginePaths {
     pub fn overrides_file(&self) -> PathBuf {
         self.runtime.join("overrides.txt")
     }
+
+    /// The PyTorch build the venv was made with (`uv pip install --torch-backend`): a plan that
+    /// asks another one makes the venv again, since uv keeps a PyTorch already there.
+    pub fn torch_backend_file(&self) -> PathBuf {
+        self.runtime.join("torch-backend.txt")
+    }
 }
 
 /// True when the file exists and can be run.
