@@ -369,6 +369,20 @@ pub static FRENCH: &[(&str, &str)] = &[
     ),
     ("The download failed.", "Le téléchargement a échoué."),
     ("No Account", "Aucun compte"),
+    ("What is the downloader?", "Qu’est-ce que le téléchargeur ?"),
+    ("The Downloader", "Le téléchargeur"),
+    (
+        "The downloader is yt-dlp, a free and open-source program that gets the audio of a song from YouTube. Separatron installs it in its engine the first time you import from YouTube.",
+        "Le téléchargeur est yt-dlp, un logiciel libre et gratuit qui récupère le son d’un morceau sur YouTube. Separatron l’installe dans son moteur la première fois que vous importez depuis YouTube.",
+    ),
+    (
+        "YouTube often changes how its site works. Each time, downloads can fail until yt-dlp learns the change, usually within a few days. That is why it needs updating.",
+        "YouTube change souvent le fonctionnement de son site. Chaque fois, les téléchargements peuvent échouer jusqu’à ce que yt-dlp s’adapte, en général en quelques jours. C’est pour ça qu’il faut le mettre à jour.",
+    ),
+    (
+        "Separatron updates it on its own once a day before a download, and again when a download fails. Click Update Downloader if a download fails with a message that YouTube changed something.",
+        "Separatron le met à jour tout seul une fois par jour avant un téléchargement, et de nouveau quand un téléchargement échoue. Cliquez sur Mettre à jour le téléchargeur si un téléchargement échoue avec un message disant que YouTube a changé quelque chose.",
+    ),
     ("YouTube account (optional)", "Compte YouTube (facultatif)"),
     (
         "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. On Windows, Chrome keeps its session locked: Firefox works best. Without an account, songs download in the best quality YouTube offers everyone.",

@@ -227,6 +227,8 @@ pub enum SettingsMessage {
     Sizes(u64, u64),
     YouTubeBrowser(BrowserChoice),
     UpdateDownloader,
+    /// The ? button beside the downloader.
+    DownloaderHelp,
     /// The yt-dlp version, after a check or an update, and what went wrong.
     Downloader(Option<String>, Option<String>),
 }
@@ -266,6 +268,8 @@ pub struct SettingsState {
     downloader_version: Option<String>,
     updating_downloader: bool,
     downloader_error: Option<String>,
+    /// The explanation under the downloader's ? button.
+    downloader_help: bool,
 }
 
 impl App {
@@ -352,6 +356,11 @@ impl App {
                 }
             }
             SettingsMessage::YouTubeBrowser(choice) => self.settings.youtube_browser = choice.0,
+            SettingsMessage::DownloaderHelp => {
+                if let Some(state) = state {
+                    state.downloader_help = !state.downloader_help;
+                }
+            }
             SettingsMessage::UpdateDownloader => {
                 if let Some(state) = state {
                     state.updating_downloader = true;
@@ -634,10 +643,56 @@ impl App {
                 })
                 .into()
             ),
-            labeled(t("Downloader"), text(version).style(style::secondary_text).into()),
+            labeled(
+                t("Downloader"),
+                row![
+                    text(version).style(style::secondary_text),
+                    iced::widget::tooltip(
+                        button(text("?").size(size::CALLOUT))
+                            .style(style::toggle_button(state.downloader_help))
+                            .padding([0.0, space::SM])
+                            .on_press(on(SettingsMessage::DownloaderHelp)),
+                        container(text(t("What is the downloader?")).size(size::CALLOUT))
+                            .padding(space::SM)
+                            .style(container::rounded_box),
+                        iced::widget::tooltip::Position::Top,
+                    ),
+                ]
+                .spacing(space::SM)
+                .align_y(Alignment::Center)
+                .into()
+            ),
             update,
         ]
         .spacing(space::SM);
+        if state.downloader_help {
+            content = content.push(
+                container(
+                    column![
+                        text(t("The Downloader")).font(iced::Font {
+                            weight: iced::font::Weight::Semibold,
+                            ..iced::Font::DEFAULT
+                        }),
+                        text(t(
+                            "The downloader is yt-dlp, a free and open-source program that gets the audio of a song from YouTube. Separatron installs it in its engine the first time you import from YouTube."
+                        ))
+                        .size(size::CALLOUT),
+                        text(t(
+                            "YouTube often changes how its site works. Each time, downloads can fail until yt-dlp learns the change, usually within a few days. That is why it needs updating."
+                        ))
+                        .size(size::CALLOUT),
+                        text(t(
+                            "Separatron updates it on its own once a day before a download, and again when a download fails. Click Update Downloader if a download fails with a message that YouTube changed something."
+                        ))
+                        .size(size::CALLOUT),
+                    ]
+                    .spacing(space::SM),
+                )
+                .padding(space::MD)
+                .width(Length::Fill)
+                .style(container::rounded_box),
+            );
+        }
         if let Some(error) = &state.downloader_error {
             content = content.push(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text));
         }

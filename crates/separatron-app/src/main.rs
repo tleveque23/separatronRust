@@ -742,6 +742,11 @@ impl App {
                     self.dialog = Some(Dialog::failures(failures));
                 }
                 if let Some(last) = added.last().copied() {
+                    // A new song opens on its tracks, whatever the last song showed.
+                    if self.editing.is_none() {
+                        self.detail_mode = DetailMode::Tracks;
+                        self.followed_row = None;
+                    }
                     if !self.page_includes(self.page, last) {
                         self.page = Page::All;
                     }
