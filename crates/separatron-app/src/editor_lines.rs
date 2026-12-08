@@ -692,9 +692,9 @@ impl Widget<Message, Theme, iced::Renderer> for Lines<'_> {
                     let (from, to) = (caret.min(other), caret.max(other));
                     let (start_run, start_x) = caret_at(&row.text, from);
                     let (end_run, end_x) = caret_at(&row.text, to);
-                    for run in start_run..=end_run {
+                    for (run, line) in row.runs.iter().enumerate().take(end_run + 1).skip(start_run) {
                         let left = if run == start_run { start_x } else { 0.0 };
-                        let right = if run == end_run { end_x } else { row.runs[run].x_end };
+                        let right = if run == end_run { end_x } else { line.x_end };
                         renderer.fill_quad(
                             Quad {
                                 bounds: Rectangle::new(
