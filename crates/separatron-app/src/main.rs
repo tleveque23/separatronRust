@@ -233,6 +233,10 @@ pub enum Message {
     DismissError,
     ShowDetail(DetailMode),
     ToggleChords,
+    /// Puts the capo of a song on a fret (0 takes it off).
+    SetCapo(Uuid, i32),
+    /// Song > Raise Capo (+1), Lower Capo (-1).
+    MoveCapo(i32),
     FindChords(Uuid),
     FindLyrics(Uuid),
     LyricsScrolled(iced::widget::scrollable::Viewport),
@@ -566,6 +570,7 @@ impl App {
             separated.map(|song| song.id),
             folder,
             (self.snapshot.chords_version, self.snapshot.lyrics_version),
+            separated.map_or(0, |song| song.capo),
         ) {
             self.followed_row = None;
         }
@@ -909,6 +914,8 @@ impl App {
                 self.show_chords = !self.show_chords;
                 self.send_queue_options();
             }
+            Message::SetCapo(id, fret) => self.set_capo(id, fret),
+            Message::MoveCapo(frets) => self.move_capo(frets),
             Message::FindChords(id) => {
                 self.asked.insert((Analysis::Chords, id));
                 self.queue.find_chords(id);
@@ -1078,6 +1085,9 @@ impl App {
             let other = match key.as_ref() {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
+                Key::Named(Named::ArrowUp) if song.is_some() => Some(Message::MoveCapo(1)),
+                Key::Named(Named::ArrowDown) if song.is_some() => Some(Message::MoveCapo(-1)),
+                Key::Character("0") => song.map(|id| Message::SetCapo(id, 0)),
                 Key::Character("m" | "M") if modifiers.shift() => Some(Message::Mixer(MixerMessage::AllOff)),
                 Key::Character("s" | "S") if !modifiers.shift() => Some(Message::ToggleSidebar),
                 Key::Named(Named::Delete | Named::Backspace) => match self.page {

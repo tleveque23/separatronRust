@@ -41,11 +41,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it; Ctrl+1/Ctrl+2 switch Tracks
-  and Lyrics, Ctrl+Shift+K shows the chords), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
+  and Lyrics, Ctrl+Shift+K shows the chords; the toolbar's Capo menu and Ctrl+Alt+↑/↓/0 put a capo on the song, `Song.capo`, and every view shows `ChordRules::shapes`, while `chords.json` stays as it sounds), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
   as chips over the words, a chord opens under its line to rename, move with ← →, or delete; a click on a line
   types in it with Return to cut and Backspace to join; Save Ctrl+S, leaving with changes asks; Revert to Original
   Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
-  `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL; its pages drawn with hayro for
+  `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL, which has no ♯ ♭: chords print as # and b; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
   `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the

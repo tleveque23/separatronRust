@@ -49,8 +49,8 @@ pub enum DetailMode {
 #[derive(Default)]
 pub struct SongTexts {
     /// The song, and the queue's versions of the files when they were read.
-    key: Option<(Uuid, u64, u64)>,
-    /// `None` when the song has no chords file.
+    key: Option<(Uuid, u64, u64, i32)>,
+    /// `None` when the song has no chords file. With a capo, the shapes played.
     pub chords: Option<Arc<Vec<ChordSpan>>>,
     pub label_widths: Arc<Vec<f64>>,
     pub lyrics: Option<LyricsFile>,
@@ -61,9 +61,9 @@ pub struct SongTexts {
 }
 
 impl SongTexts {
-    /// Reads the files again when the song changed or the queue wrote new ones.
-    pub fn refresh(&mut self, song: Option<Uuid>, folder: Option<SongFolder>, versions: (u64, u64)) -> bool {
-        let key = song.map(|id| (id, versions.0, versions.1));
+    /// Reads the files again when the song changed, the queue wrote new ones, or the capo moved.
+    pub fn refresh(&mut self, song: Option<Uuid>, folder: Option<SongFolder>, versions: (u64, u64), capo: i32) -> bool {
+        let key = song.map(|id| (id, versions.0, versions.1, capo));
         if key == self.key {
             return false;
         }
@@ -72,7 +72,8 @@ impl SongTexts {
             *self = Self::default();
             return true;
         };
-        let chords = ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
+        let chords = ChordRules::load(&folder.chords())
+            .map(|spans| ChordRules::shapes(&ChordRules::clean(&spans, ChordRules::SHORTEST), capo));
         self.label_widths = Arc::new(
             chords.iter().flatten().map(|span| chord_lane::label_width(&span.name().unwrap_or_default())).collect(),
         );

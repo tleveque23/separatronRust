@@ -393,4 +393,12 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Mint", "Menthe"),
     ("Teal", "Sarcelle"),
     ("Graphite", "Graphite"),
+    ("No Capo", "Sans capo"),
+    ("Capo {fret}", "Capo {fret}"),
+    ("Raise Capo", "Monter le capo"),
+    ("Lower Capo", "Descendre le capo"),
+    (
+        "Put a capo on a fret: the chords show the shapes to play (Ctrl/⌘ Alt ↑ ↓)",
+        "Placer un capo sur une case : les accords montrent les formes à jouer (Ctrl/⌘ Alt ↑ ↓)",
+    ),
 ];

@@ -36,6 +36,8 @@ pub struct PdfState {
     artist: String,
     lines: Arc<Vec<separatron_core::LyricLine>>,
     chords: Arc<Vec<separatron_core::ChordSpan>>,
+    /// The capo's fret: the chords are printed as the shapes played with it.
+    capo: i32,
     /// The PDF as last drawn, and the pictures of its pages.
     document: Option<Arc<PdfDocument>>,
     pages: Vec<image::Handle>,
@@ -88,6 +90,7 @@ impl App {
             artist: song.artist.clone(),
             lines: Arc::new(lines),
             chords: Arc::new(chords),
+            capo: song.capo,
             document: None,
             pages: Vec::new(),
             generation: 0,
@@ -103,10 +106,11 @@ impl App {
         state.generation += 1;
         let generation = state.generation;
         let (title, artist) = (state.title.clone(), state.artist.clone());
-        let (lines, chords, options) = (Arc::clone(&state.lines), Arc::clone(&state.chords), self.pdf_options);
+        let (lines, chords, capo, options) =
+            (Arc::clone(&state.lines), Arc::clone(&state.chords), state.capo, self.pdf_options);
         Task::perform(
             blocking(move || {
-                let document = lyrics_pdf::make(&title, &artist, &lines, &chords, &options);
+                let document = lyrics_pdf::make(&title, &artist, &lines, &chords, capo, &options);
                 let pages = lyrics_pdf::render(&document.data, PREVIEW_SCALE)
                     .into_iter()
                     .map(|(width, height, pixels)| image::Handle::from_rgba(width, height, pixels))

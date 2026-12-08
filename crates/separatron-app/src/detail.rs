@@ -13,7 +13,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Alignment, Element, Length};
-use separatron_core::{SeparationPreset, SeparationState};
+use separatron_core::{ChordRules, SeparationPreset, SeparationState};
 use separatron_engine::EngineStatus;
 use separatron_library::Song;
 use uuid::Uuid;
@@ -25,6 +25,15 @@ pub const TOOLBAR_HEIGHT: f32 = 52.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolbarMenu {
     Separate,
+    Capo,
+}
+
+/// The Capo button's width: the same for "No Capo" and "Capo 11", so the toolbar doesn't move.
+const CAPO_WIDTH: f32 = 112.0;
+
+/// "No Capo", "Capo 3".
+pub fn capo_title(fret: i32) -> String {
+    if fret == 0 { t("No Capo").to_owned() } else { crate::tr!("Capo {fret}", fret = fret) }
 }
 
 /// Tracks or Lyrics: icons in one outline, like the Mac app's segmented picker.
@@ -170,6 +179,7 @@ impl App {
                     self.show_chords,
                     Some(Message::ToggleChords),
                 ))
+                .push(self.capo_button(song))
                 .push(icons::toggle(
                     icons::PANEL_RIGHT,
                     if self.show_inspector {
@@ -214,14 +224,90 @@ impl App {
         container(list).padding(space::XS).style(style::popover).into()
     }
 
+    // Capo
+
+    /// The capo can move on a song, but not while lyrics are edited.
+    pub(crate) fn can_set_capo(&self, id: Uuid) -> bool {
+        self.song(id).is_some() && self.editing.is_none()
+    }
+
+    /// Song > Raise Capo (+1) and Lower Capo (-1), on the selected song.
+    pub(crate) fn can_move_capo(&self, frets: i32) -> bool {
+        self.selected_song()
+            .is_some_and(|song| self.can_set_capo(song.id) && ChordRules::CAPO_FRETS.contains(&(song.capo + frets)))
+    }
+
+    /// Puts the capo of a song on a fret (0 takes it off).
+    pub(crate) fn set_capo(&mut self, id: Uuid, fret: i32) {
+        if !self.can_set_capo(id) {
+            return;
+        }
+        let fret = fret.clamp(*ChordRules::CAPO_FRETS.start(), *ChordRules::CAPO_FRETS.end());
+        if self.library.set_capo(id, fret).is_ok()
+            && let Some(song) = self.songs.iter_mut().find(|song| song.id == id)
+        {
+            song.capo = fret;
+        }
+    }
+
+    pub(crate) fn move_capo(&mut self, frets: i32) {
+        if let Some(song) = self.selected_song().filter(|_| self.can_move_capo(frets)) {
+            let (id, fret) = (song.id, song.capo + frets);
+            self.set_capo(id, fret);
+        }
+    }
+
+    /// The Capo button: where the capo is, in words, and a menu of the frets under it.
+    fn capo_button<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let open = self.toolbar_menu == Some(ToolbarMenu::Capo);
+        let label = row![text(capo_title(song.capo)).size(size::CALLOUT), icons::icon(icons::CHEVRON_DOWN, 12.0)]
+            .spacing(space::XS)
+            .align_y(Alignment::Center);
+        let button = button(container(label).center_x(Length::Fill))
+            .width(CAPO_WIDTH)
+            .padding([5.0, 7.0])
+            .style(style::icon_toggle(open))
+            .on_press_maybe(self.can_set_capo(song.id).then_some(Message::ToolbarMenu(Some(ToolbarMenu::Capo))));
+        icons::tip_over(
+            button,
+            t("Put a capo on a fret: the chords show the shapes to play (Ctrl/⌘ Alt ↑ ↓)"),
+            icons::TipPosition::Bottom,
+        )
+    }
+
+    /// The frets under the Capo button, with a check on the capo's.
+    fn capo_menu<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let mut list = Column::new().width(160).spacing(2);
+        for fret in ChordRules::CAPO_FRETS {
+            let line = row![
+                icons::icon(if song.capo == fret { icons::CHECK } else { ' ' }, 14.0),
+                text(capo_title(fret)).size(size::CALLOUT)
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center);
+            list = list.push(
+                button(line)
+                    .width(Length::Fill)
+                    .padding([space::XS, space::SM])
+                    .style(crate::menu::item_style)
+                    .on_press(Message::ToolbarChoose(Box::new(Message::SetCapo(song.id, fret)))),
+            );
+        }
+        container(list).padding(space::XS).style(style::popover).into()
+    }
+
     /// The toolbar's open menu over the page, under its button; a click elsewhere closes it.
     fn toolbar_overlay<'a>(&'a self, song: &'a Song) -> Option<Element<'a, Message>> {
         let menu = self.toolbar_menu?;
-        let content = match menu {
-            ToolbarMenu::Separate => self.separate_menu(song),
+        let icon_button = icons::SIZE + 14.0;
+        let (content, right) = match menu {
+            // Export, Chords, Capo and the inspector are to the right of Separate.
+            ToolbarMenu::Separate => {
+                (self.separate_menu(song), space::LG + 3.0 * icon_button + CAPO_WIDTH + 4.0 * space::SM)
+            }
+            // The inspector is to the right of Capo.
+            ToolbarMenu::Capo => (self.capo_menu(song), space::LG + icon_button + space::SM),
         };
-        // Export, Chords and the inspector are to the right of Separate.
-        let right = space::LG + 3.0 * (icons::SIZE + 14.0) + 3.0 * space::SM;
         let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::ToolbarMenu(None));
         let placed = container(iced::widget::opaque(content))
