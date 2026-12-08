@@ -78,3 +78,18 @@ fn artist_suggestions_match_what_is_typed() {
     assert!(suggest("queen ").is_empty());
     assert!(suggest("zzz").is_empty());
 }
+
+#[test]
+fn a_newer_release_is_found() {
+    use separatron_core::UpdateRules;
+    assert_eq!(UpdateRules::version("v0.1.5"), Some(vec![0, 1, 5]));
+    assert_eq!(UpdateRules::version("0.2.0-beta"), Some(vec![0, 2, 0]));
+    assert_eq!(UpdateRules::version("nightly"), None);
+    assert!(UpdateRules::is_newer("v0.1.5", "0.1.4"));
+    assert!(UpdateRules::is_newer("v0.2", "0.1.9"));
+    assert!(UpdateRules::is_newer("v0.10.0", "0.9.0"));
+    assert!(!UpdateRules::is_newer("v0.1.4", "0.1.4"));
+    assert!(!UpdateRules::is_newer("v0.1", "0.1.0"));
+    assert!(!UpdateRules::is_newer("v0.1.3", "0.1.4"));
+    assert!(!UpdateRules::is_newer("latest", "0.1.4"));
+}

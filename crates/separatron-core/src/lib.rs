@@ -24,7 +24,7 @@ pub mod worker_protocol;
 
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
-pub use library::{LibraryRules, SongFolder};
+pub use library::{LibraryRules, SongFolder, UpdateRules};
 pub use lyrics::{
     LRCLib, LRCLibResult, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob, LyricsLayout, LyricsPart,
     LyricsSource,

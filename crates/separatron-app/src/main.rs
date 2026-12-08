@@ -36,7 +36,7 @@ use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
 use pdf_sheet::PdfMessage;
-use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState};
+use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -272,6 +272,10 @@ pub enum Message {
     SystemTheme(iced::theme::Mode),
     /// Work done that changes nothing on screen.
     Nothing,
+    /// The latest release on GitHub, checked at launch.
+    ReleaseFound(Option<separatron_engine::updates::Release>),
+    /// Opens a release's page, to download it.
+    OpenRelease(String),
 }
 
 impl Separatron {
@@ -344,6 +348,16 @@ fn window_event(event: iced::Event, _status: event::Status, _window: window::Id)
 fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> impl Future<Output = Option<T>> {
     let handle = runtime().spawn_blocking(work);
     async move { handle.await.ok() }
+}
+
+/// At launch, the latest release on GitHub, in the background. Not with a test library
+/// (`SEPARATRON_LIBRARY`), so screenshots and tests never show it.
+fn check_for_update() -> Task<Message> {
+    if std::env::var_os("SEPARATRON_LIBRARY").is_some_and(|value| !value.is_empty()) {
+        return Task::none();
+    }
+    let handle = runtime().spawn(separatron_engine::updates::latest());
+    Task::perform(async move { handle.await.ok().flatten() }, Message::ReleaseFound)
 }
 
 impl App {
@@ -423,7 +437,7 @@ impl App {
         app.reload();
         app.read_models();
         let mode = iced::system::theme().map(Message::SystemTheme);
-        (app, Task::batch([check, mode]))
+        (app, Task::batch([check, mode, check_for_update()]))
     }
 
     /// What the queue does on its own, from the settings.
@@ -912,6 +926,19 @@ impl App {
             Message::SoloTrack => self.mixer.solo_selected(&self.library),
             Message::SystemTheme(mode) => self.system_mode = mode,
             Message::Nothing => {}
+            Message::ReleaseFound(release) => {
+                // Said once, and not over another dialog.
+                if let Some(release) = release
+                    && UpdateRules::is_newer(&release.tag, env!("CARGO_PKG_VERSION"))
+                    && self.dialog.is_none()
+                {
+                    self.dialog = Some(Dialog::Update(release));
+                }
+            }
+            Message::OpenRelease(page) => {
+                self.dialog = None;
+                return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
+            }
             Message::DismissError => self.error = None,
             Message::ShowDetail(mode) => {
                 self.detail_mode = mode;
@@ -1095,6 +1122,7 @@ impl App {
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
+                    Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),

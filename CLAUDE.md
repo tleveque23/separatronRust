@@ -13,7 +13,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
   `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
   then chords and lyrics; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
-  lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`).
+  lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`), `updates.rs` (the latest release on GitHub, checked at launch unless `SEPARATRON_LIBRARY` is set; `UpdateRules` in the core compares versions; the app shows a dialog with Download).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
 - `crates/separatron-library/` the song library in SQLite (rusqlite, SQLite bundled), port of the Swift app's

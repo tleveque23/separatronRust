@@ -163,3 +163,26 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> 
         let _ = std::fs::remove_file(&temporary);
     })
 }
+
+/// The app's releases on GitHub: whether a newer one is out. Port of the Swift app's `UpdateRules`.
+pub struct UpdateRules;
+
+impl UpdateRules {
+    /// The numbers of a version or a release tag: "v0.1.5" and "0.1.5" are `[0, 1, 5]`. `None` when it isn't one.
+    pub fn version(text: &str) -> Option<Vec<u32>> {
+        let text = text.trim();
+        let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
+        // A pre-release ("0.2.0-beta") counts as its numbers.
+        let numbers = text.split(['-', '+']).next()?;
+        numbers.split('.').map(|part| part.parse().ok()).collect::<Option<Vec<u32>>>().filter(|parts| !parts.is_empty())
+    }
+
+    /// True when the release `tag` is newer than the `installed` version. 0.1 and 0.1.0 are the same.
+    pub fn is_newer(tag: &str, installed: &str) -> bool {
+        let (Some(mut tag), Some(mut installed)) = (Self::version(tag), Self::version(installed)) else { return false };
+        let length = tag.len().max(installed.len());
+        tag.resize(length, 0);
+        installed.resize(length, 0);
+        tag > installed
+    }
+}
