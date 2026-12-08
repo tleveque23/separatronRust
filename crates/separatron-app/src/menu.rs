@@ -178,6 +178,11 @@ impl App {
         let builder = match menu {
             MenuId::File => builder
                 .item(t("Import…"), "Ctrl+O", Some(Message::ChooseFiles))
+                .item(
+                    t("Import from YouTube…"),
+                    "Ctrl+Shift+O",
+                    Some(Message::YouTube(crate::youtube_sheet::YouTubeMessage::Open)),
+                )
                 .item(t("New Playlist"), "Ctrl+N", Some(Message::NewPlaylist))
                 .item(t("Add Songs to Playlist…"), "Ctrl+Shift+A", playlist.map(Message::OpenAddSongs))
                 .item(t("Rename Playlist"), "", playlist.map(Message::StartRename))

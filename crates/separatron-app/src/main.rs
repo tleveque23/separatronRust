@@ -24,6 +24,7 @@ mod sidebar;
 mod song_list;
 mod style;
 mod waveform;
+mod youtube_sheet;
 
 use crate::i18n::t;
 use dialogs::{Dialog, ImportState};
@@ -167,8 +168,10 @@ pub struct App {
     pdf_options: lyrics_pdf::PdfOptions,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
-    /// What is kept between launches, as last saved.
+    /// What is kept between launches, as it is now.
     settings: Settings,
+    /// The settings as last written to the file.
+    saved_settings: Settings,
     settings_file: PathBuf,
     /// Light or dark, as the system is now.
     system_mode: iced::theme::Mode,
@@ -252,6 +255,8 @@ pub enum Message {
     Pdf(PdfMessage),
     Editor(EditorMessage),
     Settings(SettingsMessage),
+    /// File > Import from YouTube.
+    YouTube(youtube_sheet::YouTubeMessage),
     Menu(menu::MenuMessage),
     /// Opens a toolbar menu, or closes it with `None`.
     ToolbarMenu(Option<detail::ToolbarMenu>),
@@ -427,6 +432,7 @@ impl App {
             pdf_options: settings.pdf_options(),
             editing: None,
             show_sidebar: settings.show_sidebar,
+            saved_settings: settings.clone(),
             settings,
             settings_file,
             system_mode: iced::theme::Mode::None,
@@ -457,10 +463,12 @@ impl App {
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
         settings.set_pdf_options(&self.pdf_options);
-        if settings != self.settings || !self.settings_file.exists() && settings != Settings::default() {
+        // Settings > General and Engine change `self.settings` itself: compared with the file's.
+        if settings != self.saved_settings || !self.settings_file.exists() && settings != Settings::default() {
             settings.save(&self.settings_file);
-            self.settings = settings;
+            self.saved_settings = settings.clone();
         }
+        self.settings = settings;
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -754,6 +762,11 @@ impl App {
                     self.dialog = Some(Dialog::failures(failures));
                 }
                 if let Some(last) = added.last().copied() {
+                    // A new song opens on its tracks, whatever the last song showed.
+                    if self.editing.is_none() {
+                        self.detail_mode = DetailMode::Tracks;
+                        self.followed_row = None;
+                    }
                     if !self.page_includes(self.page, last) {
                         self.page = Page::All;
                     }
@@ -886,8 +899,10 @@ impl App {
                 }
             }
             Message::CloseDialog => {
-                if let Some(Dialog::Export(state)) = &self.dialog {
-                    state.cancel();
+                match &self.dialog {
+                    Some(Dialog::Export(state)) => state.cancel(),
+                    Some(Dialog::YouTube(state)) => state.cancel(),
+                    _ => {}
                 }
                 self.dialog = None;
             }
@@ -901,6 +916,7 @@ impl App {
             Message::Pdf(message) => return self.handle_pdf(message),
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
+            Message::YouTube(message) => return self.handle_youtube(message),
             Message::Menu(message) => return self.handle_menu(message),
             Message::ToolbarMenu(menu) => {
                 self.toolbar_menu = if menu == self.toolbar_menu { None } else { menu };
@@ -1122,6 +1138,7 @@ impl App {
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
+                    Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
@@ -1200,6 +1217,7 @@ impl App {
                 self.selected_song().map(|song| Message::Separate(song.id, song.preset.unwrap_or(self.default_preset)))
             }
             Key::Character(c) if command => match c {
+                "o" | "O" if modifiers.shift() => Some(Message::YouTube(youtube_sheet::YouTubeMessage::Open)),
                 "o" => Some(Message::ChooseFiles),
                 "," => Some(Message::Settings(SettingsMessage::Open)),
                 "e" | "E" if !modifiers.shift() && !modifiers.alt() => self.selection.map(Message::OpenExport),

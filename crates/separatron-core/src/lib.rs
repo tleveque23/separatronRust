@@ -8,6 +8,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod chords;
+pub mod download;
 pub mod export;
 pub mod library;
 pub mod lyrics;
@@ -23,6 +24,7 @@ pub mod timeline;
 pub mod worker_protocol;
 
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
+pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, DownloaderUpdates, MediaLink};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
 pub use library::{LibraryRules, SongFolder, UpdateRules};
 pub use lyrics::{

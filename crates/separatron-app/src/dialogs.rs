@@ -34,6 +34,7 @@ pub enum Dialog {
     /// Leaving an edit with changes, then this.
     LeaveEdit(Box<crate::Message>),
     Settings(Box<crate::settings::SettingsState>),
+    YouTube(Box<crate::youtube_sheet::YouTubeState>),
     /// A newer version is out on GitHub.
     Update(separatron_engine::updates::Release),
 }
@@ -99,6 +100,7 @@ impl App {
             Dialog::Revert(id) => self.revert_sheet(*id),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Settings(state) => self.settings_sheet(state),
+            Dialog::YouTube(state) => self.youtube_sheet(state),
             Dialog::Update(release) => sheet(
                 column![
                     text(crate::tr!(

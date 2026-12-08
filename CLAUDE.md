@@ -50,6 +50,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
   `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL, which has no ♯ ♭: chords print as # and b; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
+  `youtube_sheet.rs` (File > Import from YouTube, Ctrl+Shift+O: one link field, prefilled from the clipboard,
+  the preset, the download's progress; then the song is imported and separated; `core::download` reads the links
+  and the events, `EngineRuntime::ensure_downloader` installs yt-dlp and Deno in the venv at the first download and
+  updates them once a day (`<runtime>/downloader-updated`), and a failure YouTube may have caused is tried again once
+  after an update; Settings > Engine > YouTube picks the browser whose session is used, `--cookies-from-browser`),
   `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
@@ -89,7 +94,9 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. Linux builds run on ubuntu-22.04 and
   ubuntu-22.04-arm (glibc 2.35); the `.rpm` is installed in a Fedora container. `.github/workflows/engine.yml` runs the
   real engine test (install and a Fast separation of a generated WAV) on Windows with RedirectionGuard on and on Linux aarch64.
-- `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
+- `worker/` the Python workers, copied from the Swift repo's `Worker/` (`separatron_download.py`: one song from
+  YouTube with yt-dlp, AAC kept, Opus made FLAC; a real download: `SEPARATRON_TEST_YOUTUBE=<link>` with the real
+  engine test); one fix since: `separatron_lyrics.py`
   finds the language from a log-mel spectrogram (it always fell back to English). Whisper runs on CUDA when PyTorch sees an NVIDIA card (the CPU on a Mac and without one), and the JSON files are written in UTF-8. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
@@ -122,6 +129,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `--python 3.12.<patch>` (the real folder, never uv's minor version link, which is removed: on Windows it is a
   junction that RedirectionGuard refuses). PyTorch: `uv pip install --torch-backend auto`
   (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
+- Old or small NVIDIA cards (`NvidiaGpu`, from `nvidia-smi --query-gpu=compute_cap,memory.total`): below compute
+  capability 7.5 `--torch-backend cu126` (PyTorch's cu128+ builds have no code for Maxwell, Pascal, Volta); below
+  3500 MiB or 5.0 the CPU builds. `runtime/torch-backend.txt` keeps the build: Reinstall with another one makes the venv
+  again. The workers check the card too (`worker/separatron_gpu.py`: one CUDA op, the memory) and use the CPU when it
+  fails; a step that fails with a CUDA error runs again on the CPU, and the next steps too.
 - diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
   `diffq-fixed` (both have cp312 wheels); other Linux builds diffq from source (needs a C compiler).
 - FFmpeg comes from imageio-ffmpeg, linked (copied on Windows) into the venv's `bin`/`Scripts`.

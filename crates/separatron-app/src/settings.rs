@@ -8,7 +8,7 @@ use crate::style::{self, size, space};
 use crate::{App, Dialog, Message, blocking};
 use iced::widget::{Column, Space, button, checkbox, column, container, pick_list, row, text};
 use iced::{Alignment, Color, Element, Length, Task, Theme, theme};
-use separatron_core::{ExportFormat, SeparationPreset};
+use separatron_core::{CookieBrowser, ExportFormat, SeparationPreset};
 use separatron_engine::EngineStatus;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -86,6 +86,8 @@ pub struct Settings {
     pub pdf_bottom_margin: f32,
     /// `None`: as the system's region.
     pub pdf_paper: Option<PaperSetting>,
+    /// The browser whose YouTube session Import from YouTube uses.
+    pub youtube_browser: CookieBrowser,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +118,7 @@ impl Default for Settings {
             pdf_top_margin: pdf.top_margin,
             pdf_bottom_margin: pdf.bottom_margin,
             pdf_paper: None,
+            youtube_browser: CookieBrowser::None,
         }
     }
 }
@@ -222,6 +225,22 @@ pub enum SettingsMessage {
     DeleteModels,
     ConfirmDeleteModels,
     Sizes(u64, u64),
+    YouTubeBrowser(BrowserChoice),
+    UpdateDownloader,
+    /// The ? button beside the downloader.
+    DownloaderHelp,
+    /// The yt-dlp version, after a check or an update, and what went wrong.
+    Downloader(Option<String>, Option<String>),
+}
+
+/// A browser in the pick list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrowserChoice(pub CookieBrowser);
+
+impl std::fmt::Display for BrowserChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(t(self.0.display_name()))
+    }
 }
 
 /// An output in the pick list: the system's default, or one by name.
@@ -245,6 +264,12 @@ pub struct SettingsState {
     models_size: Option<u64>,
     library_size: Option<u64>,
     asking_delete_models: bool,
+    /// The yt-dlp version, once checked.
+    downloader_version: Option<String>,
+    updating_downloader: bool,
+    downloader_error: Option<String>,
+    /// The explanation under the downloader's ? button.
+    downloader_help: bool,
 }
 
 impl App {
@@ -255,7 +280,7 @@ impl App {
                 ..SettingsState::default()
             })));
             self.read_models();
-            return self.measure();
+            return Task::batch([self.measure(), self.check_downloader(false)]);
         }
         let state = match &mut self.dialog {
             Some(Dialog::Settings(state)) => Some(state),
@@ -330,8 +355,52 @@ impl App {
                     state.library_size = Some(library);
                 }
             }
+            SettingsMessage::YouTubeBrowser(choice) => self.settings.youtube_browser = choice.0,
+            SettingsMessage::DownloaderHelp => {
+                if let Some(state) = state {
+                    state.downloader_help = !state.downloader_help;
+                }
+            }
+            SettingsMessage::UpdateDownloader => {
+                if let Some(state) = state {
+                    state.updating_downloader = true;
+                    state.downloader_error = None;
+                }
+                return self.check_downloader(true);
+            }
+            SettingsMessage::Downloader(version, error) => {
+                if let Some(state) = state {
+                    state.updating_downloader = false;
+                    state.downloader_version = version;
+                    state.downloader_error = error;
+                }
+            }
         }
         Task::none()
+    }
+
+    /// Reads the yt-dlp version, after updating it when `update`.
+    fn check_downloader(&self, update: bool) -> Task<Message> {
+        let engine = std::sync::Arc::clone(&self.engine);
+        Task::perform(
+            async move {
+                let task = crate::runtime().spawn(async move {
+                    let cancel = tokio_util::sync::CancellationToken::new();
+                    let error = if update {
+                        engine
+                            .update_downloader(&cancel)
+                            .await
+                            .err()
+                            .map(|error| crate::i18n::t_str(&error.to_string()))
+                    } else {
+                        None
+                    };
+                    (engine.downloader_version(&cancel).await, error)
+                });
+                task.await.unwrap_or((None, None))
+            },
+            |(version, error)| Message::Settings(SettingsMessage::Downloader(version, error)),
+        )
     }
 
     /// How much room the models and the songs take.
@@ -542,9 +611,103 @@ impl App {
                 Some(t("Python, PyTorch, and audio-separator (about 1 to 3 GB), installed with uv.")),
             ),
             group(Some(t("Models")), models.into(), Some(t("Each model downloads the first time a preset needs it."))),
+            self.youtube_settings(state),
         ]
         .spacing(space::LG)
         .into()
+    }
+
+    fn youtube_settings<'a>(&'a self, state: &'a SettingsState) -> Element<'a, Message> {
+        let on = Message::Settings;
+        let browsers: Vec<BrowserChoice> = CookieBrowser::available().into_iter().map(BrowserChoice).collect();
+        let version = match &state.downloader_version {
+            Some(version) => format!("yt-dlp {version}"),
+            None => t("Installed at the first download").to_owned(),
+        };
+        let mut update = row![
+            button(text(t("Update Downloader")).size(size::CALLOUT)).style(button::secondary).on_press_maybe(
+                (!state.updating_downloader && self.engine.looks_installed())
+                    .then_some(on(SettingsMessage::UpdateDownloader))
+            )
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        if state.updating_downloader {
+            update = update.push(text(t("Updating…")).size(size::CALLOUT).style(style::secondary_text));
+        }
+        let mut content = column![
+            labeled(
+                t("YouTube account (optional)"),
+                pick_list(browsers, Some(BrowserChoice(self.settings.youtube_browser)), |choice| {
+                    Message::Settings(SettingsMessage::YouTubeBrowser(choice))
+                })
+                .into()
+            ),
+            labeled(
+                t("Downloader"),
+                row![
+                    text(version).style(style::secondary_text),
+                    iced::widget::tooltip(
+                        button(text("?").size(size::CALLOUT))
+                            .style(style::toggle_button(state.downloader_help))
+                            .padding([0.0, space::SM])
+                            .on_press(on(SettingsMessage::DownloaderHelp)),
+                        container(text(t("What is the downloader?")).size(size::CALLOUT))
+                            .padding(space::SM)
+                            .style(container::rounded_box),
+                        iced::widget::tooltip::Position::Top,
+                    ),
+                ]
+                .spacing(space::SM)
+                .align_y(Alignment::Center)
+                .into()
+            ),
+            update,
+        ]
+        .spacing(space::SM);
+        if state.downloader_help {
+            content = content.push(
+                container(
+                    column![
+                        text(t("The Downloader")).font(iced::Font {
+                            weight: iced::font::Weight::Semibold,
+                            ..iced::Font::DEFAULT
+                        }),
+                        text(t(
+                            "The downloader is yt-dlp, a free and open-source program that gets the audio of a song from YouTube. Separatron installs it in its engine the first time you import from YouTube."
+                        ))
+                        .size(size::CALLOUT),
+                        text(t(
+                            "YouTube often changes how its site works. Each time, downloads can fail until yt-dlp learns the change, usually within a few days. That is why it needs updating."
+                        ))
+                        .size(size::CALLOUT),
+                        text(t(
+                            "Separatron updates it on its own once a day before a download, and again when a download fails. Click Update Downloader if a download fails with a message that YouTube changed something."
+                        ))
+                        .size(size::CALLOUT),
+                    ]
+                    .spacing(space::SM),
+                )
+                .padding(space::MD)
+                .width(Length::Fill)
+                .style(container::rounded_box),
+            );
+        }
+        if let Some(error) = &state.downloader_error {
+            content = content.push(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text));
+        }
+        let note = match self.settings.youtube_browser {
+            CookieBrowser::Chrome if cfg!(windows) => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. On Windows, Chrome keeps its session locked: Firefox works best. Without an account, songs download in the best quality YouTube offers everyone.",
+            ),
+            CookieBrowser::Safari => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. To read Safari’s session, give Separatron Full Disk Access in System Settings > Privacy & Security. Without it, songs download without the account.",
+            ),
+            _ => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. Without an account, songs download in the best quality YouTube offers everyone.",
+            ),
+        };
+        group(Some(t("YouTube")), content.into(), Some(note))
     }
 
     fn appearance_settings(&self) -> Element<'_, Message> {

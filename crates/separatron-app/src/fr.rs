@@ -331,7 +331,86 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("No Results", "Aucun résultat"),
     ("No song matches this search.", "Aucun morceau ne correspond à cette recherche."),
     ("No Songs", "Aucun morceau"),
-    ("Drag audio files here, or import them.", "Glissez des fichiers audio ici, ou importez-les."),
+    (
+        "Drag audio files here, import them, or paste a YouTube link (Ctrl/⌘ Shift O).",
+        "Glissez des fichiers audio ici, importez-les, ou collez un lien YouTube (Ctrl/⌘ Maj O).",
+    ),
+    ("Import from YouTube…", "Importer depuis YouTube…"),
+    ("Import from YouTube", "Importer depuis YouTube"),
+    (
+        "Paste the link of a song on YouTube Music or YouTube. Separatron downloads the best audio YouTube offers. For your personal use only, as YouTube’s terms require.",
+        "Collez le lien d’un morceau sur YouTube Music ou YouTube. Separatron télécharge le meilleur son proposé par YouTube. Pour votre usage personnel seulement, comme l’exigent les conditions de YouTube.",
+    ),
+    ("Download and Separate", "Télécharger et séparer"),
+    ("Downloading…", "Téléchargement…"),
+    ("Downloading “{song}”…", "Téléchargement de « {song} »…"),
+    ("Converting to FLAC (no quality lost)…", "Conversion en FLAC (sans perte de qualité)…"),
+    ("Adding to the library…", "Ajout à la bibliothèque…"),
+    ("Preparing the downloader…", "Préparation du téléchargeur…"),
+    ("Updating the downloader…", "Mise à jour du téléchargeur…"),
+    ("Updating…", "Mise à jour…"),
+    (
+        "This link is a playlist or an album. Paste the link of one song (Share > Copy Link on a song).",
+        "Ce lien est une playlist ou un album. Collez le lien d’un seul morceau (Partager > Copier le lien sur un morceau).",
+    ),
+    ("This link isn’t a YouTube song.", "Ce lien n’est pas un morceau YouTube."),
+    (
+        "This song isn’t available: it may be private, removed, or blocked in your country.",
+        "Ce morceau n’est pas disponible : il est peut-être privé, supprimé ou bloqué dans votre pays.",
+    ),
+    (
+        "YouTube asks to sign in for this song. In Settings > Engine, choose the browser where you’re signed in to YouTube.",
+        "YouTube demande de se connecter pour ce morceau. Dans Réglages > Moteur, choisissez le navigateur où vous êtes connecté à YouTube.",
+    ),
+    (
+        "Separatron couldn’t read the YouTube session of the browser chosen in Settings > Engine. Quit that browser and try again, or choose another one.",
+        "Separatron n’a pas pu lire la session YouTube du navigateur choisi dans Réglages > Moteur. Quittez ce navigateur et réessayez, ou choisissez-en un autre.",
+    ),
+    (
+        "YouTube can’t be reached. Check your internet connection.",
+        "YouTube est injoignable. Vérifiez votre connexion Internet.",
+    ),
+    (
+        "YouTube changed something the downloader doesn’t know yet. Update it in Settings > Engine, or try again later.",
+        "YouTube a changé quelque chose que le téléchargeur ne connaît pas encore. Mettez-le à jour dans Réglages > Moteur, ou réessayez plus tard.",
+    ),
+    ("The download failed.", "Le téléchargement a échoué."),
+    ("No Account", "Aucun compte"),
+    ("What is the downloader?", "Qu’est-ce que le téléchargeur ?"),
+    ("The Downloader", "Le téléchargeur"),
+    (
+        "The downloader is yt-dlp, a free and open-source program that gets the audio of a song from YouTube. Separatron installs it in its engine the first time you import from YouTube.",
+        "Le téléchargeur est yt-dlp, un logiciel libre et gratuit qui récupère le son d’un morceau sur YouTube. Separatron l’installe dans son moteur la première fois que vous importez depuis YouTube.",
+    ),
+    (
+        "YouTube often changes how its site works. Each time, downloads can fail until yt-dlp learns the change, usually within a few days. That is why it needs updating.",
+        "YouTube change souvent le fonctionnement de son site. Chaque fois, les téléchargements peuvent échouer jusqu’à ce que yt-dlp s’adapte, en général en quelques jours. C’est pour ça qu’il faut le mettre à jour.",
+    ),
+    (
+        "Separatron updates it on its own once a day before a download, and again when a download fails. Click Update Downloader if a download fails with a message that YouTube changed something.",
+        "Separatron le met à jour tout seul une fois par jour avant un téléchargement, et de nouveau quand un téléchargement échoue. Cliquez sur Mettre à jour le téléchargeur si un téléchargement échoue avec un message disant que YouTube a changé quelque chose.",
+    ),
+    ("YouTube account (optional)", "Compte YouTube (facultatif)"),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. On Windows, Chrome keeps its session locked: Firefox works best. Without an account, songs download in the best quality YouTube offers everyone.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Sous Windows, Chrome verrouille sa session : Firefox fonctionne mieux. Sans compte, les morceaux se téléchargent dans la meilleure qualité que YouTube offre à tous.",
+    ),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. To read Safari’s session, give Separatron Full Disk Access in System Settings > Privacy & Security. Without it, songs download without the account.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Pour lire la session de Safari, donnez à Separatron l’accès complet au disque dans Réglages Système > Confidentialité et sécurité. Sans cet accès, les morceaux se téléchargent sans le compte.",
+    ),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. Without an account, songs download in the best quality YouTube offers everyone.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Sans compte, les morceaux se téléchargent dans la meilleure qualité que YouTube offre à tous.",
+    ),
+    (
+        "Downloaded without your YouTube account: the session of the browser chosen in Settings > Engine couldn’t be read. With Safari, give Separatron Full Disk Access in System Settings > Privacy & Security.",
+        "Téléchargé sans votre compte YouTube : la session du navigateur choisi dans Réglages > Moteur n’a pas pu être lue. Avec Safari, donnez à Separatron l’accès complet au disque dans Réglages Système > Confidentialité et sécurité.",
+    ),
+    ("Downloader", "Téléchargeur"),
+    ("Installed at the first download", "Installé au premier téléchargement"),
+    ("Update Downloader", "Mettre à jour le téléchargeur"),
+    ("YouTube", "YouTube"),
     ("No Songs in This Playlist", "Aucun morceau dans cette liste"),
     (
         "Add songs from the library, or choose Add to Playlist on a song.",

@@ -3,7 +3,9 @@
 //! The Swift app ran on Apple Silicon only (PyTorch on MPS). Here PyTorch comes from
 //! the index that fits the graphics card: uv picks it (`--torch-backend auto`: CUDA
 //! with an NVIDIA driver, else the CPU build), and ONNX Runtime has its CUDA build
-//! when an NVIDIA card is there.
+//! when an NVIDIA card is there. An old card gets PyTorch's CUDA 12.6 build, the last
+//! one with code for Maxwell, Pascal and Volta, and a card with little memory the CPU build
+//! (`InstallPlan::for_gpu`).
 
 use crate::paths::{Arch, Platform, Target};
 use std::path::Path;
@@ -22,6 +24,57 @@ pub const CHECK_IMPORTS: &str = "import audio_separator.separator, audioread, lv
 
 /// The Python version of the runtime, the same on every computer (one of uv's own).
 pub const PYTHON_VERSION: &str = "3.12";
+
+/// What `nvidia-smi` says of the first NVIDIA card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NvidiaGpu {
+    /// The CUDA compute capability, like (6, 1) for Pascal. `None` with a driver too old to say.
+    pub compute_capability: Option<(u32, u32)>,
+    /// The card's memory, in MiB.
+    pub memory_mib: Option<u64>,
+}
+
+impl NvidiaGpu {
+    /// Below this the large models (BS-RoFormer, Whisper) run out of memory, so the card isn't
+    /// used: a "4 GB" card has 4096 MiB, an MX150 2048. The workers have the same limit
+    /// (`worker/separatron_gpu.py`).
+    pub const MIN_MEMORY_MIB: u64 = 3500;
+
+    /// The first compute capability PyTorch's newest CUDA builds have code for (Turing, 7.5).
+    /// Their CUDA 12.8 builds left out Maxwell and Pascal, and later Volta: "no kernel image is
+    /// available for execution on the device". CUDA 12.6 builds still have them, from 5.0 up.
+    pub const NEWEST_BUILDS_FROM: (u32, u32) = (7, 5);
+    pub const CUDA_12_6_FROM: (u32, u32) = (5, 0);
+
+    /// The arguments of `nvidia-smi` that print `compute_cap, memory.total` for each card.
+    pub fn query_arguments() -> [&'static str; 2] {
+        ["--query-gpu=compute_cap,memory.total", "--format=csv,noheader,nounits"]
+    }
+
+    /// The first card in `nvidia-smi`'s answer to `query_arguments`, like `6.1, 2048`.
+    /// An old driver answers `[N/A]` or an error for compute_cap: the capability is then unknown.
+    pub fn parse(output: &str) -> Option<NvidiaGpu> {
+        let line = output.lines().map(str::trim).find(|line| !line.is_empty())?;
+        let mut fields = line.split(',').map(str::trim);
+        let capability = fields.next().and_then(|field| {
+            let (major, minor) = field.split_once('.')?;
+            Some((major.parse().ok()?, minor.parse().ok()?))
+        });
+        let memory = fields.next().and_then(|field| field.parse().ok());
+        if capability.is_none() && memory.is_none() {
+            return None;
+        }
+        Some(NvidiaGpu { compute_capability: capability, memory_mib: memory })
+    }
+
+    /// False when the card can't run the models with any PyTorch build: too little memory,
+    /// or older than Maxwell.
+    pub fn is_usable(&self) -> bool {
+        let enough_memory = self.memory_mib.is_none_or(|memory| memory >= Self::MIN_MEMORY_MIB);
+        let recent_enough = self.compute_capability.is_none_or(|capability| capability >= Self::CUDA_12_6_FROM);
+        enough_memory && recent_enough
+    }
+}
 
 /// The packages to install, and how.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +117,24 @@ impl InstallPlan {
             Platform::Windows | Platform::Linux => Some("auto"),
         };
         Self { packages, overrides, torch_backend }
+    }
+
+    /// Fits the plan to the NVIDIA card: an old one (Maxwell, Pascal, Volta) gets PyTorch's
+    /// CUDA 12.6 build, which still has code for it; one the models can't use (too little
+    /// memory, older than Maxwell) gets the CPU builds, a much smaller download. A card that
+    /// can't be read keeps uv's choice: the workers still check it before using it.
+    pub fn for_gpu(mut self, target: Target, gpu: Option<NvidiaGpu>) -> Self {
+        if target.platform == Platform::MacOs {
+            return self;
+        }
+        let Some(gpu) = gpu else { return self };
+        if !gpu.is_usable() {
+            self.packages[0] = "audio-separator[cpu]".to_owned();
+            self.torch_backend = Some("cpu");
+        } else if gpu.compute_capability.is_some_and(|capability| capability < NvidiaGpu::NEWEST_BUILDS_FROM) {
+            self.torch_backend = Some("cu126");
+        }
+        self
     }
 
     /// Linux on ARM: diffq has no wheel there, so the packages bring one built for it
