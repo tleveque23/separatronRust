@@ -125,6 +125,13 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Don’t Save", "Ne pas enregistrer"),
     ("Done", "Terminé"),
     ("Write a chord like C, Am7, or G/B.", "Écrivez un accord comme C, Am7 ou G/B."),
+    (
+        "Click a chord to change it, drag it to move it, or click + to add one. Click a line to edit its words: \
+         Return cuts it in two, Backspace at its start joins it to the line above.",
+        "Cliquez sur un accord pour le changer, faites-le glisser pour le déplacer, ou cliquez sur + pour en \
+         ajouter un. Cliquez sur une ligne pour modifier ses mots : Retour la coupe en deux, Retour arrière à son \
+         début la joint à la ligne du dessus.",
+    ),
     ("US Letter", "Lettre US"),
     ("A4", "A4"),
     ("Waiting to find the lyrics…", "En attente de la recherche des paroles…"),
