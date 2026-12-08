@@ -1,26 +1,24 @@
 //! The lyrics with their chords while they are edited (Edit, Ctrl+Alt+E on the Lyrics page). A click
-//! on a chord opens it under its line: rename, move to the word before or after, or delete it. + over
-//! a word or after a line adds one. A click on a line's words types in it: Return cuts it in two,
-//! Backspace at its start joins it to the line above. Nothing is written until Save. Port of the Mac
-//! app's `LyricsEditor`; a chord moves with its arrows (Ctrl+Alt+← →) instead of being dragged.
+//! on a chord opens it under its line: rename, move to the word before or after, or delete it; a drag
+//! puts it on another letter, word, or line. + over a word or after a line adds one. A click on a
+//! line's words types in it, the caret where it was clicked: Return cuts it in two, Backspace at its
+//! start joins it to the line above. Nothing is written until Save. Port of the Mac app's
+//! `LyricsEditor`; the lines are drawn by `editor_lines`.
 
 use crate::dialogs::{buttons, sheet};
+use crate::editor_lines::{self, Chip, WORD_SIZE};
 use crate::i18n::t;
 use crate::style::{self, size, space};
 use crate::{App, Dialog, Message};
 use iced::widget::{
-    Column, Row, Space, button, column, container, mouse_area, row, scrollable, text, text_editor, text_input,
+    Column, Space, button, column, container, mouse_area, row, scrollable, text, text_editor, text_input,
 };
-use iced::{Alignment, Element, Font, Length, Task, font};
-use separatron_core::{
-    ChordId, ChordPlace, ChordRules, DraftChord, LineId, LyricsDraft, LyricsEdit, LyricsFile, LyricsPart,
-};
+use iced::{Alignment, Background, Border, Color, Element, Length, Task};
+use separatron_core::{ChordId, ChordPlace, ChordRules, DraftChord, LineId, LyricsDraft, LyricsFile, LyricsPart};
 use separatron_engine::queue;
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
-const WORD_SIZE: f32 = 22.0;
-const CHORD_SIZE: f32 = 16.0;
 const CHORD_FIELD: &str = "chord-name";
 const LINE_FIELD: &str = "lyric-line";
 
@@ -32,8 +30,6 @@ pub struct Editing {
     typing: Option<(LineId, text_editor::Content)>,
     /// The chord open under its line, and its name as typed.
     open: Option<(ChordId, String)>,
-    /// The word under the pointer, for its +.
-    hovered: Option<(usize, usize)>,
 }
 
 impl Editing {
@@ -72,14 +68,15 @@ pub enum EditorMessage {
     Start,
     Save,
     Cancel,
-    /// Starts typing in a line.
-    Type(LineId),
+    /// Starts typing in a line, the caret before a letter (`None`: at the end).
+    Type(LineId, Option<usize>),
     Action(text_editor::Action),
     EndTyping,
-    Hover(Option<(usize, usize)>),
     /// Adds a chord on a word, after a line (`word` `None`), or before the first line (`line` `None`).
     Add(Option<usize>, Option<usize>),
     Open(ChordId),
+    /// A chord dragged to another place.
+    Move(ChordId, ChordPlace),
     Name(String),
     Done,
     Step(isize),
@@ -121,7 +118,7 @@ impl App {
                     ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
                 let capo = self.song(id).map_or(0, |song| song.capo);
                 let draft = LyricsDraft::with_capo(&lyrics, &chords.unwrap_or_default(), capo);
-                self.editing = Some(Editing { song: id, draft, typing: None, open: None, hovered: None });
+                self.editing = Some(Editing { song: id, draft, typing: None, open: None });
                 self.detail_mode = crate::DetailMode::Lyrics;
                 return Task::none();
             }
@@ -174,34 +171,73 @@ impl App {
 
     /// The editor, in place of the lyrics.
     pub(crate) fn lyrics_editor<'a>(&'a self, editing: &'a Editing) -> Element<'a, Message> {
-        let mut rows = Column::new().spacing(space::XL).push(
-            text(
-                "Click a chord to change it, or + to add one. Click a line to edit its words: Return cuts it in \
-                 two, Backspace at its start joins it to the line above.",
-            )
+        let help =
+            text(t("Click a chord to change it, drag it to move it, or click + to add one. Click a line to edit its \
+             words: Return cuts it in two, Backspace at its start joins it to the line above."))
             .size(size::CALLOUT)
-            .style(style::secondary_text),
-        );
-        // The chords before the first line.
-        let mut intro = Row::new().spacing(space::LG).align_y(Alignment::Center);
-        for chord in &editing.draft.intro {
-            intro = intro.push(chip(chord, editing));
-        }
-        intro = intro.push(add_button(EditorMessage::Add(None, None), true));
-        rows = rows.push(intro.wrap().vertical_spacing(space::SM));
-        if editing.open.as_ref().is_some_and(|(id, _)| editing.draft.intro.iter().any(|chord| chord.id == *id)) {
-            rows = rows.push(chord_panel(editing));
-        }
+            .style(style::secondary_text);
+        let open = editing.open.as_ref().map(|(id, _)| *id);
+        let chip = |chord: &DraftChord| Chip {
+            id: chord.id,
+            name: chord.name.clone(),
+            valid: chord.is_valid() || chord.name.is_empty(),
+            open: open == Some(chord.id),
+        };
+        let intro = editing.draft.intro.iter().map(chip).collect();
+        let mut panel_under = open.filter(|id| editing.draft.intro.iter().any(|chord| chord.id == *id)).map(|_| None);
+        let mut editor_field = None;
+        let mut lines = Vec::new();
         for (index, line) in editing.draft.lines.iter().enumerate() {
-            rows = rows.push(line_row(editing, index));
-            let open_here = editing
-                .open
-                .as_ref()
-                .is_some_and(|(id, _)| line.chords.iter().chain(&line.trailing).any(|chord| chord.id == *id));
-            if open_here {
-                rows = rows.push(chord_panel(editing));
+            let typing = editing.typing.as_ref().filter(|(id, _)| *id == line.id);
+            // While the words are typed, the chords follow them.
+            let shown = typing.map(|(_, content)| {
+                let mut copy = editing.draft.clone();
+                copy.set_text(&content.text().replace('\n', " "), index);
+                copy.lines[index].clone()
+            });
+            let shown = shown.as_ref().unwrap_or(line);
+            if open.is_some_and(|id| line.chords.iter().chain(&line.trailing).any(|chord| chord.id == id)) {
+                panel_under = Some(Some(index));
             }
+            let caret = typing.map(|(_, content)| {
+                let typed = content.text();
+                let offset = |position: text_editor::Position| {
+                    typed.split('\n').take(position.line).map(|part| part.len() + 1).sum::<usize>() + position.column
+                };
+                let cursor = content.cursor();
+                (offset(cursor.position), cursor.selection.map(offset))
+            });
+            if let Some((_, content)) = typing {
+                editor_field = Some(
+                    text_editor(content)
+                        .id(LINE_FIELD)
+                        .size(WORD_SIZE)
+                        .line_height(iced::Pixels(editor_lines::SLOT))
+                        .padding(editor_lines::editor_padding())
+                        .height(Length::Shrink)
+                        // The widget draws the words, the caret, and the selection.
+                        .style(|_, _| text_editor::Style {
+                            background: Background::Color(Color::TRANSPARENT),
+                            border: Border::default(),
+                            placeholder: Color::TRANSPARENT,
+                            value: Color::TRANSPARENT,
+                            selection: Color::TRANSPARENT,
+                        })
+                        .on_action(|action| editor(EditorMessage::Action(action)))
+                        .into(),
+                );
+            }
+            lines.push(editor_lines::Line {
+                id: line.id,
+                text: typing.map_or_else(|| shown.text.clone(), |(_, content)| content.text().replace('\n', " ")),
+                chords: shown.chords.iter().map(|chord| (chip(chord), chord.word, chord.letter)).collect(),
+                trailing: shown.trailing.iter().map(chip).collect(),
+                typing: caret,
+            });
         }
+        let panel = panel_under.map(|under| (under, chord_panel(editing)));
+        let body = editor_lines::lines(intro, lines, editor_field, panel);
+        let rows = Column::new().spacing(space::XL).push(help).push(body);
         let content = container(rows.max_width(900)).padding(space::SECTION).center_x(Length::Fill);
         // A click outside the words ends the typing.
         mouse_area(scrollable(content).height(Length::Fill)).on_press(editor(EditorMessage::EndTyping)).into()
@@ -290,17 +326,13 @@ fn cancel_button() -> Element<'static, Message> {
 /// What an edit does to the draft.
 fn edit(editing: &mut Editing, message: EditorMessage) -> Task<Message> {
     match message {
-        EditorMessage::Type(id) => {
+        EditorMessage::Type(id, caret) => {
             if editing.typing.as_ref().is_some_and(|(typing, _)| *typing == id) {
                 return Task::none();
             }
             editing.commit();
             editing.close_chord();
-            let Some(line) = editing.draft.lines.iter().find(|line| line.id == id) else { return Task::none() };
-            let mut content = text_editor::Content::with_text(&line.text);
-            content.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
-            editing.typing = Some((id, content));
-            return iced::widget::operation::focus(LINE_FIELD);
+            return start_typing(editing, id, caret);
         }
         EditorMessage::Action(action) => {
             let Some((id, content)) = editing.typing.as_mut() else { return Task::none() };
@@ -336,7 +368,6 @@ fn edit(editing: &mut Editing, message: EditorMessage) -> Task<Message> {
             editing.commit();
             editing.close_chord();
         }
-        EditorMessage::Hover(word) => editing.hovered = word,
         EditorMessage::Add(line, word) => {
             editing.commit();
             editing.close_chord();
@@ -353,6 +384,11 @@ fn edit(editing: &mut Editing, message: EditorMessage) -> Task<Message> {
             let name = editing.draft.chord(id).map(|chord| chord.name.clone()).unwrap_or_default();
             editing.open = Some((id, name));
             return iced::widget::operation::focus(CHORD_FIELD);
+        }
+        EditorMessage::Move(id, place) => {
+            // The words typed go in first: the place counts their words.
+            editing.commit();
+            editing.draft.move_chord(id, place);
         }
         EditorMessage::Name(name) => {
             if let Some((_, typed)) = editing.open.as_mut() {
@@ -401,108 +437,6 @@ fn start_typing(editing: &mut Editing, id: LineId, caret: Option<usize>) -> Task
     }
     editing.typing = Some((id, content));
     iced::widget::operation::focus(LINE_FIELD)
-}
-
-fn semibold() -> Font {
-    Font { weight: font::Weight::Semibold, ..Font::DEFAULT }
-}
-
-/// A chord's name on a light fill: a click opens it. Red while it isn't a chord.
-fn chip(chord: &DraftChord, editing: &Editing) -> Element<'static, Message> {
-    let open = editing.open.as_ref().is_some_and(|(id, _)| *id == chord.id);
-    let valid = chord.is_valid() || chord.name.is_empty();
-    let name = if chord.name.is_empty() { " ".to_owned() } else { chord.name.clone() };
-    button(text(name).size(CHORD_SIZE).font(semibold()).style(move |theme: &iced::Theme| text::Style {
-        color: Some(if valid { crate::chord_lane::chord_color(theme) } else { theme.palette().danger }),
-    }))
-    .padding([0.0, space::XS])
-    .style(move |theme, status| style::chip(theme, status, open))
-    .on_press(editor(EditorMessage::Open(chord.id)))
-    .into()
-}
-
-/// + to add a chord. Over a word, it shows only while the pointer is on the word.
-fn add_button(message: EditorMessage, shown: bool) -> Element<'static, Message> {
-    let label = text(t("+")).size(CHORD_SIZE).style(move |theme: &iced::Theme| text::Style {
-        color: Some(theme.palette().text.scale_alpha(if shown { 0.5 } else { 0.0 })),
-    });
-    button(label).padding([0.0, space::XS]).style(button::text).on_press(editor(message)).into()
-}
-
-/// A line: its chords over its words, the chords after it, and + to add more. The line being typed
-/// in shows its words in a field under the chords.
-fn line_row<'a>(editing: &'a Editing, index: usize) -> Element<'a, Message> {
-    let line = &editing.draft.lines[index];
-    let typing = editing.typing.as_ref().filter(|(id, _)| *id == line.id);
-    // While the words are typed, the chords follow them.
-    let shown = typing.map(|(_, content)| {
-        let mut copy = editing.draft.clone();
-        copy.set_text(&content.text().replace('\n', " "), index);
-        copy.lines[index].clone()
-    });
-    let shown = shown.as_ref().unwrap_or(line);
-    let words = LyricsEdit::words(&shown.text);
-    let mut cells = Row::new().spacing(space::SM).align_y(Alignment::End);
-    for (number, word) in words.iter().enumerate() {
-        let chords: Vec<&DraftChord> = shown.chords.iter().filter(|chord| chord.word == number).collect();
-        let mut over = Row::new().spacing(space::XS);
-        if chords.is_empty() {
-            let hovered = editing.hovered == Some((index, number));
-            over = over.push(add_button(EditorMessage::Add(Some(index), Some(number)), hovered));
-        } else {
-            // Over the letter it starts on.
-            let lead = chords[0].letter as f32 * WORD_SIZE * 0.5;
-            over = over.push(Space::new().width(lead));
-            for chord in chords {
-                over = over.push(chip(chord, editing));
-            }
-        }
-        let word: Element<'a, Message> = if typing.is_some() {
-            text(word.clone()).size(size::CALLOUT).style(style::secondary_text).into()
-        } else {
-            mouse_area(text(word.clone()).size(WORD_SIZE))
-                .on_press(editor(EditorMessage::Type(line.id)))
-                .interaction(iced::mouse::Interaction::Text)
-                .into()
-        };
-        cells = cells.push(
-            mouse_area(column![over, word])
-                .on_enter(editor(EditorMessage::Hover(Some((index, number)))))
-                .on_exit(editor(EditorMessage::Hover(None))),
-        );
-    }
-    // A blank line is a paragraph break: no chords on it.
-    if words.is_empty() && typing.is_none() {
-        cells = cells.push(
-            mouse_area(
-                text("¶")
-                    .size(WORD_SIZE)
-                    .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().text.scale_alpha(0.25)) }),
-            )
-            .on_press(editor(EditorMessage::Type(line.id)))
-            .interaction(iced::mouse::Interaction::Text),
-        );
-    }
-    for chord in &line.trailing {
-        cells = cells.push(column![chip(chord, editing), text(" ").size(WORD_SIZE)]);
-    }
-    if !words.is_empty() {
-        cells = cells.push(column![add_button(EditorMessage::Add(Some(index), None), true), text(" ").size(WORD_SIZE)]);
-    }
-    let cells = cells.wrap().vertical_spacing(space::SM);
-    match typing {
-        Some((_, content)) => column![
-            cells,
-            text_editor(content)
-                .id(LINE_FIELD)
-                .size(WORD_SIZE)
-                .height(Length::Shrink)
-                .on_action(|action| editor(EditorMessage::Action(action))),
-        ]
-        .spacing(space::XS)
-        .into(),
-        None => cells.into(),
-    }
 }
 
 /// The open chord, under its line: its name, its arrows, Delete, and Done.
