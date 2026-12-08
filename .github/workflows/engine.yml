@@ -2,7 +2,8 @@
 # bundled-style uv (latest release), then separates a short song with the Fast preset.
 # - Windows, in a process with RedirectionGuard on (what an installer passes to the app it opens):
 #   uv's junctions can't be gone through there (os error 448), and the install must still work.
-# - Linux on ARM (aarch64), with the diffq wheel the packages bring.
+# - Linux on ARM (aarch64), with the diffq wheel the packages bring, from an .m4a (AAC) song:
+#   librosa reads no .m4a, the worker decodes it with FFmpeg first.
 name: Engine
 
 on:
@@ -85,5 +86,7 @@ jobs:
       - name: Install and separate
         run: |
           python3 .github/scripts/test_audio.py "$RUNNER_TEMP/song.wav"
-          SEPARATRON_TEST_RUNTIME="$RUNNER_TEMP/sep" SEPARATRON_TEST_AUDIO="$RUNNER_TEMP/song.wav" \
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -y -q ffmpeg)
+          ffmpeg -nostdin -v error -y -i "$RUNNER_TEMP/song.wav" -c:a aac -b:a 192k "$RUNNER_TEMP/song.m4a"
+          SEPARATRON_TEST_RUNTIME="$RUNNER_TEMP/sep" SEPARATRON_TEST_AUDIO="$RUNNER_TEMP/song.m4a" \
             cargo test -p separatron-engine --test real_engine -- --ignored --nocapture
