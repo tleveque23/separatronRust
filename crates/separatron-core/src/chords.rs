@@ -31,6 +31,11 @@ pub struct ChordRules;
 
 const SHARPS: [&str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const FLATS: [&str; 12] = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+const SHARP_ROOTS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLAT_ROOTS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+/// Keys written with flats, by their tonic: F, B♭, E♭, A♭, D♭ major; D, G, C, F, B♭ minor.
+const FLAT_MAJORS: [i32; 5] = [1, 3, 5, 8, 10];
+const FLAT_MINORS: [i32; 5] = [0, 2, 5, 7, 10];
 const QUALITIES: [(&str, &str); 21] = [
     ("maj", ""),
     ("min", "m"),
@@ -298,6 +303,74 @@ impl ChordRules {
     /// The next real chord (not "N") that starts after `time`.
     pub fn next_after(time: f64, spans: &[ChordSpan]) -> Option<&ChordSpan> {
         spans.iter().find(|span| span.start > time && span.name().is_some())
+    }
+
+    // Capo
+
+    /// The frets a capo can go on: 0 is no capo.
+    pub const CAPO_FRETS: std::ops::RangeInclusive<i32> = 0..=11;
+
+    /// The chord `semitones` higher (lower when negative), its root spelled
+    /// with flats or sharps. The bass is a degree, so it follows. "N", "X",
+    /// and what can't be read stay as they are, and so does every chord at 0.
+    pub fn transpose(harte: &str, semitones: i32, flats: bool) -> String {
+        let text = harte.trim_matches([' ', '\t']);
+        if semitones % 12 == 0 || text.is_empty() || text == "N" || text == "X" {
+            return harte.to_owned();
+        }
+        let split = text.find([':', '/']).unwrap_or(text.len());
+        let (root_text, rest) = text.split_at(split);
+        let Some(root) = pitch(root_text) else { return harte.to_owned() };
+        let shifted = (root + semitones).rem_euclid(12) as usize;
+        let names = if flats { &FLAT_ROOTS } else { &SHARP_ROOTS };
+        format!("{}{rest}", names[shifted])
+    }
+
+    /// The key of the song as the chord that plays longest in all: its root
+    /// (0...11) and whether it is minor. `None` without a chord.
+    pub fn key(spans: &[ChordSpan]) -> Option<(i32, bool)> {
+        let mut time: HashMap<i32, f64> = HashMap::new();
+        let mut order: Vec<i32> = Vec::new();
+        for span in spans.iter().filter(|span| span.name().is_some()) {
+            let text = span.chord.trim_matches([' ', '\t']);
+            let (main, _) = split_once_char(text, '/');
+            let (root_text, quality) = split_once_char(main, ':');
+            let Some(root) = pitch(root_text) else { continue };
+            let minor = quality.is_some_and(|quality| quality.starts_with("min"));
+            let id = root * 2 + i32::from(minor);
+            if !time.contains_key(&id) {
+                order.push(id);
+            }
+            *time.entry(id).or_insert(0.0) += span.end - span.start;
+        }
+        // The first one heard wins a tie.
+        let mut best: Option<i32> = None;
+        for id in order {
+            if best.is_none_or(|best| time[&id] > time[&best]) {
+                best = Some(id);
+            }
+        }
+        best.map(|best| (best / 2, best % 2 == 1))
+    }
+
+    /// True when the key of `spans`, moved by `semitones`, is written with flats.
+    pub fn uses_flats(spans: &[ChordSpan], semitones: i32) -> bool {
+        let Some((root, minor)) = Self::key(spans) else { return false };
+        let tonic = (root + semitones).rem_euclid(12);
+        if minor { FLAT_MINORS.contains(&tonic) } else { FLAT_MAJORS.contains(&tonic) }
+    }
+
+    /// The chords as played with a capo on `capo`: each one `capo` semitones
+    /// lower, spelled in the key they make. With no capo, as they are.
+    pub fn shapes(spans: &[ChordSpan], capo: i32) -> Vec<ChordSpan> {
+        if capo % 12 == 0 {
+            return spans.to_vec();
+        }
+        let flats = Self::uses_flats(spans, -capo);
+        spans
+            .iter()
+            .map(|span| ChordSpan::new(span.start, span.end, Self::transpose(&span.chord, -capo, flats)))
+            .collect()
     }
 
     // File

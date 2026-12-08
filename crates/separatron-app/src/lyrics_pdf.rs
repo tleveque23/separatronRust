@@ -9,7 +9,7 @@ use krilla::geom::Point;
 use krilla::metadata::Metadata;
 use krilla::page::PageSettings;
 use krilla::text::{Font, TextDirection};
-use separatron_core::{ChordSpan, LyricLine, LyricsSheet, SheetBlock, text};
+use separatron_core::{ChordRules, ChordSpan, LyricLine, LyricsSheet, SheetBlock, text};
 use std::sync::{Arc, OnceLock};
 
 const REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.otf");
@@ -147,6 +147,11 @@ impl Face {
     }
 }
 
+/// A chord as the PDF's font can print it: Inter has no ♯ or ♭, so "F#m" and "Bb", as chord sheets write them.
+fn printable(chord: &str) -> String {
+    chord.replace('♯', "#").replace('♭', "b")
+}
+
 fn faces() -> &'static (Face, Face) {
     static FACES: OnceLock<(Face, Face)> = OnceLock::new();
     FACES.get_or_init(|| (Face::load(REGULAR), Face::load(BOLD)))
@@ -201,19 +206,27 @@ impl Metrics<'_> {
     }
 
     fn chord_width(&self, text: &str) -> f32 {
-        self.chord.width(text, self.size)
+        self.chord.width(&printable(text), self.size)
     }
 }
 
-/// The PDF of these lyrics.
-pub fn make(title: &str, artist: &str, lines: &[LyricLine], chords: &[ChordSpan], options: &PdfOptions) -> PdfDocument {
+/// The PDF of these lyrics. `chords` as they sound: with a capo, they are printed as the shapes
+/// played, and the capo under the title.
+pub fn make(
+    title: &str,
+    artist: &str,
+    lines: &[LyricLine],
+    chords: &[ChordSpan],
+    capo: i32,
+    options: &PdfOptions,
+) -> PdfDocument {
     let (regular, bold) = faces();
     let metrics = Metrics::new(options);
     let size = options.font_size;
     let (paper_width, paper_height) = options.paper.size();
     let columns = options.columns.max(1);
     let width = (paper_width - MARGIN * 2.0 - COLUMN_GAP * (columns - 1) as f32) / columns as f32;
-    let blocks = LyricsSheet::blocks(lines, chords);
+    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, capo));
     let laid: Vec<Laid> = blocks.iter().map(|block| layout(block, width, &metrics)).collect();
 
     // The title and the artist over the first page; the page numbers under every page.
@@ -222,7 +235,9 @@ pub fn make(title: &str, artist: &str, lines: &[LyricLine], chords: &[ChordSpan]
     let footer_size = (size * 0.8).max(9.0);
     let header = bold.line_height(title_size)
         + if artist.is_empty() { 0.0 } else { regular.line_height(artist_size) }
+        + if capo == 0 { 0.0 } else { bold.line_height(artist_size) }
         + size * 1.5;
+    let capo_text = crate::tr!("Capo {fret}", fret = capo);
     let footer = regular.line_height(footer_size) + size;
     let (top, bottom) = (options.top_margin, options.bottom_margin);
     let column = paper_height - top - bottom - footer;
@@ -247,7 +262,14 @@ pub fn make(title: &str, artist: &str, lines: &[LyricLine], chords: &[ChordSpan]
         let mut first = top;
         if number == 0 {
             draw(&mut surface, bold, title_size, MARGIN, top, title);
-            draw(&mut surface, regular, artist_size, MARGIN, top + bold.line_height(title_size), artist);
+            let mut y = top + bold.line_height(title_size);
+            if !artist.is_empty() {
+                draw(&mut surface, regular, artist_size, MARGIN, y, artist);
+                y += regular.line_height(artist_size);
+            }
+            if capo != 0 {
+                draw(&mut surface, bold, artist_size, MARGIN, y, &capo_text);
+            }
             first += header;
         }
         for (index, column_blocks) in page_columns.iter().enumerate() {
@@ -277,7 +299,7 @@ pub fn make(title: &str, artist: &str, lines: &[LyricLine], chords: &[ChordSpan]
 /// A block in a column: a line too wide wraps at a word, its chords over the same letters on the
 /// part they are in, never over each other.
 fn layout(block: &SheetBlock, width: f32, metrics: &Metrics) -> Laid {
-    let chord_item = |name: &str, x: f32, y: f32| Item { text: name.to_owned(), chord: true, x, y };
+    let chord_item = |name: &str, x: f32, y: f32| Item { text: printable(name), chord: true, x, y };
     match block {
         SheetBlock::Blank => Laid { height: metrics.line_height * 0.8, items: Vec::new() },
         SheetBlock::Chords(names) => {
@@ -412,12 +434,12 @@ mod tests {
     #[test]
     fn short_lyrics_fit_on_one_page_and_long_ones_get_more() {
         let (lines, chords) = song(8);
-        let short = make("Take Five", "Dave Brubeck", &lines, &chords, &PdfOptions::default());
+        let short = make("Take Five", "Dave Brubeck", &lines, &chords, 0, &PdfOptions::default());
         assert_eq!(short.pages, 1);
         assert!(short.data.starts_with(b"%PDF"));
         let (lines, chords) = song(120);
         let options = PdfOptions { columns: 1, font_size: 16.0, ..PdfOptions::default() };
-        let long = make("Take Five", "", &lines, &chords, &options);
+        let long = make("Take Five", "", &lines, &chords, 0, &options);
         assert!(long.pages > 2, "{} pages", long.pages);
     }
 
@@ -425,7 +447,7 @@ mod tests {
     fn the_preview_draws_the_pages() {
         let (lines, chords) = song(12);
         let options = PdfOptions { paper: Paper::Letter, ..PdfOptions::default() };
-        let document = make("Take Five", "Dave Brubeck", &lines, &chords, &options);
+        let document = make("Take Five", "Dave Brubeck", &lines, &chords, 3, &options);
         let pages = render(&document.data, 1.0);
         assert_eq!(pages.len(), document.pages);
         let (width, height, pixels) = &pages[0];

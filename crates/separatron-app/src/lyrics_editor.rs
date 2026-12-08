@@ -116,7 +116,8 @@ impl App {
                 let Some(lyrics) = LyricsFile::load(&folder.lyrics()) else { return Task::none() };
                 let chords =
                     ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
-                let draft = LyricsDraft::new(&lyrics, &chords.unwrap_or_default());
+                let capo = self.song(id).map_or(0, |song| song.capo);
+                let draft = LyricsDraft::with_capo(&lyrics, &chords.unwrap_or_default(), capo);
                 self.editing = Some(Editing { song: id, draft, typing: None, open: None });
                 self.detail_mode = crate::DetailMode::Lyrics;
                 return Task::none();

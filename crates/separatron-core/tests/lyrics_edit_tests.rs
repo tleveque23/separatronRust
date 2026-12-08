@@ -422,3 +422,32 @@ fn stanzas_become_paragraphs_even_cut_differently() {
     assert!(result[2].start == lines[1].end && result[2].end == lines[1].end);
     assert_eq!(LyricsLayout::paragraphs("Je rentre\nPis", &lines), lines);
 }
+
+#[test]
+fn with_a_capo_the_editor_shows_the_shapes() {
+    let (lyrics, chords) = sample();
+    let draft = LyricsDraft::with_capo(&lyrics, &chords, 2);
+    assert_eq!(names(&draft.intro), ["E♭"]);
+    assert_eq!(names(&draft.lines[0].chords), ["F", "Dm"]);
+    assert_eq!(names(&draft.lines[0].trailing), ["G"]);
+    assert_eq!(names(&draft.lines[1].chords), ["B♭"]);
+    // Nothing changed: the chords are saved as they were, spelled the same.
+    assert!(!draft.is_changed());
+    assert_eq!(LyricsEdit::chords(&draft), chords);
+}
+
+#[test]
+fn with_a_capo_a_typed_chord_is_saved_as_it_sounds() {
+    let (lyrics, chords) = sample();
+    let mut draft = LyricsDraft::with_capo(&lyrics, &chords, 2);
+    // The shape Dm becomes Em7: played with the capo on 2, it sounds G♭m7 (the song is in F, with flats).
+    draft.lines[0].chords[1].name = "Em7".into();
+    draft.lines[0].chords.push(DraftChord::new("C", None, 3, 0));
+    let saved = LyricsEdit::chords(&draft);
+    let at = |start: f64| saved.iter().find(|span| span.start == start).map(|span| span.chord.as_str());
+    assert_eq!(at(14.0), Some("Gb:min7"));
+    assert!(find(&saved, "D:maj").is_some());
+    // The chords not touched keep their names.
+    assert_eq!(at(2.0), Some("F:maj"));
+    assert_eq!(at(19.8), Some("C:maj"));
+}

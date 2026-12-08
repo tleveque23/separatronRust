@@ -239,6 +239,15 @@ impl App {
                         id.filter(|_| separated && !busy && !editing).map(Message::FindLyrics),
                     )
                     .separator()
+                    .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))
+                    .item(t("Lower Capo"), "Ctrl+Alt+↓", self.can_move_capo(-1).then_some(Message::MoveCapo(-1)))
+                    .item(
+                        t("No Capo"),
+                        "Ctrl+Alt+0",
+                        id.filter(|id| self.can_set_capo(*id) && self.song(*id).is_some_and(|song| song.capo != 0))
+                            .map(|id| Message::SetCapo(id, 0)),
+                    )
+                    .separator()
                     .item(
                         t("Edit Lyrics and Chords"),
                         "Ctrl+Alt+E",

@@ -114,7 +114,7 @@ pub fn play<'a, M: Clone + 'a>(
 pub const SIZE: f32 = 18.0;
 const PADDING: [f32; 2] = [5.0, 7.0];
 
-fn tip_over<'a, M: 'a>(
+pub(crate) fn tip_over<'a, M: 'a>(
     content: impl Into<iced::Element<'a, M>>,
     tip: &'a str,
     position: TipPosition,

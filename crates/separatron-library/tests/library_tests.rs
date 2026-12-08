@@ -64,6 +64,7 @@ fn every_field_of_a_song_round_trips() {
     original.preset = Some(SeparationPreset::Maximum);
     original.last_error = Some("Out of memory".to_owned());
     original.processing_seconds = Some(42.5);
+    original.capo = 4;
     library.update_song(&original).unwrap();
     assert_eq!(library.song(original.id).unwrap(), Some(original.clone()));
     assert_eq!(library.songs().unwrap(), vec![original]);
@@ -313,4 +314,44 @@ fn the_library_is_shared_between_threads() {
         thread.join().unwrap();
     }
     assert_eq!(library.songs().unwrap().len(), 8);
+}
+
+#[test]
+fn the_capo_is_kept_with_the_song_and_stays_on_the_neck() {
+    let (_dir, library) = library();
+    let id = song(&library, "Capo", 1.0).id;
+    assert_eq!(library.song(id).unwrap().unwrap().capo, 0);
+    library.set_capo(id, 3).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, 3);
+    library.set_capo(id, 40).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, 11);
+    library.set_capo(id, -2).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, 0);
+}
+
+#[test]
+fn a_library_from_before_the_capo_opens_with_no_capo_on_its_songs() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("v1.sqlite");
+    let connection = Connection::open(&file).unwrap();
+    // The song table as version 1 made it, with one song.
+    connection
+        .execute_batch(
+            "CREATE TABLE song (
+                id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, source_file_name TEXT NOT NULL DEFAULT '',
+                source_extension TEXT NOT NULL DEFAULT '', duration REAL NOT NULL DEFAULT 0,
+                state TEXT NOT NULL DEFAULT 'notSeparated', preset TEXT, last_error TEXT, processing_seconds REAL
+            ) STRICT;
+            INSERT INTO song (id, title, created_at) VALUES ('0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'Vieux', 1.0);",
+        )
+        .unwrap();
+    connection.pragma_update(None, "user_version", 1).unwrap();
+    drop(connection);
+    let library = Library::open(&LibraryLocation::for_database(&file)).unwrap();
+    let songs = library.songs().unwrap();
+    assert_eq!(songs.len(), 1);
+    assert_eq!((songs[0].title.as_str(), songs[0].capo), ("Vieux", 0));
+    drop(library);
+    assert_eq!(schema::version(&Connection::open(&file).unwrap()).unwrap(), SCHEMA_VERSION);
 }

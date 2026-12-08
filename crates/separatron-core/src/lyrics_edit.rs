@@ -105,6 +105,11 @@ pub struct LyricsDraft {
     start_text: String,
     /// The lines as they were, with their times.
     timed_lines: Vec<LyricLine>,
+    /// The capo's fret: the chords are shown and typed as played with it.
+    pub capo: i32,
+    /// How the chords are spelled with the capo, and in the song.
+    shape_flats: bool,
+    song_flats: bool,
 }
 
 fn by_place(chords: &mut [DraftChord]) {
@@ -113,6 +118,11 @@ fn by_place(chords: &mut [DraftChord]) {
 
 impl LyricsDraft {
     pub fn new(lyrics: &LyricsFile, chords: &[ChordSpan]) -> Self {
+        Self::with_capo(lyrics, chords, 0)
+    }
+
+    /// `chords` as they sound; with a capo, they are shown and typed `capo` semitones lower.
+    pub fn with_capo(lyrics: &LyricsFile, chords: &[ChordSpan], capo: i32) -> Self {
         // Blank lines are paragraphs, between sung lines only.
         let first = lyrics.lines.iter().position(|line| !line.words.is_empty());
         let last = lyrics.lines.iter().rposition(|line| !line.words.is_empty());
@@ -122,8 +132,11 @@ impl LyricsDraft {
         };
         let mut intro: Vec<DraftChord> = Vec::new();
         let mut drafts: Vec<DraftLine> = lines.iter().map(|line| DraftLine::new(line.text())).collect();
+        let shape_flats = ChordRules::uses_flats(chords, -capo);
         for span in chords {
-            let Some(name) = span.name() else { continue };
+            let Some(name) = ChordRules::display(&ChordRules::transpose(&span.chord, -capo, shape_flats)) else {
+                continue;
+            };
             if let Some((line, word)) = LyricsLayout::place(span, &lines) {
                 let letter = LyricsLayout::letter_at(span.start, &lines[line].words[word]);
                 drafts[line].chords.push(DraftChord::new(name, Some(span.clone()), word, letter));
@@ -144,7 +157,20 @@ impl LyricsDraft {
             original: chords.to_vec(),
             start_text,
             timed_lines: lines,
+            capo,
+            shape_flats,
+            song_flats: ChordRules::uses_flats(chords, 0),
         }
+    }
+
+    /// A chord of the song as the editor shows it: with the capo, the shape played.
+    fn shape_name(&self, span: &ChordSpan) -> Option<String> {
+        ChordRules::display(&ChordRules::transpose(&span.chord, -self.capo, self.shape_flats))
+    }
+
+    /// A chord typed as a shape, as it sounds in the song.
+    fn sounding(&self, harte: &str) -> String {
+        ChordRules::transpose(harte, self.capo, self.song_flats)
     }
 
     /// The lyrics, one line per line, blank lines between paragraphs.
@@ -729,9 +755,9 @@ impl LyricsEdit {
             let harte = chord
                 .span
                 .as_ref()
-                .filter(|span| span.name().as_deref() == Some(chord.name.as_str()))
+                .filter(|span| draft.shape_name(span).as_deref() == Some(chord.name.as_str()))
                 .map(|span| span.chord.clone())
-                .or_else(|| ChordRules::harte(&chord.name))
+                .or_else(|| ChordRules::harte(&chord.name).map(|harte| draft.sounding(&harte)))
                 .unwrap_or_else(|| chord.name.clone());
             points.push(ChordSpan::new(start, span.map_or(f64::INFINITY, |span| span.end), harte));
             previous = start;

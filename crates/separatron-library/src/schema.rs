@@ -56,6 +56,10 @@ const MIGRATIONS: &[&str] = &[
 
     CREATE INDEX playlist_song_by_song ON playlist_song(song_id);
     ",
+    // 2: the capo's fret on each song, 0 without one.
+    "
+    ALTER TABLE song ADD COLUMN capo INTEGER NOT NULL DEFAULT 0 CHECK (capo BETWEEN 0 AND 11);
+    ",
 ];
 
 /// The schema version this app writes.
