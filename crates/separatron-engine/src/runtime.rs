@@ -7,7 +7,7 @@
 use crate::install::{CHECK_IMPORTS, InstallPlan};
 use crate::paths::{EnginePaths, Platform, Target, is_executable};
 use crate::process::{self, Command, ProcessOutput, RunError};
-use separatron_core::{ChordJob, LyricsJob, WorkerEvent, WorkerJob};
+use separatron_core::{ChordJob, DownloadEvent, DownloadJob, DownloaderUpdates, LyricsJob, WorkerEvent, WorkerJob};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use tokio::sync::watch;
@@ -88,6 +88,8 @@ pub enum WorkerScript {
     Chords,
     /// `separatron_lyrics.py`: finds and times the lyrics (`LyricsJob`).
     Lyrics,
+    /// `separatron_download.py`: downloads a song from YouTube (`DownloadJob`).
+    Download,
 }
 
 impl WorkerScript {
@@ -96,6 +98,7 @@ impl WorkerScript {
             WorkerScript::Separation => "separatron_worker.py",
             WorkerScript::Chords => "separatron_chords.py",
             WorkerScript::Lyrics => "separatron_lyrics.py",
+            WorkerScript::Download => "separatron_download.py",
         }
     }
 }
@@ -334,6 +337,84 @@ impl EngineRuntime {
         }
     }
 
+    /// The yt-dlp version installed, or `None` when yt-dlp or Deno is missing.
+    pub async fn downloader_version(&self, cancel: &CancellationToken) -> Option<String> {
+        if !is_executable(&self.paths.python()) {
+            return None;
+        }
+        let mut version = None;
+        let command = self.command(self.paths.python()).args(["-c", DOWNLOADER_CHECK]);
+        let output = process::run(
+            &command,
+            |line| {
+                if !line.trim().is_empty() {
+                    version = Some(line.trim().to_owned());
+                }
+            },
+            cancel,
+        )
+        .await
+        .ok()?;
+        if output.success() { version } else { None }
+    }
+
+    /// When yt-dlp was last updated, in seconds since 1970.
+    pub fn downloader_updated(&self) -> Option<f64> {
+        std::fs::read_to_string(self.paths.runtime.join(DOWNLOADER_UPDATED_FILE)).ok()?.trim().parse().ok()
+    }
+
+    /// Installs yt-dlp when it is missing, else updates it once a day. An update that fails keeps
+    /// the version there.
+    pub async fn ensure_downloader(&self, cancel: &CancellationToken) -> Result<(), EngineError> {
+        if self.downloader_version(cancel).await.is_none() {
+            return self.update_downloader(cancel).await;
+        }
+        if DownloaderUpdates::is_due(self.downloader_updated(), now()) {
+            match self.update_downloader(cancel).await {
+                Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+                _ => return Ok(()),
+            }
+        }
+        Ok(())
+    }
+
+    /// Installs or updates yt-dlp and Deno to their latest release (YouTube changes often).
+    pub async fn update_downloader(&self, cancel: &CancellationToken) -> Result<(), EngineError> {
+        let Some(uv) = self.uv.clone() else {
+            return Err(EngineError::ToolMissing { tool: "uv", install: uv_install_hint(self.paths.target) });
+        };
+        let mut arguments = vec!["pip".to_owned(), "install".to_owned(), "--upgrade".to_owned(), "--python".to_owned()];
+        arguments.push(self.paths.python().to_string_lossy().into_owned());
+        arguments.extend(DOWNLOADER_PACKAGES.iter().map(|package| (*package).to_owned()));
+        let output = process::run(&self.command(&uv).args(&arguments), |_| {}, cancel).await?;
+        if !output.success() {
+            return Err(EngineError::InstallFailed(last_chars(&output.error_tail, 600)));
+        }
+        let _ = std::fs::write(self.paths.runtime.join(DOWNLOADER_UPDATED_FILE), now().to_string());
+        Ok(())
+    }
+
+    /// Downloads one song from YouTube. `on_event` gets each event, in order.
+    pub async fn run_download(
+        &self,
+        job: &DownloadJob,
+        mut on_event: impl FnMut(DownloadEvent) + Send,
+        cancel: &CancellationToken,
+    ) -> Result<ProcessOutput, EngineError> {
+        let input = serde_json::to_vec(job).expect("a job is JSON");
+        self.run_lines(
+            WorkerScript::Download,
+            input,
+            |line| {
+                if let Some(event) = DownloadEvent::parse(line) {
+                    on_event(event);
+                }
+            },
+            cancel,
+        )
+        .await
+    }
+
     /// Runs one separation. `on_event` gets each event, in order.
     pub async fn run_worker(
         &self,
@@ -375,14 +456,9 @@ impl EngineRuntime {
         mut on_event: impl FnMut(WorkerEvent) + Send,
         cancel: &CancellationToken,
     ) -> Result<ProcessOutput, EngineError> {
-        let path = self.worker_dir.join(script.file_name());
-        if !path.is_file() {
-            return Err(EngineError::WorkerMissing(path));
-        }
-        let command =
-            self.command(self.paths.python()).args([OsString::from("-u"), path.into_os_string()]).input(input);
-        let output = process::run(
-            &command,
+        self.run_lines(
+            script,
+            input,
             |line| {
                 if let Some(event) = WorkerEvent::parse(line) {
                     on_event(event);
@@ -390,9 +466,36 @@ impl EngineRuntime {
             },
             cancel,
         )
-        .await?;
+        .await
+    }
+
+    /// Runs a worker script with the job on stdin; `on_line` gets each stdout line.
+    async fn run_lines(
+        &self,
+        script: WorkerScript,
+        input: Vec<u8>,
+        on_line: impl FnMut(&str) + Send,
+        cancel: &CancellationToken,
+    ) -> Result<ProcessOutput, EngineError> {
+        let path = self.worker_dir.join(script.file_name());
+        if !path.is_file() {
+            return Err(EngineError::WorkerMissing(path));
+        }
+        let command =
+            self.command(self.paths.python()).args([OsString::from("-u"), path.into_os_string()]).input(input);
+        let output = process::run(&command, on_line, cancel).await?;
         Ok(output)
     }
+}
+
+/// yt-dlp downloads songs from YouTube, with its YouTube scripts (the default extra) and Deno to run
+/// YouTube's player code. Installed in the engine's environment at the first download.
+pub const DOWNLOADER_PACKAGES: [&str; 2] = ["yt-dlp[default]", "deno"];
+const DOWNLOADER_CHECK: &str = "import yt_dlp, deno; print(yt_dlp.version.__version__)";
+const DOWNLOADER_UPDATED_FILE: &str = "downloader-updated";
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_secs_f64()).unwrap_or(0.0)
 }
 
 fn last_chars(text: &str, count: usize) -> String {

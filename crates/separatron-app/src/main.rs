@@ -24,6 +24,7 @@ mod sidebar;
 mod song_list;
 mod style;
 mod waveform;
+mod youtube_sheet;
 
 use crate::i18n::t;
 use dialogs::{Dialog, ImportState};
@@ -248,6 +249,8 @@ pub enum Message {
     Pdf(PdfMessage),
     Editor(EditorMessage),
     Settings(SettingsMessage),
+    /// File > Import from YouTube.
+    YouTube(youtube_sheet::YouTubeMessage),
     Menu(menu::MenuMessage),
     /// Opens a toolbar menu, or closes it with `None`.
     ToolbarMenu(Option<detail::ToolbarMenu>),
@@ -866,8 +869,10 @@ impl App {
                 }
             }
             Message::CloseDialog => {
-                if let Some(Dialog::Export(state)) = &self.dialog {
-                    state.cancel();
+                match &self.dialog {
+                    Some(Dialog::Export(state)) => state.cancel(),
+                    Some(Dialog::YouTube(state)) => state.cancel(),
+                    _ => {}
                 }
                 self.dialog = None;
             }
@@ -881,6 +886,7 @@ impl App {
             Message::Pdf(message) => return self.handle_pdf(message),
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
+            Message::YouTube(message) => return self.handle_youtube(message),
             Message::Menu(message) => return self.handle_menu(message),
             Message::ToolbarMenu(menu) => {
                 self.toolbar_menu = if menu == self.toolbar_menu { None } else { menu };
@@ -1075,6 +1081,7 @@ impl App {
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
+                    Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),
@@ -1152,6 +1159,7 @@ impl App {
                 self.selected_song().map(|song| Message::Separate(song.id, song.preset.unwrap_or(self.default_preset)))
             }
             Key::Character(c) if command => match c {
+                "o" | "O" if modifiers.shift() => Some(Message::YouTube(youtube_sheet::YouTubeMessage::Open)),
                 "o" => Some(Message::ChooseFiles),
                 "," => Some(Message::Settings(SettingsMessage::Open)),
                 "e" | "E" if !modifiers.shift() && !modifiers.alt() => self.selection.map(Message::OpenExport),

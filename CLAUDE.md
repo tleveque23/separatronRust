@@ -50,6 +50,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
   `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL, which has no ♯ ♭: chords print as # and b; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
+  `youtube_sheet.rs` (File > Import from YouTube, Ctrl+Shift+O: one link field, prefilled from the clipboard,
+  the preset, the download's progress; then the song is imported and separated; `core::download` reads the links
+  and the events, `EngineRuntime::ensure_downloader` installs yt-dlp and Deno in the venv at the first download and
+  updates them once a day (`<runtime>/downloader-updated`), and a failure YouTube may have caused is tried again once
+  after an update; Settings > Engine > YouTube picks the browser whose session is used, `--cookies-from-browser`),
   `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
@@ -89,7 +94,9 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. Linux builds run on ubuntu-22.04 and
   ubuntu-22.04-arm (glibc 2.35); the `.rpm` is installed in a Fedora container. `.github/workflows/engine.yml` runs the
   real engine test (install and a Fast separation of a generated WAV) on Windows with RedirectionGuard on and on Linux aarch64.
-- `worker/` the Python workers, copied from the Swift repo's `Worker/`; one fix since: `separatron_lyrics.py`
+- `worker/` the Python workers, copied from the Swift repo's `Worker/` (`separatron_download.py`: one song from
+  YouTube with yt-dlp, AAC kept, Opus made FLAC; a real download: `SEPARATRON_TEST_YOUTUBE=<link>` with the real
+  engine test); one fix since: `separatron_lyrics.py`
   finds the language from a log-mel spectrogram (it always fell back to English). Whisper runs on CUDA when PyTorch sees an NVIDIA card (the CPU on a Mac and without one), and the JSON files are written in UTF-8. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.

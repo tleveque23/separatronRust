@@ -34,6 +34,7 @@ pub enum Dialog {
     /// Leaving an edit with changes, then this.
     LeaveEdit(Box<crate::Message>),
     Settings(Box<crate::settings::SettingsState>),
+    YouTube(Box<crate::youtube_sheet::YouTubeState>),
 }
 
 impl Dialog {
@@ -97,6 +98,7 @@ impl App {
             Dialog::Revert(id) => self.revert_sheet(*id),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Settings(state) => self.settings_sheet(state),
+            Dialog::YouTube(state) => self.youtube_sheet(state),
             Dialog::Alert { title, message } => sheet(
                 column![
                     text(title.as_str()).size(size::HEADLINE),

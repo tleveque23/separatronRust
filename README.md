@@ -15,9 +15,15 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 
 ## What it does
 
-- **Library**: import audio files (MP3, WAV, AIFF, FLAC, CAF; M4A imports but doesn't separate yet) with File > Import or by dropping them on the window. A
+- **Library**: import audio files (MP3, WAV, AIFF, FLAC, CAF, M4A) with File > Import or by dropping them on the window. A
   sheet asks for the title, the artist (the library's artists are suggested as you type) and the separation preset.
   Edit a song's title, artist and notes in the inspector, search, and delete (with undo).
+- **Import from YouTube** (File > Import from YouTube, Ctrl+Shift+O): paste the link of a song on YouTube Music or
+  YouTube, and Separatron downloads the best audio YouTube offers with [yt-dlp](https://github.com/yt-dlp/yt-dlp), then
+  imports and separates it. AAC is kept as it is; Opus becomes a FLAC file, with no quality lost. For Premium quality and
+  songs that need an account, choose in Settings > Engine the browser where you're signed in to YouTube (on Windows,
+  Firefox: Chrome keeps its session locked). yt-dlp is installed in the engine at the first download and updates itself
+  once a day. Downloading is for your personal use only, as YouTube's terms require.
 - **Playlists** in the sidebar: add songs from a song's menu or with Add Songs to Playlist. A song can be in several
   lists. The library column hides (Ctrl+Alt+S).
 - **Separation** with three presets, one song at a time, with the progress of each step and cancel. Separate a song
@@ -134,6 +140,7 @@ Every action is also in the menu bar of the window, with its shortcut. On a Mac,
 | Action | Shortcut |
 |---|---|
 | Import | Ctrl+O |
+| Import from YouTube | Ctrl+Shift+O |
 | New playlist / add songs to it / remove from it | Ctrl+N / Ctrl+Shift+A / Ctrl+Alt+Delete |
 | Export / export the lyrics as a PDF | Ctrl+E / Ctrl+Shift+E |
 | Find | Ctrl+F |
@@ -229,7 +236,8 @@ Separatron builds on audio-separator, Demucs, lv-chordia, stable-ts and OpenAI W
 such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
 [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0); the engine installs FFmpeg (LGPL or GPL) from PyPI, which is
-not part of the app. The app bundles [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
+not part of the app, and downloads songs with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
+[Deno](https://deno.com) (MIT), installed from PyPI. The app bundles [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
 (MIT), the [Inter](https://rsms.me/inter/) font (OFL) and [Lucide](https://lucide.dev) icons (ISC).
 
 The screenshots were taken on Linux with the seed library: the songs' titles are real, their tracks, chords and lyrics
@@ -257,10 +265,17 @@ langue du système, ou celle choisie dans Réglages > Général.
 
 ## Ce que fait l'app
 
-- **Bibliothèque** : importez des fichiers audio (MP3, WAV, AIFF, FLAC, CAF ; le M4A s'importe mais ne se sépare pas encore) avec Fichier > Importer ou en les
+- **Bibliothèque** : importez des fichiers audio (MP3, WAV, AIFF, FLAC, CAF, M4A) avec Fichier > Importer ou en les
   glissant sur la fenêtre. Une feuille demande le titre, l'artiste (les artistes de la bibliothèque sont proposés) et
   le préréglage de séparation. On modifie le titre, l'artiste et les notes dans l'inspecteur, on cherche, et on
   supprime (avec annulation).
+- **Importer depuis YouTube** (Fichier > Importer depuis YouTube, Ctrl+Maj+O) : collez le lien d'un morceau sur
+  YouTube Music ou YouTube, et Separatron télécharge le meilleur son proposé par YouTube avec
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp), puis l'importe et le sépare. L'AAC est gardé tel quel ; l'Opus devient un
+  fichier FLAC, sans perte de qualité. Pour la qualité Premium et les morceaux qui demandent un compte, choisissez dans
+  Réglages > Moteur le navigateur où vous êtes connecté à YouTube (sous Windows, Firefox : Chrome verrouille sa
+  session). yt-dlp s'installe dans le moteur au premier téléchargement et se met à jour une fois par jour. Le
+  téléchargement est réservé à votre usage personnel, comme l'exigent les conditions de YouTube.
 - **Listes de lecture** dans la barre latérale. Un morceau peut être dans plusieurs listes. La colonne de la
   bibliothèque se masque (Ctrl+Alt+S).
 - **Séparation** avec trois préréglages, un morceau à la fois, avec la progression de chaque étape et l'annulation.
