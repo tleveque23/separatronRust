@@ -63,7 +63,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   track controls over the lyrics.
   Try it with real songs in a test library:
   `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
-  then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`. On Linux without a screen:
+  then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.
+  Or the Swift app's sample songs (made-up tracks, chords and lyrics, a playlist; `-- 3` puts a capo on the 12-track
+  song): `SEPARATRON_LIBRARY=/tmp/seed/Separatron.sqlite cargo run -p separatron-library --example seed_library -- 3`.
+  The README screenshots (`docs/screenshots/`, `fr/` in French with `"language": "french"` in the library's
+  `settings.json`) come from it on Xvfb at 1360x1000 with `WINIT_X11_SCALE_FACTOR=2`. On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
   `import -window root shot.png` to look at it.
 - `packaging/macos/bundle.sh` builds `dist/Separatron.app` on a Mac (`--open` opens it): release binary,
