@@ -2,60 +2,353 @@
 
 [Version française plus bas](#français)
 
-A port of [Separatron](https://github.com/tleveque23/separatron), the app that splits a song into tracks
-(vocals, drums, bass, guitar, piano…) and plays them back together with chords and lyrics, to Rust with a
-native UI ([iced](https://iced.rs)), for Windows and Linux (and macOS).
+Separatron splits a song into tracks (vocals, backing vocals, drums, bass, guitar, piano…), then plays them back
+together with a waveform, volume, pan, and an on/off switch for each track, the chords as the song plays, and the
+lyrics with their chords. Everything runs on your computer, with no online service.
 
-The AI models still run in the Python workers of the original app (`worker/`): audio-separator for the
-tracks, lv-chordia for the chords, stable-ts (Whisper) for the lyrics. The app sends them a JSON job on stdin
-and reads JSON lines on stdout.
+This is the port of [Separatron for the Mac](https://github.com/tleveque23/separatron) to Rust, with a native UI
+([iced](https://iced.rs)), for **Windows and Linux** (and macOS). The app is in English and French.
 
-## State
+![A song split into 12 tracks, on Linux: the play bar on top, then each track with its switch, solo button, volume, pan and waveform, the drum parts under an open Drums group, and the chord lane at the bottom, with a capo on 3](docs/screenshots/tracks.png)
 
-- `crates/separatron-core`: the rules and data logic of the Swift app's `SeparatronKit`, ported module by
-  module (presets, worker protocol, chords, lyrics and their editor, printed sheet, peaks, timeline, mix
-  rules, library and export names), with all of its unit tests.
-- `crates/separatron-app`: a first iced window that shows the separation presets.
+## What it does
 
-Next: run the workers (`tokio::process`), the library database (SQLite), audio playback (cpal, symphonia,
-time-stretch), the screens, and installers.
+- **Library**: import audio files (MP3, WAV, AIFF, FLAC, CAF; M4A imports but doesn't separate yet) with File > Import or by dropping them on the window. A
+  sheet asks for the title, the artist (the library's artists are suggested as you type) and the separation preset.
+  Edit a song's title, artist and notes in the inspector, search, and delete (with undo).
+- **Playlists** in the sidebar: add songs from a song's menu or with Add Songs to Playlist. A song can be in several
+  lists. The library column hides (Ctrl+Alt+S).
+- **Separation** with three presets, one song at a time, with the progress of each step and cancel. Separate a song
+  again with another preset from the toolbar.
+- **Multitrack player**: volume, pan, an on/off switch (M) and a solo button (S) for each track, all tracks on or
+  off in one click, a master volume, loop, and speed from 50 % to 150 % with the same pitch
+  ([Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/)). Click or drag in the ruler or a waveform to
+  move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
+- **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
+  [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
+- **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
+- **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E).
+- **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
+  sound output, the engine and its models.
+
+## Lyrics and chords
+
+Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
+
+![Lyrics mode with a capo on fret 3: each line with the chord shapes above its words, the line being sung lit word by word, and at the bottom the player beside the chord lane](docs/screenshots/lyrics.png)
+
+- **The lyrics take the whole view**, with each chord above the word sung when it starts. The line being sung lights
+  up word by word and the view follows it. A click on a line plays from it.
+- **At the bottom**, the player sits beside the chord lane. The Tracks button (Ctrl+T) opens every track with its
+  switch, solo button and volume over the lyrics.
+
+![The track controls over the lyrics: each track with its switch, solo button and volume, the drum parts under their group, and All Off and All On](docs/screenshots/lyrics-tracks.png)
+
+**Where the lyrics come from.** The first time you open the lyrics of a song, the app looks for the text on
+[LRCLIB](https://lrclib.net), a free lyrics database, with the song's title and artist (nothing else is sent; turn it
+off in Settings > General), then times each word on the vocals with [stable-ts](https://github.com/jianfch/stable-ts).
+When LRCLIB doesn't have the song, Whisper hears the words in the vocals, on your computer. The first time downloads
+the Whisper model (about 1.6 GB). With an NVIDIA card it runs on CUDA and takes well under a minute; without one, a
+few minutes. Song > Find Lyrics Again (Ctrl+Alt+L) starts over.
+
+**Capo.** The Capo button in the toolbar puts one on fret 1 to 11, and Song > Raise Capo and Lower Capo
+(Ctrl+Alt+↑ and Ctrl+Alt+↓) move it a fret at a time (Ctrl+Alt+0: no capo). Every chord you see, over the lyrics, in
+the chord lane, in the editor and in the PDF, is then the shape you play: with a capo on 3, an E♭ shows as C. The
+shapes are spelled in the key they make, and each song keeps its own capo. The chords found in the song
+(`chords.json`) don't change.
+
+**Correct the lyrics and chords.** Edit in the toolbar, or Song > Edit Lyrics and Chords (Ctrl+Alt+E). Click a chord
+to rename or delete it, move it with ← and → (Ctrl+Alt+← and Ctrl+Alt+→), or drag it over any letter, past the end of
+a line, or before the first one; + adds one. Click a line to type in it: Return cuts it in two, Backspace at its
+start joins it to the line above, and the chords go with their words. Save (Ctrl+S) keeps the changes at once;
+leaving with changes asks first. Revert to Original (Ctrl+Alt+Shift+E) puts back the words, the chord positions, or
+both, as they were found.
+
+![The lyrics being edited: a hint on clicking and dragging, each chord in a small button above its letter, + after each line, and Cancel and Save in the toolbar](docs/screenshots/lyrics-edit.png)
+
+**Lyrics and chords as a PDF.** File > Export Lyrics as PDF (Ctrl+Shift+E, or PDF in the toolbar) shows the pages
+beside their options: one or two columns, the font size, bold chords, the top and bottom margins, and Letter or A4
+(as your region by default). Ctrl+- and Ctrl++ zoom the preview, Ctrl+0 shows a whole page. Every chord is over its
+letter, and the PDF prints the capo under the title.
+
+<img alt="Page 1 of a lyrics PDF: the title, the artist and Capo 3 on top, then two columns of lyrics with each chord in bold over its word" src="docs/screenshots/lyrics-pdf.png" width="480">
+
+## Presets
+
+| Preset | Tracks | Models | Download on first use |
+|---|---|---|---|
+| Fast | 6: vocals, drums, bass, guitar, piano, other | HTDemucs 6s | 55 MB |
+| Standard | 6: the same, with better vocals | BS-RoFormer, then HTDemucs 6s on the instrumental | 695 MB |
+| Maximum | 12: lead vocals, backing vocals, kick, snare, toms, hi-hat, ride, crash, bass, guitar, piano, other | BS-RoFormer, Mel-RoFormer Karaoke, HTDemucs 6s, MDX23C DrumSep | 2 GB |
+
+The models run on an NVIDIA card with CUDA when there is one (the app installs PyTorch for CUDA when it finds
+`nvidia-smi`), on the Apple GPU on a Mac, and on the processor otherwise, which is much slower with Standard and
+Maximum.
 
 ## Install
 
-Download the installer for your system from the [releases](https://github.com/tleveque23/separatronRust/releases):
-`Separatron-<version>-windows-x64-setup.exe` (Windows 10/11), `separatron_<version>_<amd64|arm64>.deb` (Ubuntu, Debian),
-`separatron-<version>-1.<x86_64|aarch64>.rpm` (Fedora, openSUSE), `Separatron-<version>-<arch>.AppImage` (other Linux),
-`Separatron-<version>-macos-arm64.zip` (macOS, Apple silicon).
-Each one ships uv and the Python workers; the app installs Python and the models on first use.
+Download the file for your system from the [latest release](https://github.com/tleveque23/separatronRust/releases/latest).
 
-## Release
+| System | File | How |
+|---|---|---|
+| Windows 10 and 11 (64-bit) | `Separatron-<version>-windows-x64-setup.exe` | Run it. It installs for you only, in `%LOCALAPPDATA%\Programs\Separatron`, with no administrator rights, and adds Separatron to the Start menu. The installer isn't signed: SmartScreen warns the first time (More info, then Run anyway). |
+| Windows, without installing | `Separatron-<version>-windows-x64.zip` | Unzip it anywhere and run `separatron.exe`. Keep `uv.exe` and `worker\` beside it. |
+| Ubuntu, Debian, Mint… (22.04 or newer) | `separatron_<version>_amd64.deb` (x86_64) or `separatron_<version>_arm64.deb` (ARM) | `sudo apt install ./separatron_<version>_<arch>.deb` |
+| Fedora, openSUSE and other RPM systems | `separatron-<version>-1.x86_64.rpm` or `separatron-<version>-1.aarch64.rpm` | `sudo dnf install ./separatron-<version>-1.<arch>.rpm` |
+| Any other Linux (glibc 2.35 or newer) | `Separatron-<version>-x86_64.AppImage` or `Separatron-<version>-aarch64.AppImage` | `chmod +x Separatron-*.AppImage`, then run it. |
+| macOS on Apple silicon | `Separatron-<version>-macos-arm64.zip` | Unzip it and move Separatron to Applications. It is signed ad hoc, not notarized: the first time, right-click the app and choose Open. |
 
-Set the version in `Cargo.toml`, write `docs/release-notes/v<version>.md`, then push the tag `v<version>`:
-`.github/workflows/release.yml` builds the packages on Windows, Linux and macOS and publishes the release.
-To build one by hand: `packaging/linux/build.sh`, `packaging\windows\build.ps1` (Inno Setup 6),
-`packaging/macos/bundle.sh`.
+`SHA256SUMS.txt` in the release has the checksum of each file. Installing a new version over the old one keeps your
+library, the engine and the models.
 
-## Build
+**The engine.** Each package brings [uv](https://github.com/astral-sh/uv) and the Python workers. On the first
+separation (or ahead of time in Settings > Engine), the app installs its engine with uv: Python 3.12, PyTorch (for
+CUDA with an NVIDIA driver, else for the processor), [audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
+lv-chordia, stable-ts and FFmpeg (from imageio-ffmpeg). That takes an internet connection, a few minutes, and about
+1 GB (several GB with CUDA). Then each preset downloads its models the first time. Nothing else to install: no Python,
+no FFmpeg, no compiler (on Linux ARM, the package brings a prebuilt diffq wheel).
+
+On Linux the app needs ALSA for the sound and X11 or Wayland; the `.deb` and `.rpm` pull in what they need.
+
+## Where the data lives
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Separatron` |
+| Linux | `~/.local/share/separatron` |
+| macOS | `~/Library/Application Support/Separatron` |
+
+- `Separatron.sqlite`: the library (songs, tracks, playlists), and `settings.json` beside it.
+- `songs/<id>/`: the original file, the tracks as FLAC, the waveform cache, the chords (`chords.json`) and the lyrics
+  (`lyrics.json`). The song folders are the same as the Mac app's.
+- `runtime/`: the Python engine. `models/`: the downloaded models (delete them in Settings > Engine).
+
+A deleted song is set aside until you undo or delete another one, then goes to the system trash.
+
+## Keyboard shortcuts
+
+Every action is also in the menu bar of the window, with its shortcut. On a Mac, Ctrl is ⌘ and Alt is ⌥.
+
+| Action | Shortcut |
+|---|---|
+| Import | Ctrl+O |
+| New playlist / add songs to it / remove from it | Ctrl+N / Ctrl+Shift+A / Ctrl+Alt+Delete |
+| Export / export the lyrics as a PDF | Ctrl+E / Ctrl+Shift+E |
+| Find | Ctrl+F |
+| Delete song / undo | Delete / Ctrl+Z |
+| Show in folder | Ctrl+Shift+R |
+| Separate / cancel | Ctrl+Enter / Ctrl+. |
+| Play / pause | Space |
+| Go to start / back 5 s / forward 5 s | Ctrl+← / ← / → |
+| Loop | Ctrl+L |
+| Slower / faster / normal speed | Ctrl+[ / Ctrl+] / Ctrl+0 |
+| Louder / softer | Ctrl+↑ / Ctrl+↓ |
+| Previous / next track | Alt+↑ / Alt+↓ |
+| Chosen track on or off / solo | M / S |
+| All tracks off / on | Ctrl+Alt+Shift+M / Ctrl+Shift+M |
+| Show or hide the drum parts | Ctrl+Shift+D |
+| Zoom in / out | Ctrl++ / Ctrl+- |
+| Tracks / lyrics / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+T |
+| Show the chords | Ctrl+Shift+K |
+| Find the chords / the lyrics again | Ctrl+Alt+K / Ctrl+Alt+L |
+| Raise / lower / remove the capo | Ctrl+Alt+↑ / Ctrl+Alt+↓ / Ctrl+Alt+0 |
+| Edit the lyrics and chords / save / cancel | Ctrl+Alt+E / Ctrl+S / Ctrl+Alt+. |
+| Move the chosen chord | Ctrl+Alt+← / Ctrl+Alt+→ |
+| Revert to the original lyrics and chords | Ctrl+Alt+Shift+E |
+| Library column / inspector | Ctrl+Alt+S / Ctrl+I |
+| Settings / quit | Ctrl+, / Ctrl+Q |
+
+## Known limits
+
+- `.m4a` files don't separate yet (librosa 1.0.1 no longer reads them): convert the song to WAV, FLAC or MP3 first.
+- Without an NVIDIA card (or a Mac), Standard and Maximum and the lyrics take a while: everything runs on the processor.
+
+## Build from source
+
+You need [Rust](https://rustup.rs) (stable) and, for the separation, [uv](https://github.com/astral-sh/uv) on your
+`PATH` (or in `~/.local/bin`).
 
 ```sh
-cargo test                       # the core's tests
-cargo run -p separatron-app      # the window
+git clone https://github.com/tleveque23/separatronRust.git
+cd separatronRust
+cargo run --release -p separatron-app
 ```
 
-On Linux, the window needs the usual desktop libraries (`libxkbcommon-x11`, Wayland or X11).
+- **Linux**: the ALSA headers and a C++ compiler: `sudo apt install build-essential libasound2-dev pkg-config`
+  (Fedora: `sudo dnf install gcc-c++ alsa-lib-devel`).
+- **Windows**: the Visual Studio Build Tools (Desktop development with C++).
+- **macOS**: Xcode or its command line tools.
 
-## Français
+The app finds the Python workers in `worker/` beside the sources. Check a change with:
 
-Le portage de Separatron en Rust, avec une interface native (iced), pour Windows et Linux (et macOS).
-Les modèles d'IA restent dans les workers Python de l'app d'origine (`worker/`).
+```sh
+cargo fmt
+cargo clippy --all-targets      # no warnings
+cargo test
+```
 
-- `crates/separatron-core` : la logique de `SeparatronKit` (préréglages, protocole des workers, accords,
-  paroles et leur éditeur, feuille imprimée, crêtes, ligne de temps, règles du mixeur, noms de fichiers),
-  avec tous ses tests.
-- `crates/separatron-app` : une première fenêtre iced.
+To try the screens without real songs, seed a test library (made-up tracks, chords and lyrics, and a capo on 3 for
+the 12-track song), then open it. The library must be in the temp folder, so your own library is never touched:
 
-`cargo test` lance les tests, `cargo run -p separatron-app` ouvre la fenêtre.
+```sh
+SEPARATRON_LIBRARY=/tmp/seed/Separatron.sqlite cargo run -p separatron-library --example seed_library -- 3
+SEPARATRON_LIBRARY=/tmp/seed/Separatron.sqlite cargo run --release -p separatron-app
+```
 
-Pour installer l'app, télécharger le fichier de son système dans les
-[versions publiées](https://github.com/tleveque23/separatronRust/releases) : l'installateur Windows, le `.deb`,
-le `.rpm` ou l'AppImage pour Linux (x86_64 ou ARM), le `.zip` pour macOS.
+`crates/separatron-library/examples/import_song.rs` copies a real song folder into a test library the same way.
+`SEPARATRON_RUNTIME=/tmp/<folder>` tries a first engine install without touching yours.
+
+### Packages
+
+- Linux: `packaging/linux/build.sh [deb] [rpm] [appimage]` (for this computer's processor; `UV=<uv>`,
+  `APPIMAGETOOL=<appimagetool>`).
+- Windows: `packaging\windows\build.ps1` (Inno Setup 6).
+- macOS: `packaging/macos/bundle.sh [--open]` builds `dist/Separatron.app`.
+- Release: set the version in `Cargo.toml`, write `docs/release-notes/v<version>.md`, merge, then push the tag
+  `v<version>`. `.github/workflows/release.yml` builds the packages on Windows, Linux (x86_64 and ARM) and macOS
+  and publishes the release with `SHA256SUMS.txt`.
+
+## How it is made
+
+```text
+crates/separatron-core/      rules and data logic, no UI (port of the Mac app's SeparatronKit, with its tests)
+crates/separatron-engine/    installs the engine with uv, runs the workers one song at a time, LRCLIB
+crates/separatron-library/   the library in SQLite (rusqlite, bundled)
+crates/separatron-audio/     decoding (symphonia), playback (cpal), time stretch, export
+crates/separatron-app/       the iced app: screens, menus, settings, English and French
+worker/                      the Python workers: separation, chords, lyrics
+packaging/                   Windows, Linux and macOS packages
+```
+
+The app sends each worker a JSON job on stdin and reads JSON events on stdout, one per line, like the Mac app.
+
+## Licenses
+
+Separatron builds on audio-separator, Demucs, lv-chordia, stable-ts and OpenAI Whisper (MIT). Some community models,
+such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
+other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
+[uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0); the engine installs FFmpeg (LGPL or GPL) from PyPI, which is
+not part of the app. The app bundles [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
+(MIT), the [Inter](https://rsms.me/inter/) font (OFL) and [Lucide](https://lucide.dev) icons (ISC).
+
+The screenshots were taken on Linux with the seed library: the songs' titles are real, their tracks, chords and lyrics
+are made up.
+
+---
+
+<a id="français"></a>
+
+# Separatron (Rust, français)
+
+[English version above](#separatron-rust)
+
+Separatron sépare un morceau en pistes (voix, chœurs, batterie, basse, guitare, piano…), puis les fait jouer ensemble
+avec, pour chaque piste, sa forme d'onde, son volume, son panoramique et un interrupteur, les accords pendant la
+lecture, et les paroles avec leurs accords. Tout se passe sur votre ordinateur, sans service en ligne.
+
+C'est le portage de [Separatron pour Mac](https://github.com/tleveque23/separatron) en Rust, avec une interface native
+([iced](https://iced.rs)), pour **Windows et Linux** (et macOS). L'app est en français et en anglais : elle suit la
+langue du système, ou celle choisie dans Réglages > Général.
+
+![Un morceau séparé en 12 pistes, sous Linux : la barre de lecture en haut, puis chaque piste avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde, les parties de batterie dans le groupe Batterie ouvert, et la bande d'accords en bas, avec un capo en case 3](docs/screenshots/fr/tracks.png)
+
+## Ce que fait l'app
+
+- **Bibliothèque** : importez des fichiers audio (MP3, WAV, AIFF, FLAC, CAF ; le M4A s'importe mais ne se sépare pas encore) avec Fichier > Importer ou en les
+  glissant sur la fenêtre. Une feuille demande le titre, l'artiste (les artistes de la bibliothèque sont proposés) et
+  le préréglage de séparation. On modifie le titre, l'artiste et les notes dans l'inspecteur, on cherche, et on
+  supprime (avec annulation).
+- **Listes de lecture** dans la barre latérale. Un morceau peut être dans plusieurs listes. La colonne de la
+  bibliothèque se masque (Ctrl+Alt+S).
+- **Séparation** avec trois préréglages, un morceau à la fois, avec la progression de chaque étape et l'annulation.
+- **Lecteur multipiste** : volume, panoramique, interrupteur (M) et solo (S) pour chaque piste, tout activer ou tout
+  désactiver, volume général, boucle, et vitesse de 50 % à 150 % sans changer la hauteur. Un clic ou un glissement
+  dans la règle ou une forme d'onde déplace la tête de lecture ; Maj+molette fait défiler, Ctrl+molette zoome. Les
+  parties de batterie se replient dans une rangée Batterie.
+- **Accords** sous les pistes (Présentation > Afficher les accords, Ctrl+Maj+K), trouvés sur votre ordinateur par
+  lv-chordia après chaque séparation. Un clic sur un accord y amène la lecture.
+- **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E).
+- **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
+  sortie audio, moteur et modèles.
+
+## Paroles et accords
+
+Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
+
+![Le mode paroles avec un capo en case 3 : chaque ligne avec les formes d'accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, et en bas le lecteur à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
+
+- **Les paroles prennent toute la vue**, avec chaque accord au-dessus du mot chanté quand il commence. La ligne chantée
+  s'allume mot par mot et la vue la suit. Un clic sur une ligne lance la lecture à cet endroit.
+- **En bas**, le lecteur est à côté de la bande d'accords. Le bouton Pistes (Ctrl+T) ouvre chaque piste avec son
+  interrupteur, son bouton solo et son volume par-dessus les paroles.
+
+![Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, les parties de batterie dans leur groupe, et Tout désactiver et Tout activer](docs/screenshots/fr/lyrics-tracks.png)
+
+**D'où viennent les paroles.** La première fois qu'on ouvre les paroles d'un morceau, l'app cherche le texte sur
+[LRCLIB](https://lrclib.net) avec le titre et l'artiste (rien d'autre n'est envoyé ; on peut couper cette recherche dans
+Réglages > Général), puis cale chaque mot sur la voix avec stable-ts. Quand LRCLIB n'a pas le morceau, Whisper
+reconnaît les mots dans la voix, sur votre ordinateur. La première fois, l'app télécharge le modèle Whisper (environ
+1,6 Go). Avec une carte NVIDIA, il tourne sur CUDA en bien moins d'une minute ; sans elle, en quelques minutes.
+
+**Capo.** Le bouton Capo de la barre d'outils en met un sur la case 1 à 11, et Morceau > Monter le capo et Descendre le
+capo (Ctrl+Alt+↑ et Ctrl+Alt+↓) le déplacent d'une case (Ctrl+Alt+0 : sans capo). Chaque accord affiché, sur les
+paroles, dans la bande d'accords, dans l'éditeur et dans le PDF, est alors la forme à jouer : avec un capo en case 3,
+un E♭ s'affiche C. Chaque morceau garde son capo, et `chords.json` garde les accords tels qu'ils sonnent.
+
+**Corriger les paroles et les accords.** Modifier dans la barre d'outils, ou Morceau > Modifier les paroles et les
+accords (Ctrl+Alt+E). Un clic sur un accord le renomme, le supprime ou le déplace avec ← et → ; on le glisse aussi sur
+n'importe quelle lettre, après la fin d'une ligne ou avant la première ; + en ajoute un. Un clic sur une ligne permet
+d'y taper : Retour la coupe en deux, Retour arrière à son début la joint à la ligne du dessus, et les accords suivent
+leurs mots. Enregistrer (Ctrl+S) ; quitter avec des modifications demande d'abord. Revenir à l'original
+(Ctrl+Alt+Maj+E) remet les mots, la position des accords, ou les deux.
+
+![Les paroles en cours de modification : une aide sur les clics et le glisser, chaque accord dans un petit bouton au-dessus de sa lettre, un + après chaque ligne, et Annuler et Enregistrer dans la barre d'outils](docs/screenshots/fr/lyrics-edit.png)
+
+**Les paroles et les accords en PDF.** Fichier > Exporter les paroles en PDF (Ctrl+Maj+E, ou PDF dans la barre d'outils)
+montre les pages à côté de leurs options : une ou deux colonnes, taille de la police, accords en gras, marges du haut
+et du bas, Lettre ou A4. Chaque accord est au-dessus de sa lettre, et le PDF indique le capo sous le titre.
+
+## Installer
+
+Téléchargez le fichier de votre système dans la [dernière version](https://github.com/tleveque23/separatronRust/releases/latest).
+
+| Système | Fichier | Comment |
+|---|---|---|
+| Windows 10 et 11 (64 bits) | `Separatron-<version>-windows-x64-setup.exe` | Le lancer. Il installe pour vous seul, dans `%LOCALAPPDATA%\Programs\Separatron`, sans droits d'administrateur. L'installateur n'est pas signé : SmartScreen avertit la première fois (Informations complémentaires, puis Exécuter quand même). |
+| Windows, sans installer | `Separatron-<version>-windows-x64.zip` | Le décompresser et lancer `separatron.exe` (garder `uv.exe` et `worker\` à côté). |
+| Ubuntu, Debian, Mint… (22.04 ou plus récent) | `separatron_<version>_amd64.deb` (x86_64) ou `_arm64.deb` (ARM) | `sudo apt install ./separatron_<version>_<arch>.deb` |
+| Fedora, openSUSE et autres RPM | `separatron-<version>-1.x86_64.rpm` ou `.aarch64.rpm` | `sudo dnf install ./separatron-<version>-1.<arch>.rpm` |
+| Autres Linux (glibc 2.35 ou plus récent) | `Separatron-<version>-x86_64.AppImage` ou `-aarch64.AppImage` | `chmod +x Separatron-*.AppImage`, puis le lancer. |
+| macOS sur Apple Silicon | `Separatron-<version>-macos-arm64.zip` | Le décompresser et mettre Separatron dans Applications. Signée ad hoc, non notarisée : la première fois, clic droit sur l'app, puis Ouvrir. |
+
+Installer une nouvelle version par-dessus l'ancienne garde la bibliothèque, le moteur et les modèles.
+
+**Le moteur.** Chaque paquet contient uv et les workers Python. À la première séparation (ou à l'avance dans
+Réglages > Moteur), l'app installe son moteur avec uv : Python 3.12, PyTorch (pour CUDA avec un pilote NVIDIA, sinon
+pour le processeur), audio-separator, lv-chordia, stable-ts et FFmpeg. Il faut une connexion Internet, quelques minutes
+et environ 1 Go (plusieurs Go avec CUDA). Chaque préréglage télécharge ensuite ses modèles la première fois. Rien
+d'autre à installer.
+
+Les données sont dans `%LOCALAPPDATA%\Separatron` (Windows), `~/.local/share/separatron` (Linux) ou
+`~/Library/Application Support/Separatron` (macOS) ; les dossiers des morceaux sont les mêmes que ceux de l'app pour Mac.
+
+## Limites connues
+
+- Les fichiers `.m4a` ne se séparent pas encore : convertir le morceau en WAV, FLAC ou MP3 avant de l'importer.
+- Sans carte NVIDIA (ou un Mac), Standard, Maximum et les paroles prennent du temps : tout tourne sur le processeur.
+
+## Compiler à partir des sources
+
+Il faut [Rust](https://rustup.rs) et, pour la séparation, [uv](https://github.com/astral-sh/uv) dans le `PATH`.
+Sous Linux, aussi `build-essential libasound2-dev pkg-config` (Fedora : `gcc-c++ alsa-lib-devel`) ; sous Windows, les
+Build Tools de Visual Studio.
+
+```sh
+git clone https://github.com/tleveque23/separatronRust.git
+cd separatronRust
+cargo run --release -p separatron-app
+```
+
+`cargo fmt`, `cargo clippy --all-targets` et `cargo test` vérifient un changement. La bibliothèque d'exemple
+(`seed_library`, voir plus haut) montre les écrans sans vrais morceaux, sans toucher à votre bibliothèque. Les paquets
+se construisent avec `packaging/` ; une version se publie en poussant le tag `v<version>`.
