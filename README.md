@@ -2,6 +2,8 @@
 
 [Version française plus bas](#français)
 
+> **On a Mac?** There is an optimized macOS-only version, in Swift and SwiftUI, with the AI models on the Apple Silicon GPU: [Separatron for the Mac](https://github.com/tleveque23/separatron).
+
 Separatron splits a song into tracks (vocals, backing vocals, drums, bass, guitar, piano…), then plays them back
 together with a waveform, volume, pan, and an on/off switch for each track, the chords as the song plays, and the
 lyrics with their chords. Everything runs on your computer, with no online service.
@@ -240,6 +242,8 @@ are made up.
 # Separatron (Rust, français)
 
 [English version above](#separatron-rust)
+
+> **Sur Mac ?** Il existe une version optimisée pour macOS seulement, en Swift et SwiftUI, avec les modèles d'IA sur le processeur graphique Apple Silicon : [Separatron pour Mac](https://github.com/tleveque23/separatron).
 
 Separatron sépare un morceau en pistes (voix, chœurs, batterie, basse, guitare, piano…), puis les fait jouer ensemble
 avec, pour chaque piste, sa forme d'onde, son volume, son panoramique et un interrupteur, les accords pendant la
