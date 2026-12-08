@@ -155,6 +155,10 @@ pub struct App {
     lyrics_viewport: Option<(f32, f32)>,
     /// The row of the lyrics last scrolled to.
     followed_row: Option<usize>,
+    /// The first line on screen in the lyrics, counted from the first sung line: the editor opens there.
+    lyrics_top: Option<(Uuid, usize)>,
+    /// The first line on screen in the editor: the lyrics come back there.
+    editor_top: Option<(Uuid, usize)>,
     /// Chords and lyrics already asked for this session, so a failure isn't retried on its own.
     asked: HashSet<(Analysis, Uuid)>,
     /// The format of the last export.
@@ -402,6 +406,8 @@ impl App {
             texts: SongTexts::default(),
             lyrics_viewport: None,
             followed_row: None,
+            lyrics_top: None,
+            editor_top: None,
             asked: HashSet::new(),
             export_format: settings.export_format,
             pdf_options: settings.pdf_options(),
@@ -926,7 +932,21 @@ impl App {
                 self.queue.find_lyrics(id);
             }
             Message::LyricsScrolled(viewport) => {
-                self.lyrics_viewport = Some((viewport.bounds().height, viewport.content_bounds().height));
+                let sizes = (viewport.bounds().height, viewport.content_bounds().height);
+                self.lyrics_viewport = Some(sizes);
+                let Some(song) = self.selection else { return Task::none() };
+                // Back from the editor: the first line it showed goes to the top.
+                if let Some((edited, line)) = self.editor_top.take()
+                    && edited == song
+                    && line > 0
+                    && let Some(y) = self.texts.offset_of_line(line, sizes)
+                {
+                    return iced::widget::operation::scroll_to(
+                        lyrics_view::LYRICS_SCROLL,
+                        iced::widget::scrollable::AbsoluteOffset { x: None, y: Some(y) },
+                    );
+                }
+                self.lyrics_top = self.texts.line_at(viewport.absolute_offset().y, sizes).map(|line| (song, line));
             }
             Message::Key(event) => return self.key(event),
         }
