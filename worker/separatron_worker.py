@@ -187,6 +187,42 @@ def run_step(spec):
     return tracks
 
 
+def ffmpeg():
+    """The FFmpeg the engine installed (imageio-ffmpeg), else one on the PATH."""
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        pass
+    folder = os.path.dirname(sys.executable)
+    for name in ("ffmpeg", "ffmpeg.exe"):
+        if os.path.exists(os.path.join(folder, name)):
+            return os.path.join(folder, name)
+    return shutil.which("ffmpeg") or "ffmpeg"
+
+
+def readable_source(path, work):
+    """The song as a file the models can read. audio-separator loads it with librosa,
+    which reads only what libsndfile reads (WAV, FLAC, AIFF, MP3, Ogg): an .m4a file
+    (AAC or Apple Lossless) is first decoded to a WAV file with FFmpeg."""
+    try:
+        import soundfile
+        soundfile.info(path)
+        return path
+    except Exception:
+        pass
+    target = os.path.join(work, "source.wav")
+    result = subprocess.run(
+        [ffmpeg(), "-nostdin", "-v", "error", "-y", "-i", path,
+         "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", target],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    )
+    if result.returncode != 0 or not os.path.exists(target):
+        detail = (result.stderr or "").strip().splitlines()[-3:]
+        raise RuntimeError("Couldn't read this audio file.\n" + "\n".join(detail))
+    return target
+
+
 def run(job):
     started = time.monotonic()
     work, stems_dir, model_dir = job["workDir"], job["stemsDir"], job["modelDir"]
@@ -194,6 +230,7 @@ def run(job):
     os.makedirs(work)
     os.makedirs(stems_dir, exist_ok=True)
     os.makedirs(model_dir, exist_ok=True)
+    source = readable_source(job["input"], work)
 
     tracks = {}
     steps = job["steps"]
@@ -202,7 +239,7 @@ def run(job):
         if not os.path.exists(os.path.join(model_dir, step["model"])):
             emit(event="downloading", model=step["model"])
         spec = {
-            "source": job["input"] if step.get("input") is None else tracks[step["input"]],
+            "source": source if step.get("input") is None else tracks[step["input"]],
             "out": os.path.join(work, f"step{index}"),
             "modelDir": model_dir,
             "model": step["model"],

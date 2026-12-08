@@ -160,7 +160,6 @@ Every action is also in the menu bar of the window, with its shortcut. On a Mac,
 
 ## Known limits
 
-- `.m4a` files don't separate yet (librosa 1.0.1 no longer reads them): convert the song to WAV, FLAC or MP3 first.
 - Without an NVIDIA card (or a Mac), Standard and Maximum and the lyrics take a while: everything runs on the processor.
 
 ## Build from source
@@ -334,7 +333,6 @@ Les données sont dans `%LOCALAPPDATA%\Separatron` (Windows), `~/.local/share/se
 
 ## Limites connues
 
-- Les fichiers `.m4a` ne se séparent pas encore : convertir le morceau en WAV, FLAC ou MP3 avant de l'importer.
 - Sans carte NVIDIA (ou un Mac), Standard, Maximum et les paroles prennent du temps : tout tourne sur le processeur.
 
 ## Compiler à partir des sources
