@@ -36,10 +36,21 @@ async fn a_missing_script_is_an_error() {
     assert!(matches!(result, Err(EngineError::WorkerMissing(path)) if path.ends_with("separatron_chords.py")));
 }
 
+#[tokio::test]
+async fn the_downloader_is_installed_with_uv() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = runtime(root.path(), root.path().to_path_buf()).with_uv(None);
+    let cancel = CancellationToken::new();
+    assert_eq!(engine.downloader_version(&cancel).await, None);
+    assert_eq!(engine.downloader_updated(), None);
+    let error = engine.ensure_downloader(&cancel).await.unwrap_err();
+    assert!(matches!(error, EngineError::ToolMissing { tool: "uv", .. }));
+}
+
 #[test]
 fn the_workers_are_found_in_the_repository() {
     let folder = separatron_engine::runtime::locate_worker_dir();
-    for script in [WorkerScript::Separation, WorkerScript::Chords, WorkerScript::Lyrics] {
+    for script in [WorkerScript::Separation, WorkerScript::Chords, WorkerScript::Lyrics, WorkerScript::Download] {
         assert!(folder.join(script.file_name()).is_file(), "{}", script.file_name());
     }
 }

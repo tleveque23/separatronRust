@@ -3,6 +3,8 @@
 //!
 //!   SEPARATRON_TEST_RUNTIME=/tmp/sep-runtime [SEPARATRON_TEST_AUDIO=song.mp3] \
 //!     cargo test -p separatron-engine --test real_engine -- --ignored --nocapture
+//!
+//! With SEPARATRON_TEST_YOUTUBE=<song link>, it also installs yt-dlp and downloads that song.
 
 use separatron_core::{SeparationPreset, SongFolder, WorkerEvent, WorkerJob};
 use separatron_engine::{EnginePaths, EngineRuntime, EngineStatus, Target};
@@ -21,6 +23,33 @@ async fn installs_the_engine_and_separates_a_song() {
         panic!("{error}");
     }
     assert_eq!(engine.status(), EngineStatus::Ready);
+
+    if let Ok(link) = std::env::var("SEPARATRON_TEST_YOUTUBE") {
+        let url = separatron_core::MediaLink::youtube(&link).expect("a YouTube song link");
+        if let Err(error) = engine.ensure_downloader(&cancel).await {
+            panic!("{error}");
+        }
+        println!("yt-dlp {:?}", engine.downloader_version(&cancel).await);
+        let out = root.join("download");
+        let _ = std::fs::remove_dir_all(&out);
+        let job = separatron_core::DownloadJob::new(&url, &out, separatron_core::CookieBrowser::None);
+        let mut done = None;
+        let output = engine
+            .run_download(
+                &job,
+                |event| {
+                    println!("{event:?}");
+                    if let separatron_core::DownloadEvent::Done { path } = event {
+                        done = Some(PathBuf::from(path));
+                    }
+                },
+                &cancel,
+            )
+            .await
+            .unwrap();
+        assert!(output.success(), "{}", output.error_tail);
+        assert!(done.is_some_and(|path| path.is_file()));
+    }
 
     let Some(audio) = std::env::var_os("SEPARATRON_TEST_AUDIO").map(PathBuf::from) else { return };
     let extension = audio.extension().unwrap().to_string_lossy().into_owned();

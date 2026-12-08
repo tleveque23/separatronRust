@@ -165,7 +165,7 @@ impl App {
             match self.page {
                 Page::All => (
                     t("No Songs"),
-                    t("Drag audio files here, or import them."),
+                    t("Drag audio files here, import them, or paste a YouTube link (Ctrl/⌘ Shift O)."),
                     Some((t("Import…"), Message::ChooseFiles)),
                 ),
                 Page::Playlist(id) => (
