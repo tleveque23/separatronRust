@@ -35,6 +35,8 @@ pub enum Dialog {
     LeaveEdit(Box<crate::Message>),
     Settings(Box<crate::settings::SettingsState>),
     YouTube(Box<crate::youtube_sheet::YouTubeState>),
+    /// A newer version is out on GitHub.
+    Update(separatron_engine::updates::Release),
 }
 
 impl Dialog {
@@ -99,6 +101,26 @@ impl App {
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::YouTube(state) => self.youtube_sheet(state),
+            Dialog::Update(release) => sheet(
+                column![
+                    text(crate::tr!(
+                        "Separatron {version} is available",
+                        version = release.tag.trim_start_matches(['v', 'V'])
+                    ))
+                    .size(size::HEADLINE),
+                    text(crate::tr!(
+                        "You have version {installed}. Download the new one from its page on GitHub.",
+                        installed = env!("CARGO_PKG_VERSION")
+                    ))
+                    .style(style::secondary_text),
+                    buttons(
+                        Some((t("Later"), Message::CloseDialog)),
+                        (t("Download"), Some(Message::OpenRelease(release.page.clone())))
+                    ),
+                ]
+                .spacing(space::MD)
+                .into(),
+            ),
             Dialog::Alert { title, message } => sheet(
                 column![
                     text(title.as_str()).size(size::HEADLINE),

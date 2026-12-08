@@ -85,6 +85,8 @@ struct State {
     hovered: Option<(usize, usize)>,
     hovered_chip: Option<ChordId>,
     press: Option<Press>,
+    /// Where each line starts, as last told to the app.
+    published: Vec<f32>,
 }
 
 /// A chord pressed, and dragged once it has moved.
@@ -520,6 +522,14 @@ impl Widget<Message, Theme, iced::Renderer> for Lines<'_> {
         let state = tree.state.downcast_mut::<State>();
         let point = cursor.position().map(|point| point - origin);
         match event {
+            Event::Window(iced::window::Event::RedrawRequested(_)) => {
+                // The app keeps the editor where the lyrics were, and the lyrics where the editor was.
+                let tops: Vec<f32> = state.geo.rows.iter().map(|row| bounds.y + row.top).collect();
+                if tops != state.published {
+                    state.published.clone_from(&tops);
+                    shell.publish(editor_message(EditorMessage::LineTops(tops)));
+                }
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let (Some(press), Some(point)) = (state.press.as_mut(), point) {
                     press.at = point;

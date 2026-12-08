@@ -30,9 +30,25 @@ pub struct Editing {
     typing: Option<(LineId, text_editor::Content)>,
     /// The chord open under its line, and its name as typed.
     open: Option<(ChordId, String)>,
+    /// The line to bring to the top once the lines are laid out: where the lyrics were.
+    scroll_to: Option<usize>,
+    /// Where each line starts, in the window, and where the scrolled content starts.
+    line_tops: Vec<f32>,
+    content_top: Option<f32>,
 }
 
 impl Editing {
+    /// Opened from the lyrics: the line they showed goes to the top, once the lines are laid out.
+    fn scroll_if_asked(&mut self) -> Task<Message> {
+        let (Some(line), Some(content_top)) = (self.scroll_to, self.content_top) else { return Task::none() };
+        let Some(top) = self.line_tops.get(line) else { return Task::none() };
+        self.scroll_to = None;
+        iced::widget::operation::scroll_to(
+            EDITOR_SCROLL,
+            iced::widget::scrollable::AbsoluteOffset { x: None, y: Some((top - content_top - space::SM).max(0.0)) },
+        )
+    }
+
     /// The words typed go into the draft.
     fn commit(&mut self) {
         let Some((id, content)) = self.typing.take() else { return };
@@ -87,7 +103,13 @@ pub enum EditorMessage {
     Leave {
         save: bool,
     },
+    /// Where each line starts, once laid out.
+    LineTops(Vec<f32>),
+    Scrolled(iced::widget::scrollable::Viewport),
 }
+
+/// The editor's scrollable, to open it where the lyrics were.
+pub const EDITOR_SCROLL: &str = "lyrics-editor";
 
 impl App {
     /// True when the song's lyrics and chords can be edited: both are there and not being found.
@@ -118,7 +140,18 @@ impl App {
                     ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
                 let capo = self.song(id).map_or(0, |song| song.capo);
                 let draft = LyricsDraft::with_capo(&lyrics, &chords.unwrap_or_default(), capo);
-                self.editing = Some(Editing { song: id, draft, typing: None, open: None });
+                // It opens at the first line the lyrics showed.
+                let scroll_to = self.lyrics_top.filter(|(song, line)| *song == id && *line > 0).map(|(_, line)| line);
+                self.editor_top = None;
+                self.editing = Some(Editing {
+                    song: id,
+                    draft,
+                    typing: None,
+                    open: None,
+                    scroll_to,
+                    line_tops: Vec::new(),
+                    content_top: None,
+                });
                 self.detail_mode = crate::DetailMode::Lyrics;
                 return Task::none();
             }
@@ -160,6 +193,23 @@ impl App {
                     self.editing = None;
                 }
                 self.queue.revert(id, parts);
+            }
+            EditorMessage::LineTops(tops) => {
+                let Some(editing) = self.editing.as_mut() else { return Task::none() };
+                editing.line_tops = tops;
+                return editing.scroll_if_asked();
+            }
+            EditorMessage::Scrolled(viewport) => {
+                let Some(editing) = self.editing.as_mut() else { return Task::none() };
+                let content_top = viewport.content_bounds().y;
+                editing.content_top = Some(content_top);
+                // The first line on screen: the lyrics come back there.
+                let offset = viewport.absolute_offset().y;
+                let line = editing.line_tops.iter().position(|top| top - content_top >= offset - 1.0);
+                if let Some(line) = line {
+                    self.editor_top = Some((editing.song, line));
+                }
+                return editing.scroll_if_asked();
             }
             message => {
                 let Some(editing) = self.editing.as_mut() else { return Task::none() };
@@ -240,7 +290,14 @@ impl App {
         let rows = Column::new().spacing(space::XL).push(help).push(body);
         let content = container(rows.max_width(900)).padding(space::SECTION).center_x(Length::Fill);
         // A click outside the words ends the typing.
-        mouse_area(scrollable(content).height(Length::Fill)).on_press(editor(EditorMessage::EndTyping)).into()
+        mouse_area(
+            scrollable(content)
+                .id(EDITOR_SCROLL)
+                .on_scroll(|viewport| editor(EditorMessage::Scrolled(viewport)))
+                .height(Length::Fill),
+        )
+        .on_press(editor(EditorMessage::EndTyping))
+        .into()
     }
 
     /// Revert to Original: the words, the chords, or both, as they were found.

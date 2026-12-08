@@ -10,6 +10,7 @@ pub mod paths;
 pub mod process;
 pub mod queue;
 pub mod runtime;
+pub mod updates;
 
 pub use install::{InstallPlan, NvidiaGpu};
 pub use paths::{Arch, EnginePaths, Platform, Target};

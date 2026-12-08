@@ -116,6 +116,30 @@ impl SongTexts {
         self.rows.iter().position(|row| matches!(row, LyricRow::Line { index, .. } if *index == line))
     }
 
+    /// Lines before the first sung one, which the editor leaves out.
+    fn leading_blanks(&self) -> usize {
+        self.lyrics.as_ref().map_or(0, |file| file.lines.iter().take_while(|line| line.words.is_empty()).count())
+    }
+
+    /// The first sung line at the top of the view, scrolled `offset` down, counted from the first sung
+    /// line as in the editor.
+    pub fn line_at(&self, offset: f32, viewport: (f32, f32)) -> Option<usize> {
+        let ratio = if self.height > 0.0 { viewport.1 / self.height } else { 1.0 };
+        let blanks = self.leading_blanks();
+        self.rows.iter().zip(&self.tops).find_map(|(row, top)| match row {
+            LyricRow::Line { index, .. } if top * ratio >= offset - 1.0 => Some(index.saturating_sub(blanks)),
+            _ => None,
+        })
+    }
+
+    /// How far to scroll so a line, counted as in the editor, is at the top.
+    pub fn offset_of_line(&self, line: usize, viewport: (f32, f32)) -> Option<f32> {
+        let ratio = if self.height > 0.0 { viewport.1 / self.height } else { 1.0 };
+        let line = line + self.leading_blanks();
+        let row = self.rows.iter().position(|row| matches!(row, LyricRow::Line { index, .. } if *index >= line))?;
+        Some((self.tops.get(row)? * ratio - space::SM).max(0.0))
+    }
+
     /// How far to scroll so a row sits a third of the way down.
     pub fn offset_for(&self, row: usize, viewport: Option<(f32, f32)>) -> f32 {
         let top = self.tops.get(row).copied().unwrap_or(0.0);

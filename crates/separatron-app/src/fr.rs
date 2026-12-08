@@ -11,6 +11,13 @@ pub static FRENCH: &[(&str, &str)] = &[
     ),
     ("Revert to Original…", "Revenir à l’original…"),
     ("Cancel", "Annuler"),
+    ("Separatron {version} is available", "Separatron {version} est disponible"),
+    (
+        "You have version {installed}. Download the new one from its page on GitHub.",
+        "Vous avez la version {installed}. Téléchargez la nouvelle sur sa page GitHub.",
+    ),
+    ("Later", "Plus tard"),
+    ("Download", "Télécharger"),
     ("Save", "Enregistrer"),
     ("Edit the lyrics and chords (Ctrl/⌘ Alt E)", "Modifier les paroles et les accords (Ctrl/⌘ Alt E)"),
     (

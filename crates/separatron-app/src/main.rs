@@ -37,7 +37,7 @@ use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
 use pdf_sheet::PdfMessage;
-use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState};
+use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -156,6 +156,10 @@ pub struct App {
     lyrics_viewport: Option<(f32, f32)>,
     /// The row of the lyrics last scrolled to.
     followed_row: Option<usize>,
+    /// The first line on screen in the lyrics, counted from the first sung line: the editor opens there.
+    lyrics_top: Option<(Uuid, usize)>,
+    /// The first line on screen in the editor: the lyrics come back there.
+    editor_top: Option<(Uuid, usize)>,
     /// Chords and lyrics already asked for this session, so a failure isn't retried on its own.
     asked: HashSet<(Analysis, Uuid)>,
     /// The format of the last export.
@@ -273,6 +277,10 @@ pub enum Message {
     SystemTheme(iced::theme::Mode),
     /// Work done that changes nothing on screen.
     Nothing,
+    /// The latest release on GitHub, checked at launch.
+    ReleaseFound(Option<separatron_engine::updates::Release>),
+    /// Opens a release's page, to download it.
+    OpenRelease(String),
 }
 
 impl Separatron {
@@ -347,6 +355,16 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> imp
     async move { handle.await.ok() }
 }
 
+/// At launch, the latest release on GitHub, in the background. Not with a test library
+/// (`SEPARATRON_LIBRARY`), so screenshots and tests never show it.
+fn check_for_update() -> Task<Message> {
+    if std::env::var_os("SEPARATRON_LIBRARY").is_some_and(|value| !value.is_empty()) {
+        return Task::none();
+    }
+    let handle = runtime().spawn(separatron_engine::updates::latest());
+    Task::perform(async move { handle.await.ok().flatten() }, Message::ReleaseFound)
+}
+
 impl App {
     fn new(library: Arc<Library>) -> (Self, Task<Message>) {
         let engine = Arc::new(EngineRuntime::standard());
@@ -407,6 +425,8 @@ impl App {
             texts: SongTexts::default(),
             lyrics_viewport: None,
             followed_row: None,
+            lyrics_top: None,
+            editor_top: None,
             asked: HashSet::new(),
             export_format: settings.export_format,
             pdf_options: settings.pdf_options(),
@@ -423,7 +443,7 @@ impl App {
         app.reload();
         app.read_models();
         let mode = iced::system::theme().map(Message::SystemTheme);
-        (app, Task::batch([check, mode]))
+        (app, Task::batch([check, mode, check_for_update()]))
     }
 
     /// What the queue does on its own, from the settings.
@@ -922,6 +942,19 @@ impl App {
             Message::SoloTrack => self.mixer.solo_selected(&self.library),
             Message::SystemTheme(mode) => self.system_mode = mode,
             Message::Nothing => {}
+            Message::ReleaseFound(release) => {
+                // Said once, and not over another dialog.
+                if let Some(release) = release
+                    && UpdateRules::is_newer(&release.tag, env!("CARGO_PKG_VERSION"))
+                    && self.dialog.is_none()
+                {
+                    self.dialog = Some(Dialog::Update(release));
+                }
+            }
+            Message::OpenRelease(page) => {
+                self.dialog = None;
+                return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
+            }
             Message::DismissError => self.error = None,
             Message::ShowDetail(mode) => {
                 self.detail_mode = mode;
@@ -942,7 +975,21 @@ impl App {
                 self.queue.find_lyrics(id);
             }
             Message::LyricsScrolled(viewport) => {
-                self.lyrics_viewport = Some((viewport.bounds().height, viewport.content_bounds().height));
+                let sizes = (viewport.bounds().height, viewport.content_bounds().height);
+                self.lyrics_viewport = Some(sizes);
+                let Some(song) = self.selection else { return Task::none() };
+                // Back from the editor: the first line it showed goes to the top.
+                if let Some((edited, line)) = self.editor_top.take()
+                    && edited == song
+                    && line > 0
+                    && let Some(y) = self.texts.offset_of_line(line, sizes)
+                {
+                    return iced::widget::operation::scroll_to(
+                        lyrics_view::LYRICS_SCROLL,
+                        iced::widget::scrollable::AbsoluteOffset { x: None, y: Some(y) },
+                    );
+                }
+                self.lyrics_top = self.texts.line_at(viewport.absolute_offset().y, sizes).map(|line| (song, line));
             }
             Message::Key(event) => return self.key(event),
         }
@@ -1092,6 +1139,7 @@ impl App {
                     Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
+                    Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),

@@ -5,7 +5,7 @@ use separatron_core::{LRCLib, LRCLibResult};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-fn client() -> Option<&'static reqwest::Client> {
+pub(crate) fn client() -> Option<&'static reqwest::Client> {
     static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
