@@ -11,6 +11,8 @@ encoding again), and prints one JSON event per line on stdout:
 
     {"event": "info", "title": "...", "artist": "...", "duration": 215.3}
     {"event": "progress", "fraction": 0.42}
+    {"event": "notice", "code": "cookies", "message": "..."}   (the browser's session couldn't be read:
+                                                               downloaded without the account)
     {"event": "converting"}                   (Opus or Vorbis, made a FLAC file)
     {"event": "done", "path": "/tmp/.../<id>.m4a"}
     {"event": "error", "code": "login", "message": "..."}
@@ -134,6 +136,34 @@ def to_flac(path):
     return target
 
 
+def fetch(yt_dlp, url, options):
+    """Downloads the song with these options. Returns the file's path."""
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url, download=False)
+            if info.get("_type") == "playlist":
+                entries = [entry for entry in (info.get("entries") or []) if entry]
+                if not entries:
+                    raise Failed("unavailable", "This playlist has no songs.")
+                info = ydl.extract_info(entries[0].get("url") or entries[0].get("webpage_url"), download=False)
+            title, artist = song_info(info)
+            emit(event="info", title=title, artist=artist, duration=info.get("duration") or 0)
+            info = ydl.process_ie_result(info, download=True)
+            path = None
+            for item in info.get("requested_downloads") or []:
+                path = item.get("filepath") or path
+            path = path or ydl.prepare_filename(info)
+    except Failed:
+        raise
+    except Exception as error:  # yt_dlp.utils.DownloadError, ExtractorError, network errors
+        message = re.sub(r"^ERROR:\s*", "", clean(error)) or type(error).__name__
+        message = re.sub(r"\x1b\[[0-9;]*m", "", message)
+        message = re.sub(r";?\s*please report this issue.*$", "", message, flags=re.IGNORECASE)
+        raise Failed(error_code(message), message)
+
+    return path
+
+
 def run(job):
     try:
         import yt_dlp
@@ -177,27 +207,15 @@ def run(job):
         options["cookiesfrombrowser"] = (browser,)
 
     try:
-        with yt_dlp.YoutubeDL(options) as ydl:
-            info = ydl.extract_info(job["url"], download=False)
-            if info.get("_type") == "playlist":
-                entries = [entry for entry in (info.get("entries") or []) if entry]
-                if not entries:
-                    raise Failed("unavailable", "This playlist has no songs.")
-                info = ydl.extract_info(entries[0].get("url") or entries[0].get("webpage_url"), download=False)
-            title, artist = song_info(info)
-            emit(event="info", title=title, artist=artist, duration=info.get("duration") or 0)
-            info = ydl.process_ie_result(info, download=True)
-            path = None
-            for item in info.get("requested_downloads") or []:
-                path = item.get("filepath") or path
-            path = path or ydl.prepare_filename(info)
-    except Failed:
-        raise
-    except Exception as error:  # yt_dlp.utils.DownloadError, ExtractorError, network errors
-        message = re.sub(r"^ERROR:\s*", "", clean(error)) or type(error).__name__
-        message = re.sub(r"\x1b\[[0-9;]*m", "", message)
-        message = re.sub(r";?\s*please report this issue.*$", "", message, flags=re.IGNORECASE)
-        raise Failed(error_code(message), message)
+        path = fetch(yt_dlp, job["url"], options)
+    except Failed as failure:
+        if failure.code != "cookies" or not browser:
+            raise
+        # The browser's session can't be read (Safari without Full Disk Access, Chrome's locked
+        # cookies on Windows…): the song downloads without the account, and the app says so.
+        emit(event="notice", code="cookies", message=str(failure))
+        options.pop("cookiesfrombrowser", None)
+        path = fetch(yt_dlp, job["url"], options)
 
     if not path or not os.path.exists(path):
         raise Failed("other", "The download left no file.")

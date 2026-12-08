@@ -164,8 +164,10 @@ pub struct App {
     pdf_options: lyrics_pdf::PdfOptions,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
-    /// What is kept between launches, as last saved.
+    /// What is kept between launches, as it is now.
     settings: Settings,
+    /// The settings as last written to the file.
+    saved_settings: Settings,
     settings_file: PathBuf,
     /// Light or dark, as the system is now.
     system_mode: iced::theme::Mode,
@@ -410,6 +412,7 @@ impl App {
             pdf_options: settings.pdf_options(),
             editing: None,
             show_sidebar: settings.show_sidebar,
+            saved_settings: settings.clone(),
             settings,
             settings_file,
             system_mode: iced::theme::Mode::None,
@@ -440,10 +443,12 @@ impl App {
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
         settings.set_pdf_options(&self.pdf_options);
-        if settings != self.settings || !self.settings_file.exists() && settings != Settings::default() {
+        // Settings > General and Engine change `self.settings` itself: compared with the file's.
+        if settings != self.saved_settings || !self.settings_file.exists() && settings != Settings::default() {
             settings.save(&self.settings_file);
-            self.settings = settings;
+            self.saved_settings = settings.clone();
         }
+        self.settings = settings;
     }
 
     fn subscription(&self) -> Subscription<Message> {

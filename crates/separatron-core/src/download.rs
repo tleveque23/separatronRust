@@ -217,6 +217,9 @@ impl DownloadFailure {
         }
     }
 
+    /// Said after a download that went on without the account.
+    pub const WITHOUT_ACCOUNT: &'static str = "Downloaded without your YouTube account: the session of the browser chosen in Settings > Engine couldn’t be read. With Safari, give Separatron Full Disk Access in System Settings > Privacy & Security.";
+
     /// True when a newer yt-dlp may fix it: the download is tried again once after an update.
     pub fn may_be_fixed_by_update(self) -> bool {
         matches!(self, DownloadFailure::Outdated | DownloadFailure::Other)
@@ -233,6 +236,12 @@ pub enum DownloadEvent {
     },
     /// 0...1 of the file downloaded.
     Progress(f64),
+    /// Something to tell once the song is in: `Cookies` when the browser's session couldn't be read and
+    /// the song was downloaded without the account.
+    Notice {
+        failure: DownloadFailure,
+        message: String,
+    },
     /// The stream is being decoded into a FLAC file.
     Converting,
     Done {
@@ -270,6 +279,10 @@ impl DownloadEvent {
                 duration: raw.duration.unwrap_or(0.0),
             },
             "progress" => DownloadEvent::Progress(raw.fraction?.clamp(0.0, 1.0)),
+            "notice" => DownloadEvent::Notice {
+                failure: DownloadFailure::from_code(raw.code.as_deref().unwrap_or("")),
+                message: raw.message.unwrap_or_default(),
+            },
             "converting" => DownloadEvent::Converting,
             "done" => DownloadEvent::Done { path: raw.path? },
             "error" => DownloadEvent::Failed {

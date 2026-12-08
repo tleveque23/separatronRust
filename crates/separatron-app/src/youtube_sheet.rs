@@ -43,6 +43,8 @@ pub struct YouTubeState {
     /// The song's title and artist, once YouTube gave them.
     pub title: String,
     pub artist: String,
+    /// Said once the song is in (downloaded without the account).
+    notice: Option<String>,
     cancel: CancellationToken,
 }
 
@@ -72,6 +74,8 @@ pub enum Update {
         title: String,
         artist: String,
     },
+    /// Downloaded without the account: the browser's session couldn't be read.
+    WithoutAccount,
     /// The file downloaded, and the folder to remove once it is imported.
     Done {
         file: PathBuf,
@@ -108,6 +112,7 @@ impl App {
                 phase: Phase::Editing,
                 title: String::new(),
                 artist: String::new(),
+                notice: None,
                 cancel: CancellationToken::new(),
             })));
             return iced::clipboard::read().map(|text| Message::YouTube(YouTubeMessage::Clipboard(text)));
@@ -148,6 +153,7 @@ impl App {
                     return Task::none();
                 };
                 state.phase = Phase::Preparing("Preparing…");
+                state.notice = None;
                 state.cancel = CancellationToken::new();
                 let job = DownloadJob::new(&url, &download_folder(), self.settings.youtube_browser);
                 return download(Arc::clone(&self.engine), job, state.cancel.clone());
@@ -158,6 +164,7 @@ impl App {
                     state.title = title;
                     state.artist = artist;
                 }
+                Update::WithoutAccount => state.notice = Some(t_str(DownloadFailure::WITHOUT_ACCOUNT)),
                 Update::Failed(failure, detail) => state.phase = Phase::Failed(describe(failure, &detail)),
                 Update::Done { file, folder } => {
                     let file = rename(&file, &state.title);
@@ -170,6 +177,9 @@ impl App {
                     };
                     let draft = ImportDraft { path: file, title, artist: state.artist.clone() };
                     let preset = state.preset;
+                    if let Some(notice) = state.notice.take() {
+                        self.error = Some(notice);
+                    }
                     self.dialog = None;
                     self.importing += 1;
                     let library = Arc::clone(&self.library);
@@ -366,6 +376,7 @@ async fn download_once(
                 DownloadEvent::Info { title, artist, .. } => send(Update::Info { title, artist }),
                 DownloadEvent::Progress(fraction) => send(Update::Phase(Phase::Downloading(fraction))),
                 DownloadEvent::Converting => send(Update::Phase(Phase::Converting)),
+                DownloadEvent::Notice { .. } => send(Update::WithoutAccount),
                 DownloadEvent::Done { path } => done = Some(PathBuf::from(path)),
                 DownloadEvent::Failed { failure, message } => failed = Some((failure, message)),
             },

@@ -369,19 +369,27 @@ pub static FRENCH: &[(&str, &str)] = &[
     ),
     ("The download failed.", "Le téléchargement a échoué."),
     ("No Account", "Aucun compte"),
-    ("YouTube account from", "Compte YouTube de"),
+    ("YouTube account (optional)", "Compte YouTube (facultatif)"),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. On Windows, Chrome keeps its session locked: Firefox works best. Without an account, songs download in the best quality YouTube offers everyone.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Sous Windows, Chrome verrouille sa session : Firefox fonctionne mieux. Sans compte, les morceaux se téléchargent dans la meilleure qualité que YouTube offre à tous.",
+    ),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. To read Safari’s session, give Separatron Full Disk Access in System Settings > Privacy & Security. Without it, songs download without the account.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Pour lire la session de Safari, donnez à Separatron l’accès complet au disque dans Réglages Système > Confidentialité et sécurité. Sans cet accès, les morceaux se téléchargent sans le compte.",
+    ),
+    (
+        "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. Without an account, songs download in the best quality YouTube offers everyone.",
+        "Seulement pour la qualité YouTube Premium et les morceaux qui demandent un compte : choisissez le navigateur où vous êtes connecté à YouTube. Sans compte, les morceaux se téléchargent dans la meilleure qualité que YouTube offre à tous.",
+    ),
+    (
+        "Downloaded without your YouTube account: the session of the browser chosen in Settings > Engine couldn’t be read. With Safari, give Separatron Full Disk Access in System Settings > Privacy & Security.",
+        "Téléchargé sans votre compte YouTube : la session du navigateur choisi dans Réglages > Moteur n’a pas pu être lue. Avec Safari, donnez à Separatron l’accès complet au disque dans Réglages Système > Confidentialité et sécurité.",
+    ),
     ("Downloader", "Téléchargeur"),
     ("Installed at the first download", "Installé au premier téléchargement"),
     ("Update Downloader", "Mettre à jour le téléchargeur"),
     ("YouTube", "YouTube"),
-    (
-        "Signed in with YouTube Premium, songs download in better quality, and songs that need an account work too. On Windows, Chrome keeps its session locked: Firefox works best. The downloader updates itself once a day.",
-        "Connecté avec YouTube Premium, les morceaux se téléchargent en meilleure qualité, et ceux qui demandent un compte fonctionnent aussi. Sous Windows, Chrome verrouille sa session : Firefox fonctionne mieux. Le téléchargeur se met à jour une fois par jour.",
-    ),
-    (
-        "Signed in with YouTube Premium, songs download in better quality, and songs that need an account work too. Nothing is kept by Separatron. The downloader updates itself once a day.",
-        "Connecté avec YouTube Premium, les morceaux se téléchargent en meilleure qualité, et ceux qui demandent un compte fonctionnent aussi. Separatron ne garde rien. Le téléchargeur se met à jour une fois par jour.",
-    ),
     ("No Songs in This Playlist", "Aucun morceau dans cette liste"),
     (
         "Add songs from the library, or choose Add to Playlist on a song.",

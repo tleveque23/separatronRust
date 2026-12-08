@@ -51,6 +51,10 @@ fn parses_download_events() {
         DownloadEvent::parse(r#"{"event":"error","code":"new","message":"?"}"#),
         Some(DownloadEvent::Failed { failure: DownloadFailure::Other, message: "?".into() })
     );
+    assert_eq!(
+        DownloadEvent::parse(r#"{"event":"notice","code":"cookies","message":"Operation not permitted"}"#),
+        Some(DownloadEvent::Notice { failure: DownloadFailure::Cookies, message: "Operation not permitted".into() })
+    );
     assert_eq!(DownloadEvent::parse("WARNING: something"), None);
 }
 

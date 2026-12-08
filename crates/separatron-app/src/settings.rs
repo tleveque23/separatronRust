@@ -628,7 +628,7 @@ impl App {
         }
         let mut content = column![
             labeled(
-                t("YouTube account from"),
+                t("YouTube account (optional)"),
                 pick_list(browsers, Some(BrowserChoice(self.settings.youtube_browser)), |choice| {
                     Message::Settings(SettingsMessage::YouTubeBrowser(choice))
                 })
@@ -641,14 +641,16 @@ impl App {
         if let Some(error) = &state.downloader_error {
             content = content.push(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text));
         }
-        let note = if self.settings.youtube_browser == CookieBrowser::Chrome && cfg!(windows) {
-            t(
-                "Signed in with YouTube Premium, songs download in better quality, and songs that need an account work too. On Windows, Chrome keeps its session locked: Firefox works best. The downloader updates itself once a day.",
-            )
-        } else {
-            t(
-                "Signed in with YouTube Premium, songs download in better quality, and songs that need an account work too. Nothing is kept by Separatron. The downloader updates itself once a day.",
-            )
+        let note = match self.settings.youtube_browser {
+            CookieBrowser::Chrome if cfg!(windows) => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. On Windows, Chrome keeps its session locked: Firefox works best. Without an account, songs download in the best quality YouTube offers everyone.",
+            ),
+            CookieBrowser::Safari => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. To read Safari’s session, give Separatron Full Disk Access in System Settings > Privacy & Security. Without it, songs download without the account.",
+            ),
+            _ => t(
+                "Only for YouTube Premium quality and songs that need an account: choose the browser where you’re signed in to YouTube. Without an account, songs download in the best quality YouTube offers everyone.",
+            ),
         };
         group(Some(t("YouTube")), content.into(), Some(note))
     }
