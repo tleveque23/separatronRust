@@ -129,6 +129,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `--python 3.12.<patch>` (the real folder, never uv's minor version link, which is removed: on Windows it is a
   junction that RedirectionGuard refuses). PyTorch: `uv pip install --torch-backend auto`
   (CUDA with an NVIDIA driver, else CPU); `audio-separator[gpu]` when `nvidia-smi` is found.
+- Old or small NVIDIA cards (`NvidiaGpu`, from `nvidia-smi --query-gpu=compute_cap,memory.total`): below compute
+  capability 7.5 `--torch-backend cu126` (PyTorch's cu128+ builds have no code for Maxwell, Pascal, Volta); below
+  3500 MiB or 5.0 the CPU builds. `runtime/torch-backend.txt` keeps the build: Reinstall with another one makes the venv
+  again. The workers check the card too (`worker/separatron_gpu.py`: one CUDA op, the memory) and use the CPU when it
+  fails; a step that fails with a CUDA error runs again on the CPU, and the next steps too.
 - diffq: Windows gets `diffq-fixed` from audio-separator; Linux x86_64 overrides `diffq` away and installs
   `diffq-fixed` (both have cp312 wheels); other Linux builds diffq from source (needs a C compiler).
 - FFmpeg comes from imageio-ffmpeg, linked (copied on Windows) into the venv's `bin`/`Scripts`.

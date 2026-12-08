@@ -1,6 +1,6 @@
 //! What the engine installs on each system, and where.
 
-use separatron_engine::{Arch, EnginePaths, InstallPlan, Platform, Target};
+use separatron_engine::{Arch, EnginePaths, InstallPlan, NvidiaGpu, Platform, Target};
 use std::path::{Path, PathBuf};
 
 const LINUX: Target = Target { platform: Platform::Linux, arch: Arch::X86_64 };
@@ -20,6 +20,43 @@ fn uv_picks_the_pytorch_build_on_windows_and_linux() {
     assert_eq!(InstallPlan::new(LINUX, false).torch_backend, Some("auto"));
     assert_eq!(InstallPlan::new(WINDOWS, false).torch_backend, Some("auto"));
     assert_eq!(InstallPlan::new(MAC, false).torch_backend, None);
+}
+
+#[test]
+fn nvidia_smi_answers_are_read() {
+    let mx150 = NvidiaGpu { compute_capability: Some((6, 1)), memory_mib: Some(2048) };
+    assert_eq!(NvidiaGpu::parse("6.1, 2048\n"), Some(mx150));
+    assert_eq!(
+        NvidiaGpu::parse("8.6, 12288\r\n7.5, 4096\r\n"),
+        Some(NvidiaGpu { compute_capability: Some((8, 6)), memory_mib: Some(12288) })
+    );
+    // A driver too old for compute_cap.
+    assert_eq!(NvidiaGpu::parse("[N/A], 8192"), Some(NvidiaGpu { compute_capability: None, memory_mib: Some(8192) }));
+    assert_eq!(NvidiaGpu::parse(""), None);
+    assert_eq!(NvidiaGpu::parse("Field \"compute_cap\" is not a valid field to query."), None);
+}
+
+#[test]
+fn old_nvidia_cards_get_a_pytorch_build_that_runs_on_them() {
+    let card =
+        |major, minor, memory| Some(NvidiaGpu { compute_capability: Some((major, minor)), memory_mib: Some(memory) });
+    // Recent cards: uv's choice, the newest CUDA build.
+    let rtx = InstallPlan::new(WINDOWS, true).for_gpu(WINDOWS, card(8, 6, 12288));
+    assert_eq!(rtx, InstallPlan::new(WINDOWS, true));
+    // Pascal with enough memory (GTX 1070): the CUDA 12.6 build, which still has code for it.
+    let pascal = InstallPlan::new(WINDOWS, true).for_gpu(WINDOWS, card(6, 1, 8192));
+    assert_eq!(pascal.torch_backend, Some("cu126"));
+    assert_eq!(pascal.packages[0], "audio-separator[gpu]");
+    assert_eq!(InstallPlan::new(LINUX, true).for_gpu(LINUX, card(7, 0, 16384)).torch_backend, Some("cu126"));
+    // An MX150 (2 GB) or a Kepler card: the processor.
+    for small in [card(6, 1, 2048), card(3, 5, 4096)] {
+        let plan = InstallPlan::new(WINDOWS, true).for_gpu(WINDOWS, small);
+        assert_eq!(plan.torch_backend, Some("cpu"));
+        assert_eq!(plan.packages[0], "audio-separator[cpu]");
+    }
+    // A card nvidia-smi can't describe, and the Mac: unchanged.
+    assert_eq!(InstallPlan::new(LINUX, true).for_gpu(LINUX, None), InstallPlan::new(LINUX, true));
+    assert_eq!(InstallPlan::new(MAC, false).for_gpu(MAC, card(6, 1, 2048)), InstallPlan::new(MAC, false));
 }
 
 #[test]

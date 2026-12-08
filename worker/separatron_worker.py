@@ -6,6 +6,9 @@ runs audio-separator one step after the other, each in its own child process
 (fresh GPU memory; a GPU crash is retried on the CPU), and prints one JSON event per
 line on stdout. Library logs go to stderr, so stdout carries only events.
 
+An NVIDIA card this PyTorch can't run on (too old for its CUDA build, or too little
+memory) is left out: the models run on the processor (separatron_gpu.py).
+
     {"event": "step", "index": 0, "count": 4, "model": "..."}       (again with "device": "cpu" on a retry)
     {"event": "downloading", "model": "..."}
     {"event": "progress", "fraction": 0.42}
@@ -24,6 +27,8 @@ import subprocess
 import sys
 import threading
 import time
+
+from separatron_gpu import hide_cuda, is_cuda_failure, use_cuda
 
 # Keep the real stdout for events, and send everything else to stderr.
 EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
@@ -79,6 +84,11 @@ def separate_step(spec):
         # Hide the GPU from audio-separator, so the step runs on the processor.
         import torch
         torch.backends.mps.is_available = lambda: False
+        hide_cuda()
+    elif not use_cuda():
+        # An NVIDIA card PyTorch can't use: the processor, and the worker says so.
+        hide_cuda()
+        emit(event="gpu", usable=False)
     watch_parent()
     report_progress()
     from audio_separator.separator import Separator
@@ -138,9 +148,11 @@ def readable(stderr_lines):
 
 
 class StepFailed(Exception):
-    def __init__(self, detail, crashed):
+    def __init__(self, detail, crashed, cuda=False):
         super().__init__(detail)
         self.crashed = crashed
+        # The NVIDIA card failed (out of memory, no code for it): the processor can do it.
+        self.cuda = cuda
 
 
 CURRENT_CHILD = [None]
@@ -166,6 +178,7 @@ def run_step(spec):
     child.stdin.write(json.dumps(spec))
     child.stdin.close()
     tracks = None
+    gpu_left_out = False
     for line in child.stdout:
         try:
             event = json.loads(line)
@@ -173,6 +186,11 @@ def run_step(spec):
             continue
         if event.get("event") == "step_output":
             tracks = event["tracks"]
+        elif event.get("event") == "gpu":
+            gpu_left_out = not event.get("usable", True)
+            if gpu_left_out and "step" in spec:
+                EVENTS.write(json.dumps(dict(spec["step"], device="cpu")) + "\n")
+                EVENTS.flush()
         elif event.get("event") == "error":
             tail.append(event.get("message", ""))
         else:
@@ -183,8 +201,9 @@ def run_step(spec):
     CURRENT_CHILD[0] = None
     if status != 0 or tracks is None:
         # A negative status is a signal: the process crashed (a GPU assertion aborts).
-        raise StepFailed(readable(tail) or f"code {status}", crashed=status < 0)
-    return tracks
+        detail = readable(tail) or f"code {status}"
+        raise StepFailed(detail, crashed=status < 0, cuda=is_cuda_failure("".join(tail)))
+    return tracks, gpu_left_out
 
 
 def ffmpeg():
@@ -234,8 +253,11 @@ def run(job):
 
     tracks = {}
     steps = job["steps"]
+    # Once the card is left out or failed, the next steps go straight to the processor.
+    on_cpu = False
     for index, step in enumerate(steps):
-        emit(event="step", index=index, count=len(steps), model=step["model"])
+        announce = {"event": "step", "index": index, "count": len(steps), "model": step["model"]}
+        emit(**(dict(announce, device="cpu") if on_cpu else announce))
         if not os.path.exists(os.path.join(model_dir, step["model"])):
             emit(event="downloading", model=step["model"])
         spec = {
@@ -244,17 +266,23 @@ def run(job):
             "modelDir": model_dir,
             "model": step["model"],
             "stems": step["stems"],
+            "step": announce,
         }
+        if on_cpu:
+            spec["device"] = "cpu"
         try:
-            made = run_step(spec)
+            made, gpu_left_out = run_step(spec)
+            on_cpu = on_cpu or gpu_left_out
         except StepFailed as failure:
-            if not failure.crashed:
+            if on_cpu or not (failure.crashed or failure.cuda):
                 raise RuntimeError(f"The model {step['model']} failed.\n{failure}")
-            # The GPU path crashed (a PyTorch MPS bug). Run the step again on the processor.
-            logging.warning("step %d crashed on the GPU, retrying on the CPU: %s", index, failure)
-            emit(event="step", index=index, count=len(steps), model=step["model"], device="cpu")
+            # The GPU path crashed (a PyTorch MPS bug) or the NVIDIA card failed (out of
+            # memory, no code for it). Run the step again on the processor, and the next ones too.
+            logging.warning("step %d failed on the GPU, retrying on the CPU: %s", index, failure)
+            emit(**dict(announce, device="cpu"))
+            on_cpu = True
             try:
-                made = run_step(dict(spec, device="cpu"))
+                made, _ = run_step(dict(spec, device="cpu"))
             except StepFailed as again:
                 raise RuntimeError(f"The model {step['model']} failed, on the GPU and then on the CPU.\n{again}")
         for kind, path in made.items():

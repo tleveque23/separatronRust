@@ -4,7 +4,7 @@
 //! (`paths.rs`); FFmpeg comes with them (imageio-ffmpeg). Nothing else needs to be
 //! installed first but uv, which the installers put next to the app.
 
-use crate::install::{CHECK_IMPORTS, InstallPlan};
+use crate::install::{CHECK_IMPORTS, InstallPlan, NvidiaGpu};
 use crate::paths::{EnginePaths, Platform, Target, is_executable};
 use crate::process::{self, Command, ProcessOutput, RunError};
 use separatron_core::{ChordJob, DownloadEvent, DownloadJob, DownloaderUpdates, LyricsJob, WorkerEvent, WorkerJob};
@@ -116,7 +116,8 @@ pub struct EngineRuntime {
     paths: EnginePaths,
     worker_dir: PathBuf,
     uv: Option<PathBuf>,
-    nvidia: bool,
+    /// `nvidia-smi`, when an NVIDIA driver is installed.
+    nvidia_smi: Option<PathBuf>,
     status: watch::Sender<EngineStatus>,
     /// One check or install at a time.
     busy: tokio::sync::Mutex<()>,
@@ -130,12 +131,12 @@ impl EngineRuntime {
 
     pub fn new(paths: EnginePaths, worker_dir: PathBuf) -> Self {
         let uv = find_program(paths.target, "uv", &extra_uv_folders());
-        let nvidia = find_program(paths.target, "nvidia-smi", &nvidia_folders()).is_some();
+        let nvidia_smi = find_program(paths.target, "nvidia-smi", &nvidia_folders());
         Self {
             paths,
             worker_dir,
             uv,
-            nvidia,
+            nvidia_smi,
             status: watch::Sender::new(EngineStatus::Unknown),
             busy: tokio::sync::Mutex::new(()),
         }
@@ -166,7 +167,22 @@ impl EngineRuntime {
 
     /// True when an NVIDIA driver was found: the models run on CUDA.
     pub fn has_nvidia_gpu(&self) -> bool {
-        self.nvidia
+        self.nvidia_smi.is_some()
+    }
+
+    /// The NVIDIA card, as `nvidia-smi` describes it. `None` without a driver or an answer.
+    pub fn nvidia_gpu(&self) -> Option<NvidiaGpu> {
+        let nvidia_smi = self.nvidia_smi.as_ref()?;
+        let mut command = std::process::Command::new(nvidia_smi);
+        command.args(NvidiaGpu::query_arguments()).stdin(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        let output = command.output().ok()?;
+        NvidiaGpu::parse(&String::from_utf8_lossy(&output.stdout))
     }
 
     /// True when the Python environment exists. A quick look, not a full check.
@@ -176,7 +192,9 @@ impl EngineRuntime {
 
     /// The packages this computer gets.
     pub fn install_plan(&self) -> InstallPlan {
-        InstallPlan::new(self.paths.target, self.nvidia)
+        let gpu = self.nvidia_gpu();
+        InstallPlan::new(self.paths.target, self.has_nvidia_gpu())
+            .for_gpu(self.paths.target, gpu)
             .with_local_wheels(self.paths.target, &self.worker_dir.join("wheels"))
     }
 
@@ -277,8 +295,14 @@ impl EngineRuntime {
         std::fs::write(self.paths.overrides_file(), plan.overrides_text())
             .map_err(|error| EngineError::InstallFailed(error.to_string()))?;
         let add = plan.install_arguments(&self.paths.python(), &self.paths.overrides_file());
+        let backend = plan.torch_backend.unwrap_or("none");
+        // A venv made before this file was written got uv's choice, or none on a Mac.
+        let default_backend = InstallPlan::new(target, false).torch_backend.unwrap_or("none");
+        let installed_backend = std::fs::read_to_string(self.paths.torch_backend_file())
+            .map(|text| text.trim().to_owned())
+            .unwrap_or_else(|_| default_backend.to_owned());
 
-        if is_executable(&self.paths.python()) {
+        if is_executable(&self.paths.python()) && installed_backend == backend {
             let output = process::run(&self.command(&uv).args(&add), |_| {}, cancel).await?;
             if output.success() && self.link_ffmpeg() && self.check_now(cancel).await? {
                 return Ok(());
@@ -308,6 +332,7 @@ impl EngineRuntime {
         if !self.check_now(cancel).await? {
             return Err(EngineError::InstallFailed("audio-separator doesn’t load.".to_owned()));
         }
+        let _ = std::fs::write(self.paths.torch_backend_file(), backend);
         Ok(())
     }
 

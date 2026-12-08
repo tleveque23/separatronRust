@@ -11,7 +11,7 @@ pub mod process;
 pub mod queue;
 pub mod runtime;
 
-pub use install::InstallPlan;
+pub use install::{InstallPlan, NvidiaGpu};
 pub use paths::{Arch, EnginePaths, Platform, Target};
 pub use process::{Command, ProcessOutput, RunError};
 pub use queue::{

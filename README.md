@@ -93,6 +93,27 @@ The models run on an NVIDIA card with CUDA when there is one (the app installs P
 `nvidia-smi`), on the Apple GPU on a Mac, and on the processor otherwise, which is much slower with Standard and
 Maximum.
 
+## System requirements
+
+| | Minimum | Recommended |
+|---|---|---|
+| System | Windows 10 or 11 (64-bit), Linux with glibc 2.35 (Ubuntu 22.04, Fedora 36 or newer), macOS on Apple silicon | |
+| Processor | 64-bit, 4 cores (x86_64 or ARM64) | 8 cores or more |
+| Memory | 8 GB | 16 GB, for Maximum on the processor |
+| Disk | 5 GB: the engine (about 1 GB, 4 to 5 GB with CUDA), the models (up to 2 GB for Maximum, 1.6 GB for the lyrics) | 10 GB or more: a song separated with Maximum takes about 250 MB |
+| Graphics card | None: everything runs on the processor | NVIDIA with 4 GB of memory or more, GeForce GTX 900 series or newer (compute capability 5.0) |
+| Internet | For the first install, the models' first download and LRCLIB lyrics | |
+
+**NVIDIA cards.** A GeForce RTX (20 series and newer) gets PyTorch's newest CUDA build. Older cards (GeForce GTX 900
+and 10 series, Quadro P, Titan V) get its CUDA 12.6 build, the last one that runs on them. A card with less than 4 GB
+(GeForce MX150, MX250, GTX 1050 2 GB) or older than the GTX 900 series isn't used: the models run on the processor,
+and the app installs the smaller processor build. Before each separation the app checks that the card runs PyTorch and
+has the memory, and when a model still fails on it (out of memory), that model runs again on the processor. An engine
+installed before version 0.1.5 on an older card: Settings > Engine > Reinstall gives it the build for that card.
+AMD and Intel graphics aren't used: the processor runs the models.
+
+**On the processor only**, Fast takes a few minutes for a song, and Standard, Maximum and the lyrics much longer.
+
 ## Install
 
 Download the file for your system from the [latest release](https://github.com/tleveque23/separatronRust/releases/latest).
@@ -169,7 +190,7 @@ Every action is also in the menu bar of the window, with its shortcut. On a Mac,
 
 ## Known limits
 
-- Without an NVIDIA card (or a Mac), Standard and Maximum and the lyrics take a while: everything runs on the processor.
+- Without an NVIDIA card with 4 GB or more (or a Mac), Standard and Maximum and the lyrics take a while: everything runs on the processor.
 
 ## Build from source
 
@@ -326,6 +347,28 @@ leurs mots. Enregistrer (Ctrl+S) ; quitter avec des modifications demande d'abor
 montre les pages à côté de leurs options : une ou deux colonnes, taille de la police, accords en gras, marges du haut
 et du bas, Lettre ou A4. Chaque accord est au-dessus de sa lettre, et le PDF indique le capo sous le titre.
 
+## Configuration requise
+
+| | Minimum | Recommandé |
+|---|---|---|
+| Système | Windows 10 ou 11 (64 bits), Linux avec glibc 2.35 (Ubuntu 22.04, Fedora 36 ou plus récent), macOS sur Apple silicon | |
+| Processeur | 64 bits, 4 cœurs (x86_64 ou ARM64) | 8 cœurs ou plus |
+| Mémoire | 8 Go | 16 Go, pour Maximum sur le processeur |
+| Disque | 5 Go : le moteur (environ 1 Go, 4 à 5 Go avec CUDA), les modèles (jusqu'à 2 Go pour Maximum, 1,6 Go pour les paroles) | 10 Go ou plus : un morceau séparé avec Maximum prend environ 250 Mo |
+| Carte graphique | Aucune : tout tourne sur le processeur | NVIDIA avec 4 Go de mémoire ou plus, GeForce GTX série 900 ou plus récente (compute capability 5.0) |
+| Internet | Pour la première installation, le premier téléchargement des modèles et les paroles de LRCLIB | |
+
+**Cartes NVIDIA.** Une GeForce RTX (série 20 et plus récentes) reçoit la version CUDA la plus récente de PyTorch. Les
+cartes plus anciennes (GeForce GTX séries 900 et 10, Quadro P, Titan V) reçoivent sa version CUDA 12.6, la dernière qui
+tourne sur elles. Une carte de moins de 4 Go (GeForce MX150, MX250, GTX 1050 2 Go) ou plus ancienne que la série GTX 900
+n'est pas utilisée : les modèles tournent sur le processeur, et l'app installe la version processeur, plus légère. Avant
+chaque séparation, l'app vérifie que la carte fait tourner PyTorch et a assez de mémoire, et quand un modèle échoue
+quand même sur elle (mémoire épuisée), ce modèle repart sur le processeur. Un moteur installé avant la version 0.1.5
+sur une carte ancienne : Réglages > Moteur > Réinstaller lui donne la version pour cette carte. Les cartes AMD et Intel
+ne sont pas utilisées : le processeur fait tourner les modèles.
+
+**Sur le processeur seul**, Rapide prend quelques minutes pour un morceau, et Standard, Maximum et les paroles bien plus.
+
 ## Installer
 
 Téléchargez le fichier de votre système dans la [dernière version](https://github.com/tleveque23/separatronRust/releases/latest).
@@ -352,7 +395,7 @@ Les données sont dans `%LOCALAPPDATA%\Separatron` (Windows), `~/.local/share/se
 
 ## Limites connues
 
-- Sans carte NVIDIA (ou un Mac), Standard, Maximum et les paroles prennent du temps : tout tourne sur le processeur.
+- Sans carte NVIDIA de 4 Go ou plus (ou un Mac), Standard, Maximum et les paroles prennent du temps : tout tourne sur le processeur.
 
 ## Compiler à partir des sources
 
