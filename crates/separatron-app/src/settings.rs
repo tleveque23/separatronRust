@@ -86,6 +86,8 @@ pub struct Settings {
     pub pdf_bottom_margin: f32,
     /// `None`: as the system's region.
     pub pdf_paper: Option<PaperSetting>,
+    /// Export Lyrics makes a Word document instead of a PDF.
+    pub lyrics_word: bool,
     /// The browser whose YouTube session Import from YouTube uses.
     pub youtube_browser: CookieBrowser,
 }
@@ -118,6 +120,7 @@ impl Default for Settings {
             pdf_top_margin: pdf.top_margin,
             pdf_bottom_margin: pdf.bottom_margin,
             pdf_paper: None,
+            lyrics_word: false,
             youtube_browser: CookieBrowser::None,
         }
     }
@@ -157,6 +160,7 @@ impl Settings {
                 Some(PaperSetting::A4) => Paper::A4,
                 None => Paper::local(),
             },
+            word: self.lyrics_word,
         }
     }
 
@@ -166,6 +170,7 @@ impl Settings {
         self.pdf_bold_chords = options.bold_chords;
         self.pdf_top_margin = options.top_margin;
         self.pdf_bottom_margin = options.bottom_margin;
+        self.lyrics_word = options.word;
         let paper = match options.paper {
             Paper::Letter => PaperSetting::Letter,
             Paper::A4 => PaperSetting::A4,

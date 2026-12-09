@@ -24,13 +24,14 @@ pub enum MenuId {
     Playback,
     Track,
     View,
+    Help,
 }
 
 impl MenuId {
-    pub const ALL: [MenuId; 6] =
-        [MenuId::File, MenuId::Edit, MenuId::Song, MenuId::Playback, MenuId::Track, MenuId::View];
+    pub const ALL: [MenuId; 7] =
+        [MenuId::File, MenuId::Edit, MenuId::Song, MenuId::Playback, MenuId::Track, MenuId::View, MenuId::Help];
 
-    fn title(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
             MenuId::File => t("File"),
             // Not the Edit button of the lyrics: "Édition" in French.
@@ -40,6 +41,7 @@ impl MenuId {
             MenuId::Playback => t("Playback"),
             MenuId::Track => t("Track"),
             MenuId::View => t("View"),
+            MenuId::Help => t("Help"),
         }
     }
 }
@@ -161,6 +163,16 @@ impl App {
         items
     }
 
+    /// The items of a menu that have a shortcut, and the shortcut, for Help > Keyboard Shortcuts.
+    pub(crate) fn shortcuts(&self, menu: MenuId) -> Vec<(String, String)> {
+        self.entries(menu)
+            .into_iter()
+            .flatten()
+            .filter(|item| !item.shortcut.is_empty())
+            .map(|item| (item.label, item.shortcut))
+            .collect()
+    }
+
     fn entries(&self, menu: MenuId) -> Vec<Option<Item>> {
         let song = self.selected_song();
         let id = song.map(|song| song.id);
@@ -190,7 +202,7 @@ impl App {
                 .separator()
                 .item(t("Export…"), "Ctrl+E", id.filter(|id| self.can_export(*id)).map(Message::OpenExport))
                 .item(
-                    t("Export Lyrics as PDF…"),
+                    t("Export Lyrics as PDF or Word…"),
                     "Ctrl+Shift+E",
                     id.filter(|id| self.can_export_pdf(*id)).map(Message::OpenPdf),
                 )
@@ -356,6 +368,9 @@ impl App {
                     "Ctrl+I",
                     Some(Message::ToggleInspector),
                 ),
+            MenuId::Help => builder
+                .item(t("Separatron Help"), "F1", Some(Message::OpenHelp(crate::help::HelpPage::Guide)))
+                .item(t("Keyboard Shortcuts"), "Ctrl+/", Some(Message::OpenHelp(crate::help::HelpPage::Shortcuts))),
         };
         builder.entries
     }

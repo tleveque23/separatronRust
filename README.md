@@ -43,12 +43,14 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
 
-![Lyrics mode with a capo on fret 3: each line with the chord shapes above its words, the line being sung lit word by word, and at the bottom the player beside the chord lane](docs/screenshots/lyrics.png)
+![Lyrics mode with a capo on fret 3: each line with the chord shapes above its words, the line being sung lit word by word, the player on top, and at the bottom the Tracks button beside the chord lane](docs/screenshots/lyrics.png)
 
 - **The lyrics take the whole view**, with each chord above the word sung when it starts. The line being sung lights
   up word by word and the view follows it. A click on a line plays from it.
-- **At the bottom**, the player sits beside the chord lane. The Tracks button (Ctrl+T) opens every track with its
-  switch, solo button and volume over the lyrics.
+- **At the top**, the same player as over the tracks: play, the playhead, loop, the volume and the speed stay in the
+  same place in both views.
+- **At the bottom**, the Tracks button sits beside the chord lane. It (Ctrl+T) opens every track with its switch, solo
+  button and volume over the lyrics.
 
 ![The track controls over the lyrics: each track with its switch, solo button and volume, the drum parts under their group, and All Off and All On](docs/screenshots/lyrics-tracks.png)
 
@@ -74,10 +76,13 @@ both, as they were found.
 
 ![The lyrics being edited: a hint on clicking and dragging, each chord in a small button above its letter, + after each line, and Cancel and Save in the toolbar](docs/screenshots/lyrics-edit.png)
 
-**Lyrics and chords as a PDF.** File > Export Lyrics as PDF (Ctrl+Shift+E, or PDF in the toolbar) shows the pages
-beside their options: one or two columns, the font size, bold chords, the top and bottom margins, and Letter or A4
+**Lyrics and chords as a PDF or a Word document.** File > Export Lyrics as PDF or Word (Ctrl+Shift+E, or PDF in the
+toolbar) shows the pages beside their options: PDF or Word, one or two columns, the font size, bold chords, the top and bottom margins, and Letter or A4
 (as your region by default). Ctrl+- and Ctrl++ zoom the preview, Ctrl+0 shows a whole page. Every chord is over its
-letter, and the PDF prints the capo under the title.
+letter, and the PDF prints the capo under the title. Word makes a .docx to edit in Word, LibreOffice or Google Docs:
+its letters are all as wide (Courier New), so each chord stays exactly over its letter, and the preview shows them so.
+The PDF or the document can then be imported into an app like [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), a digital binder for scores, tabs
+and chord charts.
 
 <img alt="Page 1 of a lyrics PDF: the title, the artist and Capo 3 on top, then two columns of lyrics with each chord in bold over its word" src="docs/screenshots/lyrics-pdf.png" width="480">
 
@@ -156,14 +161,15 @@ A deleted song is set aside until you undo or delete another one, then goes to t
 
 ## Keyboard shortcuts
 
-Every action is also in the menu bar of the window, with its shortcut. On a Mac, Ctrl is ⌘ and Alt is ⌥.
+Every action is also in the menu bar of the window, with its shortcut. On a Mac, Ctrl is ⌘ and Alt is ⌥. Help >
+Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F1) explains every feature.
 
 | Action | Shortcut |
 |---|---|
 | Import | Ctrl+O |
 | Import from YouTube | Ctrl+Shift+O |
 | New playlist / add songs to it / remove from it | Ctrl+N / Ctrl+Shift+A / Ctrl+Alt+Delete |
-| Export / export the lyrics as a PDF | Ctrl+E / Ctrl+Shift+E |
+| Export / export the lyrics as a PDF or a Word document | Ctrl+E / Ctrl+Shift+E |
 | Find | Ctrl+F |
 | Delete song / undo | Delete / Ctrl+Z |
 | Show in folder | Ctrl+Shift+R |
@@ -187,6 +193,7 @@ Every action is also in the menu bar of the window, with its shortcut. On a Mac,
 | Revert to the original lyrics and chords | Ctrl+Alt+Shift+E |
 | Library column / inspector | Ctrl+Alt+S / Ctrl+I |
 | Settings / quit | Ctrl+, / Ctrl+Q |
+| Help / keyboard shortcuts | F1 / Ctrl+/ |
 
 ## Known limits
 
@@ -259,7 +266,8 @@ other than personal. Lyrics from LRCLIB belong to their authors and are for pers
 [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0); the engine installs FFmpeg (LGPL or GPL) from PyPI, which is
 not part of the app, and downloads songs with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
 [Deno](https://deno.com) (MIT), installed from PyPI. The app bundles [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
-(MIT), the [Inter](https://rsms.me/inter/) font (OFL) and [Lucide](https://lucide.dev) icons (ISC).
+(MIT), the [Inter](https://rsms.me/inter/) and [Liberation Mono](https://github.com/liberationfonts/liberation-fonts) fonts (OFL) and
+[Lucide](https://lucide.dev) icons (ISC).
 
 The screenshots were taken on Linux with the seed library: the songs' titles are real, their tracks, chords and lyrics
 are made up.
@@ -314,12 +322,14 @@ langue du système, ou celle choisie dans Réglages > Général.
 
 Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 
-![Le mode paroles avec un capo en case 3 : chaque ligne avec les formes d'accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, et en bas le lecteur à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
+![Le mode paroles avec un capo en case 3 : chaque ligne avec les formes d'accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, le lecteur en haut, et en bas le bouton Pistes à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
 
 - **Les paroles prennent toute la vue**, avec chaque accord au-dessus du mot chanté quand il commence. La ligne chantée
   s'allume mot par mot et la vue la suit. Un clic sur une ligne lance la lecture à cet endroit.
-- **En bas**, le lecteur est à côté de la bande d'accords. Le bouton Pistes (Ctrl+T) ouvre chaque piste avec son
-  interrupteur, son bouton solo et son volume par-dessus les paroles.
+- **En haut**, le même lecteur qu'au-dessus des pistes : lecture, tête de lecture, boucle, volume et vitesse restent
+  à la même place dans les deux vues.
+- **En bas**, le bouton Pistes est à côté de la bande d'accords. Il (Ctrl+T) ouvre chaque piste avec son interrupteur,
+  son bouton solo et son volume par-dessus les paroles.
 
 ![Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, les parties de batterie dans leur groupe, et Tout désactiver et Tout activer](docs/screenshots/fr/lyrics-tracks.png)
 
@@ -343,9 +353,16 @@ leurs mots. Enregistrer (Ctrl+S) ; quitter avec des modifications demande d'abor
 
 ![Les paroles en cours de modification : une aide sur les clics et le glisser, chaque accord dans un petit bouton au-dessus de sa lettre, un + après chaque ligne, et Annuler et Enregistrer dans la barre d'outils](docs/screenshots/fr/lyrics-edit.png)
 
-**Les paroles et les accords en PDF.** Fichier > Exporter les paroles en PDF (Ctrl+Maj+E, ou PDF dans la barre d'outils)
-montre les pages à côté de leurs options : une ou deux colonnes, taille de la police, accords en gras, marges du haut
-et du bas, Lettre ou A4. Chaque accord est au-dessus de sa lettre, et le PDF indique le capo sous le titre.
+**Les paroles et les accords en PDF ou en document Word.** Fichier > Exporter les paroles en PDF ou Word (Ctrl+Maj+E,
+ou PDF dans la barre d'outils) montre les pages à côté de leurs options : PDF ou Word, une ou deux colonnes, taille de la police, accords en gras, marges du haut
+et du bas, Lettre ou A4. Chaque accord est au-dessus de sa lettre, et le PDF indique le capo sous le titre. Word donne
+un .docx à modifier dans Word, LibreOffice ou Google Docs : toutes ses lettres ont la même largeur (Courier New), donc
+chaque accord reste exactement au-dessus de sa lettre, et l'aperçu les montre ainsi. Le PDF ou le document peut ensuite
+être importé dans une application comme [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), un cartable numérique pour partitions, tablatures et
+grilles d'accords.
+
+**Aide.** Aide > Aide de Separatron (F1) explique chaque fonction, en français et en anglais, et Aide > Raccourcis
+clavier (Ctrl+/) présente les raccourcis de tous les menus.
 
 ## Configuration requise
 

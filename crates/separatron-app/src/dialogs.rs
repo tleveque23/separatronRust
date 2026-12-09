@@ -35,6 +35,8 @@ pub enum Dialog {
     LeaveEdit(Box<crate::Message>),
     Settings(Box<crate::settings::SettingsState>),
     YouTube(Box<crate::youtube_sheet::YouTubeState>),
+    /// Help > Separatron Help or Keyboard Shortcuts.
+    Help(crate::help::HelpPage),
     /// A newer version is out on GitHub.
     Update(separatron_engine::updates::Release),
 }
@@ -100,6 +102,7 @@ impl App {
             Dialog::Revert(id) => self.revert_sheet(*id),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Settings(state) => self.settings_sheet(state),
+            Dialog::Help(page) => self.help_sheet(*page),
             Dialog::YouTube(state) => self.youtube_sheet(state),
             Dialog::Update(release) => sheet(
                 column![

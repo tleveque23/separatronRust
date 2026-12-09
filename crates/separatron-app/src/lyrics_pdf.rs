@@ -2,6 +2,8 @@
 //! of the lyrics view, in one or two columns, black on white. Port of the Mac app's `LyricsPDF`.
 //! Written with krilla in Inter (bundled, so the pages are the same on every system), measured
 //! with the font's own advances, and drawn back into pictures with hayro for the preview.
+//! With `PdfOptions::word`, the pages show what the Word export (`LyricsDocx` in the core) prints:
+//! its rows in Liberation Mono, as wide as Word's Courier New.
 
 use crate::i18n::t;
 use krilla::Document;
@@ -9,11 +11,15 @@ use krilla::geom::Point;
 use krilla::metadata::Metadata;
 use krilla::page::PageSettings;
 use krilla::text::{Font, TextDirection};
-use separatron_core::{ChordRules, ChordSpan, LyricLine, LyricsSheet, SheetBlock, text};
+use separatron_core::{
+    ChordRules, ChordSpan, DocxRow, LyricLine, LyricsDocx, LyricsDocxOptions, LyricsSheet, SheetBlock, text,
+};
 use std::sync::{Arc, OnceLock};
 
 const REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.otf");
 const BOLD: &[u8] = include_bytes!("../fonts/Inter-Bold.otf");
+const MONO: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
+const MONO_BOLD: &[u8] = include_bytes!("../fonts/LiberationMono-Bold.ttf");
 
 /// The page's side margins and the room between two columns, in points.
 pub const MARGIN: f32 = 54.0;
@@ -73,9 +79,25 @@ pub struct PdfOptions {
     pub top_margin: f32,
     pub bottom_margin: f32,
     pub paper: Paper,
+    /// A Word document (.docx) instead of a PDF; the preview shows its letters, all as wide.
+    pub word: bool,
 }
 
 impl PdfOptions {
+    /// The Word document's options: the same.
+    pub fn docx(&self) -> LyricsDocxOptions {
+        let (paper_width, paper_height) = self.paper.size();
+        LyricsDocxOptions {
+            columns: self.columns,
+            font_size: f64::from(self.font_size),
+            bold_chords: self.bold_chords,
+            top_margin: f64::from(self.top_margin),
+            bottom_margin: f64::from(self.bottom_margin),
+            paper_width: f64::from(paper_width),
+            paper_height: f64::from(paper_height),
+        }
+    }
+
     pub const FONT_SIZES: (f32, f32) = (8.0, 24.0);
     /// From 5 mm to 2 inches.
     pub const MARGINS: (f32, f32) = (14.0, 144.0);
@@ -90,6 +112,7 @@ impl Default for PdfOptions {
             top_margin: 54.0,
             bottom_margin: 54.0,
             paper: Paper::local(),
+            word: false,
         }
     }
 }
@@ -157,6 +180,11 @@ fn faces() -> &'static (Face, Face) {
     FACES.get_or_init(|| (Face::load(REGULAR), Face::load(BOLD)))
 }
 
+fn mono_faces() -> &'static (Face, Face) {
+    static FACES: OnceLock<(Face, Face)> = OnceLock::new();
+    FACES.get_or_init(|| (Face::load(MONO), Face::load(MONO_BOLD)))
+}
+
 /// A piece of text, from the top left of its block.
 #[derive(Debug, Clone)]
 struct Item {
@@ -187,7 +215,7 @@ struct Metrics<'a> {
 
 impl Metrics<'_> {
     fn new(options: &PdfOptions) -> Self {
-        let (regular, bold) = faces();
+        let (regular, bold) = if options.word { mono_faces() } else { faces() };
         let size = options.font_size;
         let chord = if options.bold_chords { bold } else { regular };
         Metrics {
@@ -227,7 +255,11 @@ pub fn make(
     let columns = options.columns.max(1);
     let width = (paper_width - MARGIN * 2.0 - COLUMN_GAP * (columns - 1) as f32) / columns as f32;
     let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, capo));
-    let laid: Vec<Laid> = blocks.iter().map(|block| layout(block, width, &metrics)).collect();
+    let letters = options.docx().letters_per_column();
+    let laid: Vec<Laid> = blocks
+        .iter()
+        .map(|block| if options.word { layout_word(block, letters, &metrics) } else { layout(block, width, &metrics) })
+        .collect();
 
     // The title and the artist over the first page; the page numbers under every page.
     let title_size = (size * 1.6).max(16.0);
@@ -382,6 +414,45 @@ fn layout(block: &SheetBlock, width: f32, metrics: &Metrics) -> Laid {
             Laid { height: y + metrics.after, items }
         }
     }
+}
+
+/// A block as the Word export prints it: its rows one under the other, each from the column's left.
+fn layout_word(block: &SheetBlock, letters: usize, metrics: &Metrics) -> Laid {
+    let mut items = Vec::new();
+    let mut y = 0.0;
+    let rows = LyricsDocx::rows(block, letters);
+    if rows == [DocxRow::Blank] {
+        return Laid { height: metrics.line_height, items };
+    }
+    for row in rows {
+        match row {
+            DocxRow::Blank => y += metrics.line_height,
+            DocxRow::Chords(text) => {
+                items.push(Item { text, chord: true, x: 0.0, y });
+                y += metrics.chord_height;
+            }
+            DocxRow::Words(text) => {
+                items.push(Item { text, chord: false, x: 0.0, y });
+                y += metrics.line_height + metrics.after;
+            }
+        }
+    }
+    Laid { height: y, items }
+}
+
+/// The Word document of these lyrics: the same blocks as the PDF, the chords as the shapes played
+/// with the capo.
+pub fn make_docx(
+    title: &str,
+    artist: &str,
+    lines: &[LyricLine],
+    chords: &[ChordSpan],
+    capo: i32,
+    options: &PdfOptions,
+) -> Vec<u8> {
+    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, capo));
+    let capo_text = crate::tr!("Capo {fret}", fret = capo);
+    LyricsDocx::document(title, artist, capo, &capo_text, &blocks, &options.docx())
 }
 
 /// The pages of a PDF as pictures, `scale` pixels per point, RGBA.

@@ -148,7 +148,7 @@ impl App {
                     ))
                     .push(icons::button(
                         icons::FILE_TEXT,
-                        t("Export the lyrics and chords as a PDF (Ctrl/⌘ Shift E)"),
+                        t("Export the lyrics and chords as a PDF or a Word document (Ctrl/⌘ Shift E)"),
                         self.can_export_pdf(song.id).then_some(Message::OpenPdf(song.id)),
                     ));
             }

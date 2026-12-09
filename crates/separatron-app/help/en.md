@@ -1,0 +1,60 @@
+# Separatron Help
+
+Separatron splits a song into its instruments, finds its chords and its lyrics, and plays them back together so you can practice, learn, or sing along. Everything runs on this computer.
+
+## Add songs
+
+- **File > Import…** adds audio files (MP3, WAV, AIFF, M4A, FLAC, CAF). You can also drag files onto the window. The import sheet fills in the title and the artist from the file; change them if needed and choose a preset.
+- **File > Import from YouTube…** downloads one song from a YouTube or YouTube Music link, then separates it. In Settings > Engine, you can choose the browser whose YouTube session is used, for songs that need an account.
+- The search field over the list finds songs by title or artist. The inspector (**View > Show Inspector**) changes a song's title, artist, and notes; **Delete Song…** removes it, with Undo.
+
+## Separate a song
+
+- The first separation installs the engine (Python and the models). It takes a few minutes, once.
+- Three presets: **Fast** (6 tracks, under a minute), **Standard** (6 tracks with better vocals) and **Maximum** (12 tracks: lead and backing vocals, drums in detail).
+- **Song > Separate** uses the song's preset; **Separate With** picks another one. One song is separated at a time; the others wait in line. **Cancel Separation** stops it.
+
+## Play and mix the tracks
+
+- The bar at the top plays the song: back to start, play or pause, loop, the playhead, the volume, and the speed (slower or faster without changing the pitch). It stays at the top over the tracks and over the lyrics.
+- Each track has its switch (on or off), **S** (solo: only this track), its volume and its pan. The drum parts are grouped under Drums, and can be shown one by one.
+- Click or drag on a waveform to move the playhead. Zoom in and out to see a part of the song closely.
+- The **Playback** and **Track** menus do all of this from the keyboard.
+
+## Chords
+
+- After a separation, Separatron finds the chords in the tracks without vocals and drums. **Chords** in the toolbar shows them under the tracks; click a chord to go there.
+- **Capo** puts a capo on the song: the chords are shown as the shapes you play with the capo on that fret, while the song keeps its pitch.
+- **Song > Find Chords Again** finds them again.
+
+## Lyrics
+
+- **Lyrics** in the toolbar shows the lyrics with the chords over the words. The line being sung is lit and the view follows the song; click a line to play from there.
+- The lyrics come from LRCLIB when the song is known there (Settings > General), otherwise they are heard in the vocals. **Song > Find Lyrics Again** finds them again.
+- The button under the lyrics opens the track controls: turn tracks on or off and set their volume without leaving the lyrics.
+
+## Edit the lyrics and chords
+
+- **Edit** (on the Lyrics page) opens the editor. Click a line to type in it; Return cuts a line, Backspace at its start joins it to the one before.
+- Click a chord to rename it, move it, or delete it; drag a chord onto any letter. Save keeps the changes.
+- **Revert to Original Lyrics and Chords…** brings back the lyrics or the chords as they were found.
+
+## Export
+
+- **Export…** saves the tracks one by one or the mix of the tracks that are on, in WAV, FLAC, or AAC.
+- **Export Lyrics as PDF or Word…** saves the lyrics with their chords, in one or two columns, with the font size and margins you choose. The PDF is ready to print. The Word document (.docx) opens in Word, Pages, LibreOffice, or Google Docs, ready to edit: every letter has the same width, so the chords stay over their letters.
+- This export can then be imported into an app like [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), a digital binder for your scores, tabs, and chord charts.
+
+## Playlists
+
+- **File > New Playlist** makes a playlist. Add songs with **Add Songs to Playlist…**, or from the Edit menu, which lists the playlists the song can go in.
+
+## Settings
+
+- **General**: the language, the confirmation before deleting, the preset used by default, and the lyrics search online.
+- **Engine**: where the engine is installed, its state, and Reinstall; the browser used for YouTube.
+- **Appearance**: light, dark or as the system, and the accent color.
+
+## Keyboard shortcuts
+
+Every action has a menu item and a keyboard shortcut. **Help > Keyboard Shortcuts** lists them all.

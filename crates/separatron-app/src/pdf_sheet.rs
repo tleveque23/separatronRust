@@ -1,5 +1,5 @@
-//! Export Lyrics as PDF: the options beside a preview of the pages, redrawn at each change, then
-//! Export. Port of the Mac app's `LyricsPDFSheet`.
+//! Export Lyrics: a PDF or a Word document, the options beside a preview of the pages, redrawn at
+//! each change, then Export. Port of the Mac app's `LyricsPDFSheet`.
 
 use crate::dialogs::buttons;
 use crate::i18n::t;
@@ -49,6 +49,7 @@ pub struct PdfState {
 
 #[derive(Debug, Clone)]
 pub enum PdfMessage {
+    Word(bool),
     Columns(usize),
     FontSize(f32),
     BoldChords(bool),
@@ -130,6 +131,7 @@ impl App {
         let step = margin_step(options.paper);
         let (low, high) = PdfOptions::MARGINS;
         match message {
+            PdfMessage::Word(on) => options.word = on,
             PdfMessage::Columns(columns) => options.columns = columns,
             PdfMessage::FontSize(value) => {
                 options.font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
@@ -167,10 +169,11 @@ impl App {
                 return Task::none();
             }
             PdfMessage::Export => {
-                let name = format!("{}.pdf", ExportNaming::safe(&state.title));
+                let (filter, extension) = if options.word { (t("Word Document"), "docx") } else { ("PDF", "pdf") };
+                let name = format!("{}.{extension}", ExportNaming::safe(&state.title));
                 let dialog = rfd::AsyncFileDialog::new()
                     .set_can_create_directories(true)
-                    .add_filter("PDF", &["pdf"])
+                    .add_filter(filter, &[extension])
                     .set_file_name(name);
                 return Task::perform(
                     async move { dialog.save_file().await.map(|file| file.path().to_owned()) },
@@ -180,8 +183,26 @@ impl App {
             PdfMessage::Chosen(None) => return Task::none(),
             PdfMessage::Chosen(Some(path)) => {
                 let Some(document) = state.document.clone() else { return Task::none() };
+                let word = options.word.then(|| {
+                    (
+                        state.title.clone(),
+                        state.artist.clone(),
+                        Arc::clone(&state.lines),
+                        Arc::clone(&state.chords),
+                        state.capo,
+                    )
+                });
+                let options = *options;
                 return Task::perform(
-                    blocking(move || std::fs::write(path, &document.data).map_err(|error| error.to_string())),
+                    blocking(move || {
+                        let data = match word {
+                            Some((title, artist, lines, chords, capo)) => {
+                                lyrics_pdf::make_docx(&title, &artist, &lines, &chords, capo, &options)
+                            }
+                            None => document.data.clone(),
+                        };
+                        std::fs::write(path, data).map_err(|error| error.to_string())
+                    }),
                     |result| Message::Pdf(PdfMessage::Saved(result.unwrap_or(Err(String::new())))),
                 );
             }
@@ -216,12 +237,25 @@ impl App {
             .align_y(Alignment::Center)
         };
         let pages_text = match &state.document {
+            Some(_) if options.word => {
+                t("Word lays out the pages. Every letter is as wide, so the chords stay over their letters.").to_owned()
+            }
             Some(document) if document.pages == 1 => t("Fits on one page.").to_owned(),
             Some(document) => crate::tr!("{count} pages.", count = document.pages),
             None => String::new(),
         };
+        let format = |label: &'static str, word: bool| {
+            button(text(label).size(size::CALLOUT))
+                .style(if options.word == word { button::primary } else { button::secondary })
+                .on_press(on(PdfMessage::Word(word)))
+        };
         let form = column![
             text(format!("“{}”", state.title)).size(size::HEADLINE),
+            row![
+                text(t("Format")).width(Length::Fill),
+                row![format("PDF", false), format(t("Word"), true)].spacing(space::XS)
+            ]
+            .align_y(Alignment::Center),
             row![
                 text(t("Columns")).width(Length::Fill),
                 row![choice(t("One"), 1), choice(t("Two"), 2)].spacing(space::XS)
@@ -258,7 +292,7 @@ impl App {
                     .text_size(size::CALLOUT),
             ]
             .align_y(Alignment::Center),
-            text(pages_text).size(size::CALLOUT).style(style::secondary_text),
+            text(pages_text).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::WordOrGlyph),
         ]
         .spacing(space::LG)
         .width(288)

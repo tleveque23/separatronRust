@@ -11,6 +11,7 @@ mod editor_lines;
 mod export_sheet;
 mod files;
 mod fr;
+mod help;
 mod i18n;
 mod icons;
 mod lyrics_editor;
@@ -281,6 +282,10 @@ pub enum Message {
     ReleaseFound(Option<separatron_engine::updates::Release>),
     /// Opens a release's page, to download it.
     OpenRelease(String),
+    /// Help > Separatron Help or Keyboard Shortcuts.
+    OpenHelp(help::HelpPage),
+    /// A link in the help, in the browser.
+    OpenLink(String),
 }
 
 impl Separatron {
@@ -952,6 +957,13 @@ impl App {
                     self.dialog = Some(Dialog::Update(release));
                 }
             }
+            Message::OpenHelp(page) => {
+                self.open_menu = None;
+                self.dialog = Some(Dialog::Help(page));
+            }
+            Message::OpenLink(page) => {
+                return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
+            }
             Message::OpenRelease(page) => {
                 self.dialog = None;
                 return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
@@ -1123,6 +1135,17 @@ impl App {
             self.show_track_controls = false;
             return Task::none();
         }
+        // Help, over everything but a menu.
+        let help = match key.as_ref() {
+            Key::Named(Named::F1) => Some(help::HelpPage::Guide),
+            Key::Character("/" | "?") if modifiers.command() => Some(help::HelpPage::Shortcuts),
+            _ => None,
+        };
+        if let Some(page) = help
+            && matches!(self.dialog, None | Some(Dialog::Help(_)))
+        {
+            return self.update(Message::OpenHelp(page));
+        }
         if self.dialog.is_some() {
             return match key {
                 Key::Named(Named::Escape) => self.update(Message::CloseDialog),
@@ -1138,7 +1161,7 @@ impl App {
                     Some(Dialog::Pdf(_)) => self.update(Message::Pdf(PdfMessage::Export)),
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
-                    Some(Dialog::Settings(_)) => self.update(Message::CloseDialog),
+                    Some(Dialog::Settings(_) | Dialog::Help(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
                     Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
