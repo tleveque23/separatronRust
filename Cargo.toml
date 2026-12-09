@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/separatron-core", "crates/separatron-audio", "crates/separatron-engine", "crates/separatron-library", "crates/separatron-app"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.7.0"
 edition = "2024"
 license = "UNLICENSED"
 publish = false

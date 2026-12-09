@@ -7,6 +7,7 @@ finds the chords with lv-chordia (MIT, Jiang et al., ISMIR 2019), and writes
 [{"start": 0.0, "end": 2.5, "chord": "C:maj"}, ...] to the output file.
 Prints one JSON event per line on stdout; library logs go to stderr.
 
+    {"event": "progress", "fraction": 0.42}
     {"event": "done", "seconds": 12.3, "count": 87}
     {"event": "error", "message": "..."}
 """
@@ -29,6 +30,29 @@ def emit(**fields):
     EVENTS.flush()
 
 
+def progress(fraction):
+    emit(event="progress", fraction=round(fraction, 3))
+
+
+# How far each part goes, roughly as long as it takes: mixing the tracks, loading the five
+# models, then the models one after the other (the first one also computes the spectrum).
+MIXED, LOADED = 0.15, 0.25
+
+
+def report_each_model(session):
+    """Progress after each model of lv-chordia's ensemble (five), when it keeps them as before."""
+    models = getattr(session, "_ensemble", None) or []
+    for index, model in enumerate(models):
+        infer = model.inference
+
+        def inference(features, infer=infer, index=index):
+            result = infer(features)
+            progress(LOADED + (0.98 - LOADED) * (index + 1) / len(models))
+            return result
+
+        model.inference = inference
+
+
 def mix(paths, target):
     """Sums the files in mono at 22.05 kHz, peak at 0.9, as a WAV file."""
     import librosa
@@ -36,8 +60,9 @@ def mix(paths, target):
     import soundfile
 
     total = None
-    for path in paths:
+    for index, path in enumerate(paths):
         audio, _ = librosa.load(path, sr=RATE, mono=True)
+        progress(MIXED * (index + 1) / len(paths))
         if total is None:
             total = audio
         else:
@@ -64,6 +89,8 @@ def main():
             mix(inputs, mixed)
             # lv-chordia runs on the CPU (it refuses MPS).
             with LVChordiaSession(chord_dict_name="submission", device="cpu") as session:
+                progress(LOADED)
+                report_each_model(session)
                 found = session.infer(mixed)
         spans = [
             {"start": round(float(item["start_time"]), 3), "end": round(float(item["end_time"]), 3), "chord": str(item["chord"])}
@@ -74,6 +101,7 @@ def main():
         with open(partial, "w", encoding="utf-8") as file:
             json.dump(spans, file)
         os.replace(partial, output)
+        progress(1.0)
         emit(event="done", seconds=round(time.monotonic() - started, 1), count=len(spans))
     except Exception as error:  # noqa: BLE001 - every failure becomes a message for the app
         emit(event="error", message=str(error) or type(error).__name__)

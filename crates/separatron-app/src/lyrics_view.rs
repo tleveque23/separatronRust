@@ -11,8 +11,8 @@ use crate::song_list::unavailable;
 use crate::style::{self, size, space};
 use crate::{App, Message};
 use iced::widget::{
-    Column, Row, Space, button, canvas, center, column, container, mouse_area, opaque, row, rule, scrollable, stack,
-    text,
+    Column, Row, Space, button, canvas, center, column, container, mouse_area, opaque, progress_bar, row, rule,
+    scrollable, stack, text,
 };
 use iced::{Alignment, Element, Font, Length, font};
 use separatron_core::{
@@ -49,7 +49,7 @@ pub enum DetailMode {
 #[derive(Default)]
 pub struct SongTexts {
     /// The song, and the queue's versions of the files when they were read.
-    key: Option<(Uuid, u64, u64, i32)>,
+    key: Option<(Uuid, u64, u64, i32, bool)>,
     /// `None` when the song has no chords file. With a capo, the shapes played.
     pub chords: Option<Arc<Vec<ChordSpan>>>,
     pub label_widths: Arc<Vec<f64>>,
@@ -61,9 +61,17 @@ pub struct SongTexts {
 }
 
 impl SongTexts {
-    /// Reads the files again when the song changed, the queue wrote new ones, or the capo moved.
-    pub fn refresh(&mut self, song: Option<Uuid>, folder: Option<SongFolder>, versions: (u64, u64), capo: i32) -> bool {
-        let key = song.map(|id| (id, versions.0, versions.1, capo));
+    /// Reads the files again when the song changed, the queue wrote new ones, or the capo moved. While
+    /// the chords are found again, the lyrics show none.
+    pub fn refresh(
+        &mut self,
+        song: Option<Uuid>,
+        folder: Option<SongFolder>,
+        versions: (u64, u64),
+        capo: i32,
+        finding_chords: bool,
+    ) -> bool {
+        let key = song.map(|id| (id, versions.0, versions.1, capo, finding_chords));
         if key == self.key {
             return false;
         }
@@ -80,7 +88,7 @@ impl SongTexts {
         self.lyrics = LyricsFile::load(&folder.lyrics());
         self.rows = LyricsLayout::rows(
             self.lyrics.as_ref().map_or(&[][..], |file| &file.lines),
-            chords.as_deref().unwrap_or(&[]),
+            chords.as_deref().filter(|_| !finding_chords).unwrap_or(&[]),
         );
         self.chords = chords.map(Arc::new);
         self.estimate();
@@ -157,18 +165,20 @@ impl App {
                 Some(editing) => self.lyrics_editor(editing),
                 None => Space::new().into(),
             },
+            // Found again: the old lyrics go away while the new ones are found.
+            _ if self.snapshot.is_finding_lyrics(song.id) => {
+                let running = self.snapshot.is_running(Analysis::Lyrics, song.id);
+                let label = if running && !self.snapshot.lyrics_stage.is_empty() {
+                    crate::i18n::t_str(&self.snapshot.lyrics_stage)
+                } else {
+                    t("Waiting to find the lyrics…").to_owned()
+                };
+                let fraction = self.snapshot.analysis_progress.filter(|_| running);
+                center(container(analysis_progress(label, fraction, Length::Fill)).max_width(400)).into()
+            }
             Some(lyrics) if !self.texts.rows.is_empty() => self.lyrics_content(lyrics),
             lyrics => {
-                if self.snapshot.is_finding_lyrics(song.id) {
-                    let label = if self.snapshot.is_running(Analysis::Lyrics, song.id)
-                        && !self.snapshot.lyrics_stage.is_empty()
-                    {
-                        crate::i18n::t_str(&self.snapshot.lyrics_stage)
-                    } else {
-                        t("Waiting to find the lyrics…").to_owned()
-                    };
-                    center(text(label).style(style::secondary_text)).into()
-                } else if let Some(error) = self.snapshot.lyrics_errors.get(&song.id) {
+                if let Some(error) = self.snapshot.lyrics_errors.get(&song.id) {
                     unavailable(t("Lyrics Not Found"), error, Some((t("Try Again"), Message::FindLyrics(song.id))))
                 } else if lyrics.is_none() {
                     unavailable(
@@ -281,6 +291,18 @@ impl App {
     }
 
     fn chords_or_status<'a>(&'a self, song: &'a Song, aligned_left: Option<f32>) -> Element<'a, Message> {
+        // Found again: the old chords go away while the new ones are found.
+        if self.snapshot.is_finding_chords(song.id) {
+            let running = self.snapshot.is_running(Analysis::Chords, song.id);
+            let label = if running { t("Finding the chords…") } else { t("Waiting to find the chords…") };
+            let fraction = self.snapshot.analysis_progress.filter(|_| running);
+            return container(analysis_progress(label.to_owned(), fraction, Length::Fixed(240.0)))
+                .height(chord_lane::HEIGHT)
+                .align_y(Alignment::Center)
+                .width(Length::Fill)
+                .clip(true)
+                .into();
+        }
         if let Some(spans) = self.texts.chords.as_ref().filter(|spans| !spans.is_empty()) {
             let lane = ChordLaneView {
                 spans: Arc::clone(spans),
@@ -290,14 +312,7 @@ impl App {
             };
             return iced::widget::responsive(move |size| lane.view(size.width)).height(chord_lane::HEIGHT).into();
         }
-        let status: Element<'a, Message> = if self.snapshot.is_finding_chords(song.id) {
-            let label = if self.snapshot.is_running(Analysis::Chords, song.id) {
-                t("Finding the chords…")
-            } else {
-                t("Waiting to find the chords…")
-            };
-            text(label).style(style::secondary_text).into()
-        } else if let Some(error) = self.snapshot.chord_errors.get(&song.id) {
+        let status: Element<'a, Message> = if let Some(error) = self.snapshot.chord_errors.get(&song.id) {
             row![
                 text(format!("⚠ {}", crate::i18n::t_str(error)))
                     .style(style::secondary_text)
@@ -313,6 +328,25 @@ impl App {
             small(t("Find Chords"), Message::FindChords(song.id))
         };
         container(status).height(chord_lane::HEIGHT).align_y(Alignment::Center).width(Length::Fill).clip(true).into()
+    }
+}
+
+/// What finding the chords or the lyrics is doing: the stage, then how far it is, as a bar and in percent,
+/// once the worker says (`None` while it waits or starts).
+fn analysis_progress<'a>(label: String, fraction: Option<f64>, bar: Length) -> Element<'a, Message> {
+    let label = text(label).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::None);
+    let Some(fraction) = fraction else { return label.into() };
+    let fraction = fraction.clamp(0.0, 1.0) as f32;
+    let percent = text(format!("{:.0} %", fraction * 100.0)).size(size::CALLOUT).style(style::secondary_text);
+    if bar == Length::Fill {
+        column![row![label.width(Length::Fill), percent], progress_bar(0.0..=1.0, fraction).girth(8)]
+            .spacing(space::XS)
+            .into()
+    } else {
+        row![label, progress_bar(0.0..=1.0, fraction).length(bar).girth(6), percent]
+            .spacing(space::MD)
+            .align_y(Alignment::Center)
+            .into()
     }
 }
 

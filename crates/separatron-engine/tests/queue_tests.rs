@@ -20,6 +20,8 @@ enum Behavior {
     Run { lines: Vec<String>, writes_output: bool, code: i32, stderr: String },
     /// Waits until it is cancelled.
     Hang,
+    /// Prints these lines, then waits until it is cancelled.
+    PrintThenHang(Vec<String>),
 }
 
 fn separation_lines(preset: SeparationPreset, seconds: f64) -> Behavior {
@@ -94,6 +96,15 @@ impl Engine for FakeEngine {
         self.started.notify_one();
         match behavior.unwrap_or_else(analysis_ok) {
             Behavior::Hang => {
+                cancel.cancelled().await;
+                Err(EngineError::Cancelled)
+            }
+            Behavior::PrintThenHang(lines) => {
+                for line in lines {
+                    if let Some(event) = WorkerEvent::parse(&line) {
+                        on_event(event);
+                    }
+                }
                 cancel.cancelled().await;
                 Err(EngineError::Cancelled)
             }
@@ -403,6 +414,31 @@ async fn lyrics_are_heard_in_the_lead_vocals() {
     assert!(folder.lyrics().is_file());
     assert!(!folder.lyrics_original().exists(), "what was found is the original now");
     assert!(s.queue.snapshot().lyrics_errors.is_empty());
+}
+
+#[tokio::test]
+async fn finding_chords_or_lyrics_says_how_far_it_is() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    s.engine.then(WorkerScript::Chords, Behavior::PrintThenHang(vec![r#"{"event":"progress","fraction":0.4}"#.into()]));
+    s.engine.then(
+        WorkerScript::Lyrics,
+        Behavior::PrintThenHang(vec![
+            r#"{"event":"step","index":0,"count":1,"model":"align"}"#.into(),
+            r#"{"event":"progress","fraction":0.25}"#.into(),
+        ]),
+    );
+    let id = s.store.add(s.root.path(), &[StemKind::Vocals, StemKind::Instrumental]);
+    s.queue.find_chords(id);
+    let snapshot = until(&s.queue, |q| q.analysis_progress == Some(0.4)).await;
+    assert!(snapshot.is_running(Analysis::Chords, id));
+    s.queue.cancel(id);
+    until(&s.queue, |q| q.is_idle() && q.analysis_progress.is_none()).await;
+    s.queue.find_lyrics(id);
+    let snapshot = until(&s.queue, |q| q.analysis_progress == Some(0.25)).await;
+    assert_eq!(snapshot.lyrics_stage, "Lining the lyrics up with the vocals…");
+    s.queue.cancel(id);
+    let snapshot = until(&s.queue, |q| q.is_idle()).await;
+    assert_eq!(snapshot.analysis_progress, None);
 }
 
 #[tokio::test]
