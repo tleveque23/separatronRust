@@ -28,8 +28,8 @@ pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, D
 pub use export::{ExportFormat, ExportKind, ExportNaming};
 pub use library::{LibraryRules, SongFolder, UpdateRules};
 pub use lyrics::{
-    LRCLib, LRCLibResult, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob, LyricsLayout, LyricsPart,
-    LyricsSource,
+    FoundLyrics, LRCLib, LRCLibResult, LineTime, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob,
+    LyricsLayout, LyricsPart, LyricsSource,
 };
 pub use lyrics_edit::{ChordId, ChordPlace, DraftChord, DraftLine, LineId, LyricsDraft, LyricsEdit};
 pub use lyrics_sheet::{LyricsSheet, SheetBlock, SheetChord};

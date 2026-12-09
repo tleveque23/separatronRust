@@ -1,6 +1,7 @@
 mod common;
 use common::{line, temp_file};
 use separatron_core::*;
+use std::path::Path;
 
 fn chords_of(cells: &[LyricCell]) -> Vec<Option<&str>> {
     cells.iter().map(|cell| cell.chord.as_deref()).collect()
@@ -119,6 +120,60 @@ fn picks_the_result_as_long_as_the_song() {
         },
     ];
     // The empty timed line is a break between stanzas.
-    assert_eq!(LRCLib::pick(&results, 283.0).as_deref(), Some("J'tire une coupe\n\nPis un bon café"));
+    let found = LRCLib::pick(&results, 283.0).expect("lyrics");
+    assert_eq!(found.text, "J'tire une coupe\n\nPis un bon café");
+    // The first line ends at the empty one, the last with the song.
+    assert_eq!(
+        found.line_times,
+        Some(vec![LineTime { start: 12.34, end: 15.0 }, LineTime { start: 16.1, end: 283.0 }])
+    );
     assert_eq!(LRCLib::pick(&results[..1], 283.0), None);
+}
+
+#[test]
+fn plain_lyrics_take_the_times_of_the_same_synced_lines() {
+    let synced = "[00:02.71] Mother, do you think they'll drop the bomb?\n[00:07.29] \n[00:19.15] Mother, do you think they'll like the song?";
+    let result = |plain: &str| LRCLibResult {
+        duration: Some(335.0),
+        plain_lyrics: Some(plain.into()),
+        synced_lyrics: Some(synced.into()),
+        ..Default::default()
+    };
+    let found = LRCLib::pick(
+        &[result("Mother do you think they'll drop the bomb\n\nMother, do you think they'll like the song?")],
+        334.9,
+    )
+    .expect("lyrics");
+    // Punctuation and stanzas aside, the same lines: the plain text, with the times.
+    assert_eq!(found.text, "Mother do you think they'll drop the bomb\n\nMother, do you think they'll like the song?");
+    assert_eq!(
+        found.line_times,
+        Some(vec![LineTime { start: 2.71, end: 7.29 }, LineTime { start: 19.15, end: 334.9 }])
+    );
+    // Other lines: no times.
+    let other = LRCLib::pick(&[result("Mother, do you think they'll drop the bomb?")], 334.9).expect("lyrics");
+    assert_eq!(other.line_times, None);
+}
+
+#[test]
+fn a_line_sung_twice_has_both_times() {
+    let lines = LRCLib::timed_lines("[00:10.00][00:30.00]Chorus\n[00:20.00]Verse", 40.0);
+    let starts: Vec<(&str, f64, f64)> =
+        lines.iter().map(|(text, time)| (text.as_str(), time.start, time.end)).collect();
+    assert_eq!(starts, vec![("Chorus", 10.0, 20.0), ("Verse", 20.0, 30.0), ("Chorus", 30.0, 40.0)]);
+}
+
+#[test]
+fn the_job_sends_the_line_times_in_camel_case() {
+    let job = LyricsJob::new(
+        Path::new("/v.flac"),
+        Some("A".into()),
+        Some(vec![LineTime { start: 1.0, end: 2.5 }]),
+        Path::new("/m"),
+        Path::new("/o.json"),
+    );
+    let json = serde_json::to_value(&job).expect("json");
+    assert_eq!(json["lineTimes"], serde_json::json!([{"start": 1.0, "end": 2.5}]));
+    let none = LyricsJob::new(Path::new("/v.flac"), None, None, Path::new("/m"), Path::new("/o.json"));
+    assert!(serde_json::to_value(&none).expect("json").get("lineTimes").is_none());
 }

@@ -282,6 +282,21 @@ impl LyricsLayout {
 /// LRCLIB (lrclib.net): free lyrics, looked up by title and artist.
 pub struct LRCLib;
 
+/// When a line of the lyrics is sung, in seconds (from LRCLIB's synced lyrics).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LineTime {
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Lyrics found on LRCLIB: the text, and when each of its sung lines is sung when LRCLIB knows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoundLyrics {
+    pub text: String,
+    /// One for each sung line of `text` (its lines that aren't empty).
+    pub line_times: Option<Vec<LineTime>>,
+}
+
 /// One search result from LRCLIB.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,6 +310,7 @@ pub struct LRCLibResult {
 }
 
 static TRACK_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,3}\s*[-.)]?\s+").expect("valid regex"));
+static TIME_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(\d+):(\d+(?:[.:]\d+)?)\]").expect("valid regex"));
 static TIME_TAGS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\[\d+:\d+(?:[.:]\d+)?\])+\s*").expect("valid regex"));
 
@@ -333,28 +349,82 @@ impl LRCLib {
         LibraryRules::clean_text(if cleaned.is_empty() { title } else { &cleaned })
     }
 
-    /// The lyrics of the first result about as long as the song, as plain lines.
-    pub fn pick(results: &[LRCLibResult], duration: f64) -> Option<String> {
+    /// The lyrics of the first result about as long as the song, as plain lines, with when each
+    /// sung line starts and ends when the result has them (its synced lyrics).
+    pub fn pick(results: &[LRCLibResult], duration: f64) -> Option<FoundLyrics> {
         let close = results.iter().filter(|result| match result.duration {
             None => duration <= 0.0,
             Some(length) => duration <= 0.0 || (length - duration).abs() <= Self::TOLERANCE,
         });
         for result in close.filter(|result| result.instrumental != Some(true)) {
+            let timed = result.synced_lyrics.as_deref().map(|synced| Self::timed_lines(synced, duration));
             if let Some(plain) = &result.plain_lyrics
                 && !plain.trim().is_empty()
             {
-                return Some(Self::tidy(plain));
+                let text = Self::tidy(plain);
+                let line_times = timed.and_then(|timed| Self::times_of(&text, timed));
+                return Some(FoundLyrics { text, line_times });
             }
             if let Some(synced) = &result.synced_lyrics
                 && !synced.is_empty()
             {
-                let plain = Self::plain_text_from_synced(synced);
-                if !plain.is_empty() {
-                    return Some(plain);
+                let text = Self::plain_text_from_synced(synced);
+                if !text.is_empty() {
+                    let line_times = timed.and_then(|timed| Self::times_of(&text, timed));
+                    return Some(FoundLyrics { text, line_times });
                 }
             }
         }
         None
+    }
+
+    /// The times of the sung lines of a text, when they are the synced lines, in the same order.
+    fn times_of(text: &str, timed: Vec<(String, LineTime)>) -> Option<Vec<LineTime>> {
+        let sung: Vec<&str> = text.split('\n').filter(|line| !line.trim().is_empty()).collect();
+        let same = sung.len() == timed.len()
+            && sung.iter().zip(&timed).all(|(line, (synced, _))| Self::same_words(line, synced));
+        same.then(|| timed.into_iter().map(|(_, time)| time).collect())
+    }
+
+    /// The sung lines of synced lyrics with when each starts and ends: the next time tag, even
+    /// on an empty line (the end of a line, a break); the last one ends with the song.
+    pub fn timed_lines(synced: &str, duration: f64) -> Vec<(String, LineTime)> {
+        // A line sung more than once has a tag for each time.
+        let mut marks: Vec<(f64, String)> = synced
+            .split('\n')
+            .filter_map(|line| {
+                let tags = TIME_TAGS.find(line)?;
+                let text = LibraryRules::clean_text(&line[tags.end()..]);
+                Some(TIME_TAG.captures_iter(tags.as_str()).filter_map(move |time| {
+                    let minutes: f64 = time[1].parse().ok()?;
+                    let seconds: f64 = time[2].replace(':', ".").parse().ok()?;
+                    Some((minutes * 60.0 + seconds, text.clone()))
+                }))
+            })
+            .flatten()
+            .collect();
+        marks.sort_by(|left, right| left.0.total_cmp(&right.0));
+        marks
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, text))| !text.is_empty())
+            .map(|(index, (start, text))| {
+                let end = match marks.get(index + 1) {
+                    Some((next, _)) => *next,
+                    None if duration > *start => duration,
+                    None => start + 10.0,
+                };
+                (text.clone(), LineTime { start: *start, end: end.max(*start) })
+            })
+            .collect()
+    }
+
+    /// The same letters and digits, whatever the case, spaces and punctuation.
+    fn same_words(left: &str, right: &str) -> bool {
+        let letters = |value: &str| {
+            value.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>()
+        };
+        letters(left) == letters(right)
     }
 
     /// "[00:12.34] Words" lines → "Words" lines.
@@ -392,15 +462,25 @@ pub struct LyricsJob {
     /// Lyrics to align on the vocals, one line per line. `None`: transcribe them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// When each line of `text` is sung, when LRCLIB knows: each line is aligned in its own time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_times: Option<Vec<LineTime>>,
     pub model_dir: String,
     pub output: String,
 }
 
 impl LyricsJob {
-    pub fn new(vocals: &Path, text: Option<String>, model_dir: &Path, output: &Path) -> Self {
+    pub fn new(
+        vocals: &Path,
+        text: Option<String>,
+        line_times: Option<Vec<LineTime>>,
+        model_dir: &Path,
+        output: &Path,
+    ) -> Self {
         Self {
             vocals: vocals.to_string_lossy().into_owned(),
             text,
+            line_times,
             model_dir: model_dir.to_string_lossy().into_owned(),
             output: output.to_string_lossy().into_owned(),
         }

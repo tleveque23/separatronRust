@@ -8,8 +8,8 @@
 use crate::process::ProcessOutput;
 use crate::runtime::{EngineError, EngineRuntime, EngineStatus, WorkerScript};
 use separatron_core::{
-    ChordJob, ChordRules, LRCLib, LyricsDraft, LyricsEdit, LyricsFile, LyricsJob, LyricsLayout, LyricsPart,
-    LyricsSource, SeparationPreset, SeparationProgress, SeparationState, SongFolder, StemKind, WorkerEvent,
+    ChordJob, ChordRules, FoundLyrics, LRCLib, LyricsDraft, LyricsEdit, LyricsFile, LyricsJob, LyricsLayout,
+    LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState, SongFolder, StemKind, WorkerEvent,
     WorkerFailure, WorkerJob,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -37,13 +37,13 @@ pub trait Engine: Send + Sync + 'static {
     /// Where the models are downloaded.
     fn models_dir(&self) -> PathBuf;
 
-    /// The plain lyrics of a song on LRCLIB, when they may be looked up. None by default (tests).
+    /// The lyrics of a song on LRCLIB, when they may be looked up. None by default (tests).
     fn find_lyrics_online(
         &self,
         _title: &str,
         _artist: &str,
         _duration: f64,
-    ) -> impl Future<Output = Option<String>> + Send {
+    ) -> impl Future<Output = Option<FoundLyrics>> + Send {
         async { None }
     }
 }
@@ -76,7 +76,7 @@ impl Engine for EngineRuntime {
         title: &str,
         artist: &str,
         duration: f64,
-    ) -> impl Future<Output = Option<String>> + Send {
+    ) -> impl Future<Output = Option<FoundLyrics>> + Send {
         let (title, artist) = (title.to_owned(), artist.to_owned());
         async move { crate::lrclib::find(&title, &artist, duration).await }
     }
@@ -693,11 +693,12 @@ async fn find_lyrics<E: Engine>(
     else {
         return Err(worker_failure("This song has no vocals track.".to_owned()));
     };
-    let mut text = None;
+    let mut found = None;
     if options.searches_lyrics_online {
         let _ = reports.send(Report::LyricsStage("Looking for the lyrics online…".to_owned()));
-        text = engine.find_lyrics_online(&song.title, &song.artist, song.duration).await;
+        found = engine.find_lyrics_online(&song.title, &song.artist, song.duration).await;
     }
+    let (text, line_times) = found.map_or((None, None), |found| (Some(found.text), found.line_times));
     if cancel.is_cancelled() {
         return Err(EngineError::Cancelled);
     }
@@ -708,6 +709,7 @@ async fn find_lyrics<E: Engine>(
     let job = LyricsJob::new(
         &folder.stem(voice),
         text.as_deref().map(LRCLib::sung_text),
+        line_times,
         &engine.models_dir(),
         &folder.lyrics(),
     );

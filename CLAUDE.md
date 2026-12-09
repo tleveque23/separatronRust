@@ -97,7 +97,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 - `worker/` the Python workers, copied from the Swift repo's `Worker/` (`separatron_download.py`: one song from
   YouTube with yt-dlp, AAC kept, Opus made FLAC; a real download: `SEPARATRON_TEST_YOUTUBE=<link>` with the real
   engine test); one fix since: `separatron_lyrics.py`
-  finds the language from a log-mel spectrogram (it always fell back to English). Whisper runs on CUDA when PyTorch sees an NVIDIA card (the CPU on a Mac and without one), and the JSON files are written in UTF-8. Their JSON keys are
+  finds the language from a log-mel spectrogram (it always fell back to English). Since then, with LRCLIB's synced lyrics (`LyricsJob::line_times`, `LRCLib::pick` keeps them when the plain lines are the synced ones), each line is aligned alone in its own time: aligned on the whole song, stable-ts can lose the vocals and pile up every later line (Pink Floyd's "Mother" at 1:08); without them, an alignment with more than a quarter of its words without length is heard instead (transcribed). Whisper runs on CUDA when PyTorch sees an NVIDIA card (the CPU on a Mac and without one), and the JSON files are written in UTF-8. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
 
