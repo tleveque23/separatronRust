@@ -155,6 +155,8 @@ pub struct QueueSnapshot {
     pub lyrics_version: u64,
     /// What the lyrics job is doing now, for its progress.
     pub lyrics_stage: String,
+    /// How far the chords or lyrics job that runs is in its step, 0...1; `None` until it says.
+    pub analysis_progress: Option<f64>,
 }
 
 impl QueueSnapshot {
@@ -264,6 +266,7 @@ enum Report {
     Event(WorkerEvent),
     Label(String),
     LyricsStage(String),
+    AnalysisProgress(Option<f64>),
     Separated(Uuid, SeparationOutcome),
     Analyzed(AnalysisJob, AnalysisOutcome),
 }
@@ -457,6 +460,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
             }
             Report::Label(label) => self.state.progress.label = label,
             Report::LyricsStage(stage) => self.state.lyrics_stage = stage,
+            Report::AnalysisProgress(fraction) => self.state.analysis_progress = fraction,
             Report::Separated(id, outcome) => {
                 self.separated(id, outcome);
                 self.state.current = None;
@@ -482,6 +486,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                     }
                 }
                 self.state.analysis_current = None;
+                self.state.analysis_progress = None;
                 self.analysis_cancel = None;
                 self.start_next();
             }
@@ -556,13 +561,14 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
     fn start_analysis(&mut self, job: AnalysisJob, song: SongInfo) {
         let cancel = CancellationToken::new();
         self.state.analysis_current = Some(job);
+        self.state.analysis_progress = None;
         self.analysis_cancel = Some(cancel.clone());
         let engine = Arc::clone(&self.engine);
         let reports = self.reports.clone();
         let options = self.options;
         tokio::spawn(async move {
             let result = match job.kind {
-                Analysis::Chords => find_chords(&*engine, &song, &cancel).await,
+                Analysis::Chords => find_chords(&*engine, &song, &reports, &cancel).await,
                 Analysis::Lyrics => find_lyrics(&*engine, &song, options, &reports, &cancel).await,
             };
             let outcome = match result {
@@ -645,7 +651,12 @@ async fn separate<E: Engine>(
 }
 
 /// Mixes every track but vocals and drums and finds its chords (lv-chordia, on the CPU).
-async fn find_chords<E: Engine>(engine: &E, song: &SongInfo, cancel: &CancellationToken) -> Result<(), EngineError> {
+async fn find_chords<E: Engine>(
+    engine: &E,
+    song: &SongInfo,
+    reports: &mpsc::UnboundedSender<Report>,
+    cancel: &CancellationToken,
+) -> Result<(), EngineError> {
     if !engine.is_ready() {
         engine.ensure_ready(cancel).await?;
     }
@@ -663,10 +674,12 @@ async fn find_chords<E: Engine>(engine: &E, song: &SongInfo, cancel: &Cancellati
         .run_script(
             WorkerScript::Chords,
             input,
-            |event| {
-                if let WorkerEvent::Failed { message: text } = event {
-                    message = Some(text);
+            |event| match event {
+                WorkerEvent::Failed { message: text } => message = Some(text),
+                WorkerEvent::Progress(fraction) => {
+                    let _ = reports.send(Report::AnalysisProgress(Some(fraction)));
                 }
+                _ => {}
             },
             cancel,
         )
@@ -725,7 +738,11 @@ async fn find_lyrics<E: Engine>(
                     let _ =
                         reports.send(Report::LyricsStage("Downloading the lyrics model (1.5 GB, once)…".to_owned()));
                 }
+                WorkerEvent::Progress(fraction) => {
+                    let _ = reports.send(Report::AnalysisProgress(Some(fraction)));
+                }
                 WorkerEvent::Step { model, .. } => {
+                    let _ = reports.send(Report::AnalysisProgress(Some(0.0)));
                     let stage = if model == "align" {
                         "Lining the lyrics up with the vocals…"
                     } else {

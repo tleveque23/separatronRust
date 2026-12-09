@@ -600,6 +600,7 @@ impl App {
             folder,
             (self.snapshot.chords_version, self.snapshot.lyrics_version),
             separated.map_or(0, |song| song.capo),
+            separated.is_some_and(|song| self.snapshot.is_finding_chords(song.id)),
         ) {
             self.followed_row = None;
         }

@@ -12,6 +12,7 @@ Prints one JSON event per line on stdout; library logs go to stderr.
 
     {"event": "downloading", "model": "turbo"}
     {"event": "step", "index": 0, "count": 1, "model": "align"}
+    {"event": "progress", "fraction": 0.42}
     {"event": "done", "seconds": 42.0}
     {"event": "error", "message": "..."}
 """
@@ -37,6 +38,19 @@ RATE = 16000  # Whisper's samples per second
 def emit(**fields):
     EVENTS.write(json.dumps(fields, ensure_ascii=False) + "\n")
     EVENTS.flush()
+
+
+class Progress:
+    """Sends how far the step is, 0...1, when it moved a percent or more."""
+
+    def __init__(self):
+        self.sent = -1.0
+
+    def __call__(self, done, total):
+        fraction = min(max(float(done) / float(total), 0.0), 1.0) if total else 0.0
+        if fraction - self.sent >= 0.01 or (fraction >= 1.0 > self.sent):
+            self.sent = fraction
+            emit(event="progress", fraction=round(fraction, 3))
 
 
 def lines_of(result):
@@ -139,7 +153,13 @@ def find_lyrics(model, job):
         source = "lrclib" if lines else "transcribed"
     if not lines:
         emit(event="step", index=0, count=1, model="transcribe")
-        result = model.transcribe(job["vocals"], word_timestamps=True, condition_on_previous_text=False, verbose=None)
+        result = model.transcribe(
+            job["vocals"],
+            word_timestamps=True,
+            condition_on_previous_text=False,
+            verbose=None,
+            progress_callback=Progress(),
+        )
         language = getattr(result, "language", None)
         lines = lines_of(result)
 
@@ -157,7 +177,9 @@ def align_text(model, audio, text, language):
     word after that at the same time: more than a quarter of the words without length.
     """
     try:
-        result = model.align(audio, text, language=language, original_split=True, verbose=None)
+        result = model.align(
+            audio, text, language=language, original_split=True, verbose=None, progress_callback=Progress()
+        )
     except Exception as error:  # noqa: BLE001 - a text that does not fit the vocals: hear the words instead
         print(f"alignment failed, transcribing: {error}", file=sys.stderr)
         return []
@@ -176,7 +198,9 @@ def align_lines(model, audio, sung, times, language):
     of margin. A line that can't be heard there keeps its words spread over that time."""
     length = audio.shape[-1] / RATE
     lines = []
-    for line, time_span in zip(sung, times):
+    progress = Progress()
+    for index, (line, time_span) in enumerate(zip(sung, times)):
+        progress(index, len(sung))
         start = max(0.0, float(time_span["start"]))
         end = max(float(time_span.get("end") or 0), start + 1.0)
         begin, finish = max(0.0, start - 1.0), min(length, end + 1.0, start + 30.0)
@@ -201,6 +225,7 @@ def align_lines(model, audio, sung, times, language):
         if not words or sum(1 for word in words if is_instant(word)) * 2 > len(words):
             words = spread(line, start, min(end, start + 0.4 * len(line.split()) + 0.6))
         lines.append({"start": words[0]["start"], "end": words[-1]["end"], "words": words})
+    progress(len(sung), len(sung))
     return lines
 
 
