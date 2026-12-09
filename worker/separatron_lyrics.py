@@ -2,9 +2,11 @@
 """Separatron lyrics finder.
 
 Reads a job as JSON on stdin (LyricsJob in SeparatronKit/Lyrics.swift): the
-vocals track, the lyrics text when the app found it (LRCLIB), the model folder,
-and where to write. With a text, times each word of it on the vocals
-(stable-ts alignment); without, hears the words (Whisper turbo). Writes a
+vocals track, the lyrics text when the app found it (LRCLIB), when each of its
+lines starts and ends (`lineTimes`, from LRCLIB's synced lyrics), the model
+folder, and where to write. With a text, times each word of it on the vocals
+(stable-ts alignment: each line in its own time when there are line times);
+without, or when the alignment loses the vocals, hears the words (Whisper turbo). Writes a
 LyricsFile: {"source", "language", "lines": [{"start", "end", "words": [...]}]}.
 Prints one JSON event per line on stdout; library logs go to stderr.
 
@@ -29,6 +31,7 @@ warnings.filterwarnings("ignore")
 
 MODEL = "turbo"
 MODEL_FILE = "large-v3-turbo.pt"
+RATE = 16000  # Whisper's samples per second
 
 
 def emit(**fields):
@@ -110,33 +113,105 @@ def find_lyrics(model, job):
 
     text = (job.get("text") or "").strip()
     source = "transcribed"
-    result = None
+    language = None
+    lines = []
     if text:
         emit(event="step", index=0, count=1, model="align")
+        audio = stable_whisper.audio.prep_audio(job["vocals"])
         try:
             # The language of the text, heard in the first 30 s of the vocals.
             # detect_language takes a log-mel spectrogram, not the samples.
             import whisper
 
-            audio = stable_whisper.audio.prep_audio(job["vocals"])
-            clip = whisper.pad_or_trim(audio[: 16000 * 30])
+            clip = whisper.pad_or_trim(audio[: RATE * 30])
             mel = whisper.log_mel_spectrogram(clip, n_mels=model.dims.n_mels).to(model.device)
             _, probabilities = model.detect_language(mel)
             language = max(probabilities, key=probabilities.get)
         except Exception:  # noqa: BLE001 - align guesses the language itself
             language = None
-        try:
-            result = model.align(job["vocals"], text, language=language or "en", original_split=True, verbose=None)
-            source = "lrclib"
-        except Exception as error:  # noqa: BLE001 - a text that does not fit the vocals: hear the words instead
-            print(f"alignment failed, transcribing: {error}", file=sys.stderr)
-            result = None
-    if result is None or not lines_of(result):
+        sung = [line.strip() for line in text.split("\n") if line.strip()]
+        times = job.get("lineTimes") or []
+        if len(times) == len(sung):
+            # LRCLIB says when each line starts: each line is timed on its own.
+            lines = align_lines(model, audio, sung, times, language or "en")
+        else:
+            lines = align_text(model, audio, text, language or "en")
+        source = "lrclib" if lines else "transcribed"
+    if not lines:
         emit(event="step", index=0, count=1, model="transcribe")
         result = model.transcribe(job["vocals"], word_timestamps=True, condition_on_previous_text=False, verbose=None)
-        source = "transcribed"
+        language = getattr(result, "language", None)
+        lines = lines_of(result)
 
-    return {"source": source, "language": getattr(result, "language", None), "lines": lines_of(result)}
+    return {"source": source, "language": language, "lines": lines}
+
+
+def is_instant(word):
+    return word["end"] - word["start"] < 0.02
+
+
+def align_text(model, audio, text, language):
+    """The whole text aligned on the whole song; none when it lost its place.
+
+    The alignment can lose the vocals (a long solo, a repeated line) and then puts every
+    word after that at the same time: more than a quarter of the words without length.
+    """
+    try:
+        result = model.align(audio, text, language=language, original_split=True, verbose=None)
+    except Exception as error:  # noqa: BLE001 - a text that does not fit the vocals: hear the words instead
+        print(f"alignment failed, transcribing: {error}", file=sys.stderr)
+        return []
+    if result is None:
+        return []
+    lines = lines_of(result)
+    words = [word for line in lines for word in line["words"]]
+    if not words or sum(1 for word in words if is_instant(word)) > len(words) / 4:
+        print("alignment lost the vocals, transcribing", file=sys.stderr)
+        return []
+    return lines
+
+
+def align_lines(model, audio, sung, times, language):
+    """Each line aligned on the vocals between its start and the next line's, with a second
+    of margin. A line that can't be heard there keeps its words spread over that time."""
+    length = audio.shape[-1] / RATE
+    lines = []
+    for line, time_span in zip(sung, times):
+        start = max(0.0, float(time_span["start"]))
+        end = max(float(time_span.get("end") or 0), start + 1.0)
+        begin, finish = max(0.0, start - 1.0), min(length, end + 1.0, start + 30.0)
+        words = []
+        if finish - begin > 0.2:
+            try:
+                result = model.align(
+                    audio[int(begin * RATE) : int(finish * RATE)], line, language=language, verbose=None
+                )
+                words = [
+                    {
+                        "text": word.word.strip(),
+                        "start": round(float(word.start) + begin, 3),
+                        "end": round(float(word.end) + begin, 3),
+                    }
+                    for segment in (result.segments if result else [])
+                    for word in (segment.words or [])
+                    if word.word.strip()
+                ]
+            except Exception as error:  # noqa: BLE001 - the line keeps LRCLIB's time
+                print(f"alignment of a line failed: {error}", file=sys.stderr)
+        if not words or sum(1 for word in words if is_instant(word)) * 2 > len(words):
+            words = spread(line, start, min(end, start + 0.4 * len(line.split()) + 0.6))
+        lines.append({"start": words[0]["start"], "end": words[-1]["end"], "words": words})
+    return lines
+
+
+def spread(line, start, end):
+    """The words of a line evenly over a time."""
+    texts = line.split()
+    step = (end - start) / len(texts)
+    return [
+        {"text": text, "start": round(start + index * step, 3), "end": round(start + (index + 1) * step, 3)}
+        for index, text in enumerate(texts)
+    ]
 
 
 if __name__ == "__main__":
