@@ -39,8 +39,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
   wraps `separatron_audio::Player`), `waveform.rs` (canvas lanes and ruler: click or drag to seek, Shift-scroll
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
-  names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: chords above the
-  words, sung words lit, follows the song, click a line to go there; the bar under it; Ctrl+1/Ctrl+2 switch Tracks
+  names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the
+  words, sung words lit, follows the song, click a line to go there; the bar under it: the track controls' button and the chords; Ctrl+1/Ctrl+2 switch Tracks
   and Lyrics, Ctrl+Shift+K shows the chords; the toolbar's Capo menu and Ctrl+Alt+↑/↓/0 put a capo on the song, `Song.capo`, and every view shows `ChordRules::shapes`, while `chords.json` stays as it sounds), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
   as chips over the words, a chord opens under its line to rename, move with ← →, or delete, and is dragged to
   any letter, after a line or before the first one; a click on a line types in it, the caret where it was clicked,
@@ -55,12 +55,18 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   and the events, `EngineRuntime::ensure_downloader` installs yt-dlp and Deno in the venv at the first download and
   updates them once a day (`<runtime>/downloader-updated`), and a failure YouTube may have caused is tried again once
   after an update; Settings > Engine > YouTube picks the browser whose session is used, `--cookies-from-browser`),
-  `pdf_sheet.rs` (Export > Lyrics as PDF, Ctrl+Shift+E: options beside the preview, zoom Ctrl+-/+/0), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  `pdf_sheet.rs` (Export > Lyrics as PDF or Word, Ctrl+Shift+E: PDF or Word, options beside the preview, zoom Ctrl+-/+/0;
+  the Word document is `core::lyrics_docx`: rows of Courier New letters, chords over their letters with spaces, a
+  stored zip written by hand, Word columns and keep-with-next paragraphs; the preview draws those rows in the bundled
+  Liberation Mono, as wide; `SEPARATRON_DOCX_OUT=/tmp/lyrics cargo test -p separatron-core --test lyrics_docx_tests`
+  writes two to open, `soffice --headless --convert-to pdf` renders them), `help.rs` (Help > Separatron Help, F1: `help/en.md`
+  and `help/fr.md`, `# ` `## ` `- ` `**bold**` `[link](url)`; Help > Keyboard Shortcuts, Ctrl+/: the menus' own items
+  and shortcuts; keep the help in step with the Mac app's `HelpView.swift`), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
   General, Engine, Appearance; saved in `settings.json` beside the library; light, dark or the system's, and the
   accent colors of the Mac app's `Theme.swift`), `menu.rs` (the menu bar in the window: File, Edit, Song,
-  Playback, Track, View; every action has an item and its shortcut, shown as ⌘ ⌥ ⇧ on a Mac), `i18n.rs` and
+  Playback, Track, View, Help; every action has an item and its shortcut, shown as ⌘ ⌥ ⇧ on a Mac), `i18n.rs` and
   `fr.rs` (English and French, see Languages), `icons.rs` (Lucide icons, ISC, a subset in `fonts/lucide.ttf`, in
   place of the Mac app's SF Symbols; the play button is a filled circle drawn on a canvas). The toolbar is the Mac
   app's: Tracks | Lyrics, Edit and PDF on the Lyrics page, Separate (a menu under it), Export, Chords, inspector.

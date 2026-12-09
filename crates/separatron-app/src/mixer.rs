@@ -465,6 +465,11 @@ impl Mixer {
 
     /// The bar above the tracks.
     pub fn transport(&self) -> Element<'_, MixerMessage> {
+        self.transport_bar(true)
+    }
+
+    /// The bar over the tracks or the lyrics: the lyrics have no zoom.
+    pub fn transport_bar(&self, zoom: bool) -> Element<'_, MixerMessage> {
         let enabled = self.player.has_tracks();
         let duration = self.duration();
         let shown = self.scrub.unwrap_or(self.state.position);
@@ -510,21 +515,25 @@ impl Mixer {
                 t("Back to normal speed (Ctrl/⌘ 0)"),
                 (enabled && rate != PlaybackSpeed::NORMAL).then_some(MixerMessage::NormalSpeed)
             ),
-            divider(),
-            icons::button(
-                icons::ZOOM_OUT,
-                t("Zoom out (Ctrl/⌘ −)"),
-                (enabled && self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut)
-            ),
-            icons::button(
-                icons::ZOOM_IN,
-                t("Zoom in (Ctrl/⌘ +)"),
-                (enabled && self.timeline.zoom() < TimelineWindow::MAX_ZOOM).then_some(MixerMessage::ZoomIn)
-            ),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center)
         .height(PLAY_SIZE + space::XS);
+        let bar = if zoom {
+            bar.push(divider())
+                .push(icons::button(
+                    icons::ZOOM_OUT,
+                    t("Zoom out (Ctrl/⌘ −)"),
+                    (enabled && self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut),
+                ))
+                .push(icons::button(
+                    icons::ZOOM_IN,
+                    t("Zoom in (Ctrl/⌘ +)"),
+                    (enabled && self.timeline.zoom() < TimelineWindow::MAX_ZOOM).then_some(MixerMessage::ZoomIn),
+                ))
+        } else {
+            bar
+        };
         let mut content = column![bar].spacing(space::XS);
         if let Some(error) = self.player.error() {
             content = content.push(

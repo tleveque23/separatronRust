@@ -1,0 +1,60 @@
+# Aide de Separatron
+
+Separatron sépare un morceau en ses instruments, trouve ses accords et ses paroles, et les fait jouer ensemble pour pratiquer, apprendre ou chanter. Tout se passe sur cet ordinateur.
+
+## Ajouter des morceaux
+
+- **Fichier > Importer…** ajoute des fichiers audio (MP3, WAV, AIFF, M4A, FLAC, CAF). Vous pouvez aussi glisser des fichiers sur la fenêtre. La fenêtre d’importation remplit le titre et l’artiste à partir du fichier ; modifiez-les au besoin et choisissez un préréglage.
+- **Fichier > Importer depuis YouTube…** télécharge un morceau à partir d’un lien YouTube ou YouTube Music, puis le sépare. Dans Réglages > Moteur, vous pouvez choisir le navigateur dont la session YouTube est utilisée, pour les morceaux qui demandent un compte.
+- Le champ de recherche au-dessus de la liste trouve les morceaux par titre ou par artiste. L’inspecteur (**Présentation > Afficher l’inspecteur**) change le titre, l’artiste et les notes d’un morceau ; **Supprimer le morceau…** le retire, avec Annuler.
+
+## Séparer un morceau
+
+- La première séparation installe le moteur (Python et les modèles). Cela prend quelques minutes, une seule fois.
+- Trois préréglages : **Rapide** (6 pistes, moins d’une minute), **Standard** (6 pistes avec de meilleures voix) et **Maximum** (12 pistes : voix principale et chœurs, batterie en détail).
+- **Morceau > Séparer** utilise le préréglage du morceau ; **Séparer avec** en choisit un autre. Un seul morceau est séparé à la fois ; les autres attendent leur tour. **Annuler la séparation** l’arrête.
+
+## Écouter et mixer les pistes
+
+- La barre du haut fait jouer le morceau : retour au début, lecture ou pause, boucle, la tête de lecture, le volume et la vitesse (plus lent ou plus rapide sans changer la hauteur). Elle reste en haut, au-dessus des pistes comme des paroles.
+- Chaque piste a son interrupteur (active ou non), **S** (solo : seulement cette piste), son volume et son panoramique. Les parties de la batterie sont regroupées sous Batterie et peuvent être affichées une à une.
+- Cliquez ou glissez sur une forme d’onde pour déplacer la tête de lecture. Zoomez pour voir une partie du morceau de près.
+- Les menus **Lecture** et **Piste** font tout cela au clavier.
+
+## Accords
+
+- Après une séparation, Separatron trouve les accords dans les pistes sans voix ni batterie. **Accords** dans la barre d’outils les affiche sous les pistes ; cliquez sur un accord pour y aller.
+- **Capo** met un capodastre sur le morceau : les accords sont affichés comme les formes à jouer avec le capo sur cette case, et le morceau garde sa hauteur.
+- **Morceau > Trouver les accords de nouveau** relance la recherche.
+
+## Paroles
+
+- **Paroles** dans la barre d’outils affiche les paroles avec les accords au-dessus des mots. La ligne chantée est éclairée et la vue suit le morceau ; cliquez sur une ligne pour jouer à partir de là.
+- Les paroles viennent de LRCLIB quand le morceau y est connu (Réglages > Général), sinon elles sont entendues dans les voix. **Morceau > Trouver les paroles de nouveau** relance la recherche.
+- Le bouton sous les paroles ouvre les contrôles des pistes : activez ou coupez des pistes et réglez leur volume sans quitter les paroles.
+
+## Modifier les paroles et les accords
+
+- **Modifier** (sur la page des paroles) ouvre l’éditeur. Cliquez sur une ligne pour y écrire ; Retour coupe une ligne, Effacer à son début la joint à la précédente.
+- Cliquez sur un accord pour le renommer, le déplacer ou le supprimer ; glissez un accord sur n’importe quelle lettre. Enregistrer garde les changements.
+- **Revenir aux paroles et accords d’origine…** remet les paroles ou les accords tels qu’ils ont été trouvés.
+
+## Exporter
+
+- **Exporter…** enregistre les pistes une à une ou le mixage des pistes actives, en WAV, FLAC ou AAC.
+- **Exporter les paroles en PDF ou Word…** enregistre les paroles avec leurs accords, sur une ou deux colonnes, avec la taille de police et les marges choisies. Le PDF est prêt à imprimer. Le document Word (.docx) s’ouvre dans Word, Pages, LibreOffice ou Google Docs, prêt à modifier : toutes les lettres ont la même largeur, donc les accords restent au-dessus de leurs lettres.
+- Cette exportation peut ensuite être importée dans une application comme [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), un cartable numérique pour vos partitions, tablatures et grilles d’accords.
+
+## Listes de lecture
+
+- **Fichier > Nouvelle liste de lecture** crée une liste. Ajoutez-y des morceaux avec **Ajouter des morceaux à la liste…**, ou depuis le menu Édition, qui présente les listes où le morceau peut aller.
+
+## Réglages
+
+- **Général** : la langue, la confirmation avant de supprimer, le préréglage par défaut et la recherche des paroles en ligne.
+- **Moteur** : où le moteur est installé, son état et Réinstaller ; le navigateur utilisé pour YouTube.
+- **Apparence** : clair, sombre ou comme le système, et la couleur d’accentuation.
+
+## Raccourcis clavier
+
+Chaque action a un élément de menu et un raccourci clavier. **Aide > Raccourcis clavier** les présente tous.

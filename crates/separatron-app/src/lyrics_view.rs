@@ -15,9 +15,7 @@ use iced::widget::{
     scrollable, stack, text,
 };
 use iced::{Alignment, Element, Font, Length, font};
-use separatron_core::{
-    ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, MixRules, SongFolder, text as letters,
-};
+use separatron_core::{ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, SongFolder, text as letters};
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
 use std::sync::Arc;
@@ -28,14 +26,8 @@ pub const LYRICS_SCROLL: &str = "lyrics";
 const WORD_SIZE: f32 = 28.0;
 const CHORD_SIZE: f32 = 18.0;
 const LYRICS_WIDTH: f32 = 900.0;
-const MINI_PLAY_SIZE: f32 = 36.0;
-const MINI_TITLE_WIDTH: f32 = 200.0;
-/// Where the bar's Tracks button starts: the bar's padding, then back to start, play, the song, the volume.
-const TRACKS_BUTTON_LEFT: f32 = space::LG
-    + (icons::SIZE + 14.0 + space::MD)
-    + (MINI_PLAY_SIZE + space::MD)
-    + (MINI_TITLE_WIDTH + space::MD)
-    + (16.0 + space::SM + 80.0 + space::MD);
+/// Where the bar's Tracks button starts: the bar's padding.
+const TRACKS_BUTTON_LEFT: f32 = space::LG;
 
 /// Tracks or lyrics, on the song's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -195,7 +187,14 @@ impl App {
                 }
             }
         };
-        let page = column![container(body).height(Length::Fill), rule::horizontal(1), self.lyrics_bar(song)];
+        // The player stays at the top, as over the tracks; the bar under the lyrics opens the track controls.
+        let page = column![
+            self.mixer.transport_bar(false).map(Message::Mixer),
+            rule::horizontal(1),
+            container(body).height(Length::Fill),
+            rule::horizontal(1),
+            self.lyrics_bar(song)
+        ];
         if !(self.show_track_controls && self.mixer.has_tracks()) {
             return page.into();
         }
@@ -227,49 +226,17 @@ impl App {
             .into()
     }
 
-    /// Under the lyrics: back to start, play, the song and its time, the volume, the tracks, and the chords.
+    /// Under the lyrics: the button of the track controls, and the chords.
     fn lyrics_bar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
         let enabled = self.mixer.has_tracks();
-        let on = |message: MixerMessage| enabled.then_some(Message::Mixer(message));
-        let playing = self.mixer.is_playing();
-        let player = row![
-            icons::button_at(
-                icons::SKIP_BACK,
-                t("Go to start (Ctrl/⌘ ←)"),
-                icons::TipPosition::Top,
-                on(MixerMessage::ReturnToStart)
-            ),
-            icons::play(
-                playing,
-                MINI_PLAY_SIZE,
-                if playing { t("Pause (Space)") } else { t("Play (Space)") },
-                icons::TipPosition::Top,
-                on(MixerMessage::TogglePlayback)
-            ),
-            column![
-                text(song.title.as_str()).size(size::HEADLINE).wrapping(text::Wrapping::None),
-                text(format!(
-                    "{} / {}",
-                    MixRules::timecode(self.mixer.position()),
-                    MixRules::timecode(self.mixer.duration())
-                ))
-                .size(size::CALLOUT)
-                .style(style::secondary_text),
-            ]
-            .width(MINI_TITLE_WIDTH)
-            .clip(true),
-            self.mixer.volume_control().map(Message::Mixer),
-            icons::toggle_at(
-                icons::SLIDERS,
-                t("Turn the tracks on or off and set their volume (Ctrl/⌘ T)"),
-                icons::TipPosition::Top,
-                self.show_track_controls,
-                enabled.then_some(Message::ToggleTrackControls)
-            ),
-        ]
-        .spacing(space::MD)
-        .align_y(Alignment::Center)
-        .height(chord_lane::HEIGHT);
+        let player = container(icons::toggle_at(
+            icons::SLIDERS,
+            t("Turn the tracks on or off and set their volume (Ctrl/⌘ T)"),
+            icons::TipPosition::Top,
+            self.show_track_controls,
+            enabled.then_some(Message::ToggleTrackControls),
+        ))
+        .center_y(chord_lane::HEIGHT);
         let mut bar = row![player].spacing(space::LG).align_y(Alignment::Center);
         if self.show_chords {
             bar = bar

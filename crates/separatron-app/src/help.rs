@@ -1,0 +1,229 @@
+//! Help > Separatron Help (F1): every feature, in English or French (`help/en.md`, `help/fr.md`),
+//! and Help > Keyboard Shortcuts (Ctrl/⌘ /): the shortcuts of every menu, read from the menus
+//! themselves. Port of the Mac app's `HelpView.swift`.
+
+use crate::dialogs::buttons;
+use crate::i18n::t;
+use crate::menu::MenuId;
+use crate::style::{self, size, space};
+use crate::{App, Message};
+use iced::font::Weight;
+use iced::widget::text::Span;
+use iced::widget::{Column, button, column, container, rich_text, row, rule, scrollable, span, text};
+use iced::{Alignment, Element, Font, Length};
+
+const ENGLISH: &str = include_str!("../help/en.md");
+const FRENCH: &str = include_str!("../help/fr.md");
+
+/// The help's two pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpPage {
+    Guide,
+    Shortcuts,
+}
+
+/// A piece of the help text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HelpBlock {
+    Title(String),
+    Heading(String),
+    Bullet(String),
+    Paragraph(String),
+}
+
+/// The help's lines, in the app's language: `# ` the title, `## ` a section, `- ` an item.
+pub fn blocks(french: bool) -> Vec<HelpBlock> {
+    let source = if french { FRENCH } else { ENGLISH };
+    source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            if let Some(rest) = line.strip_prefix("## ") {
+                HelpBlock::Heading(rest.to_owned())
+            } else if let Some(rest) = line.strip_prefix("# ") {
+                HelpBlock::Title(rest.to_owned())
+            } else if let Some(rest) = line.strip_prefix("- ") {
+                HelpBlock::Bullet(rest.to_owned())
+            } else {
+                HelpBlock::Paragraph(line.to_owned())
+            }
+        })
+        .collect()
+}
+
+/// A run of a line: its text, bold or not, and the page it links to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub text: String,
+    pub bold: bool,
+    pub link: Option<String>,
+}
+
+/// The runs of a line: `**bold**` and `[text](link)`.
+pub fn runs(line: &str) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::new();
+    let mut rest = line;
+    let mut bold = false;
+    let push = |out: &mut Vec<Run>, text: &str, bold: bool, link: Option<String>| {
+        if text.is_empty() {
+            return;
+        }
+        match out.last_mut() {
+            Some(last) if last.bold == bold && last.link.is_none() && link.is_none() => last.text.push_str(text),
+            _ => out.push(Run { text: text.to_owned(), bold, link }),
+        }
+    };
+    while !rest.is_empty() {
+        let star = rest.find("**");
+        let bracket = rest.find('[');
+        match (star, bracket) {
+            (Some(at), other) if other.is_none_or(|other| at < other) => {
+                push(&mut out, &rest[..at], bold, None);
+                bold = !bold;
+                rest = &rest[at + 2..];
+            }
+            (_, Some(at)) => {
+                let close = rest[at..].find("](").map(|close| at + close);
+                let end = close.and_then(|close| rest[close..].find(')').map(|end| close + end));
+                match (close, end) {
+                    (Some(close), Some(end)) => {
+                        push(&mut out, &rest[..at], bold, None);
+                        push(&mut out, &rest[at + 1..close], bold, Some(rest[close + 2..end].to_owned()));
+                        rest = &rest[end + 1..];
+                    }
+                    _ => {
+                        push(&mut out, &rest[..=at], bold, None);
+                        rest = &rest[at + 1..];
+                    }
+                }
+            }
+            _ => {
+                push(&mut out, rest, bold, None);
+                rest = "";
+            }
+        }
+    }
+    out
+}
+
+fn line<'a>(source: &str, font_size: f32) -> Element<'a, Message> {
+    let spans: Vec<Span<'a, String>> = runs(source)
+        .into_iter()
+        .map(|run| {
+            let font = if run.bold { bold() } else { Font::DEFAULT };
+            let underline = run.link.is_some();
+            span(run.text).font(font).link_maybe(run.link).underline(underline)
+        })
+        .collect();
+    rich_text(spans).size(font_size).on_link_click(Message::OpenLink).into()
+}
+
+impl App {
+    pub(crate) fn help_sheet(&self, page: HelpPage) -> Element<'_, Message> {
+        let tab = |label: &'static str, this: HelpPage| {
+            button(text(label).size(size::CALLOUT))
+                .style(if page == this { button::primary } else { button::secondary })
+                .on_press(Message::OpenHelp(this))
+        };
+        let tabs = row![tab(t("Separatron Help"), HelpPage::Guide), tab(t("Keyboard Shortcuts"), HelpPage::Shortcuts)]
+            .spacing(space::XS);
+        let body = match page {
+            HelpPage::Guide => guide(),
+            HelpPage::Shortcuts => self.shortcuts_table(),
+        };
+        let content = column![
+            container(tabs).padding(space::LG).center_x(Length::Fill),
+            rule::horizontal(1),
+            scrollable(container(body).padding([space::LG, space::XL])).spacing(space::XS).height(Length::Fill),
+            rule::horizontal(1),
+            container(buttons(None, (t("Done"), Some(Message::CloseDialog)))).padding(space::LG),
+        ];
+        container(content).width(720).height(680).style(style::dialog).into()
+    }
+
+    /// Every menu's shortcuts, as the menus show them.
+    fn shortcuts_table(&self) -> Element<'_, Message> {
+        let mut list = Column::new().spacing(space::XS);
+        for menu in MenuId::ALL {
+            let items = self.shortcuts(menu);
+            if items.is_empty() {
+                continue;
+            }
+            list = list.push(container(text(menu.title()).size(size::HEADLINE).font(bold())).padding(
+                iced::Padding::default().top(if menu == MenuId::File { 0.0 } else { space::LG }).bottom(space::XS),
+            ));
+            for (label, keys) in items {
+                list = list.push(
+                    row![
+                        text(label).size(size::CALLOUT).width(Length::Fill),
+                        text(keys).size(size::CALLOUT).font(bold()).style(style::secondary_text),
+                    ]
+                    .align_y(Alignment::Center),
+                );
+                list = list.push(rule::horizontal(1));
+            }
+        }
+        list.into()
+    }
+}
+
+fn guide<'a>() -> Element<'a, Message> {
+    blocks(crate::i18n::is_french())
+        .into_iter()
+        .fold(Column::new().spacing(space::SM).max_width(640), |list, block| match block {
+            HelpBlock::Title(title) => list.push(text(title).size(24).font(bold())),
+            HelpBlock::Heading(heading) => list.push(
+                container(text(heading).size(size::HEADLINE + 2.0).font(bold()))
+                    .padding(iced::Padding::default().top(space::LG)),
+            ),
+            HelpBlock::Bullet(item) => {
+                list.push(row![text("•").width(16), line(&item, 14.0)].spacing(space::XS).align_y(Alignment::Start))
+            }
+            HelpBlock::Paragraph(paragraph) => list.push(line(&paragraph, 14.0)),
+        })
+        .into()
+}
+
+fn bold() -> Font {
+    Font { weight: Weight::Bold, ..Font::DEFAULT }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_help_reads_its_titles_items_and_links() {
+        for french in [false, true] {
+            let blocks = blocks(french);
+            assert!(matches!(blocks[0], HelpBlock::Title(_)));
+            assert!(blocks.iter().filter(|block| matches!(block, HelpBlock::Heading(_))).count() >= 8);
+            let fretbinder = blocks.iter().any(|block| match block {
+                HelpBlock::Bullet(item) => runs(item).iter().any(|run| {
+                    run.link.as_deref() == Some("https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA")
+                }),
+                _ => false,
+            });
+            assert!(fretbinder, "FretBinder's link, french: {french}");
+        }
+        // As many sections in both languages.
+        let count = |french| blocks(french).iter().filter(|block| matches!(block, HelpBlock::Heading(_))).count();
+        assert_eq!(count(false), count(true));
+    }
+
+    #[test]
+    fn runs_are_bold_or_links() {
+        assert_eq!(
+            runs("A **bold** word and [a link](https://x.y) end"),
+            vec![
+                Run { text: "A ".into(), bold: false, link: None },
+                Run { text: "bold".into(), bold: true, link: None },
+                Run { text: " word and ".into(), bold: false, link: None },
+                Run { text: "a link".into(), bold: false, link: Some("https://x.y".into()) },
+                Run { text: " end".into(), bold: false, link: None },
+            ]
+        );
+        assert_eq!(runs("[no link"), vec![Run { text: "[no link".into(), bold: false, link: None }]);
+    }
+}

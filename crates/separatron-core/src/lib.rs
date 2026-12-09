@@ -12,6 +12,7 @@ pub mod download;
 pub mod export;
 pub mod library;
 pub mod lyrics;
+pub mod lyrics_docx;
 pub mod lyrics_edit;
 pub mod lyrics_sheet;
 pub mod mix_rules;
@@ -31,6 +32,7 @@ pub use lyrics::{
     FoundLyrics, LRCLib, LRCLibResult, LineTime, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob,
     LyricsLayout, LyricsPart, LyricsSource,
 };
+pub use lyrics_docx::{DocxRow, LyricsDocx, LyricsDocxOptions};
 pub use lyrics_edit::{ChordId, ChordPlace, DraftChord, DraftLine, LineId, LyricsDraft, LyricsEdit};
 pub use lyrics_sheet::{LyricsSheet, SheetBlock, SheetChord};
 pub use mix_rules::MixRules;
