@@ -1,12 +1,69 @@
 //! Turns the tracks of a song into one stereo stream: mixed, then slowed down or sped up without changing
-//! the pitch. No audio device here, so the player and the export share it, and tests run it.
+//! the pitch, then the metronome's clicks (after the speed change, so they stay sharp). A loop region
+//! plays over and over with no gap. No audio device here, so the player and the export share it, and
+//! tests run it.
 
 use crate::AudioError;
 use crate::decode::TrackReader;
-use crate::mix::{TrackControl, add_track};
+use crate::mix::{AtomicF32, TrackControl, add_track};
 use crate::stretch::Stretch;
-use separatron_core::{MixRules, PlaybackSpeed};
+use separatron_core::{Beat, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed, TempoRules};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The metronome's switch and gain, read by the audio thread without locks.
+#[derive(Debug, Default)]
+pub struct MetronomeControl {
+    pub on: AtomicBool,
+    /// 0...1, the gain from `MixRules::gain`.
+    pub gain: AtomicF32,
+}
+
+/// The metronome as the renderer plays it: its beats, its sound, and the click being played.
+struct Clicks {
+    control: Arc<MetronomeControl>,
+    beats: Vec<Beat>,
+    sound: MetronomeSound,
+    normal: Vec<f32>,
+    accent: Vec<f32>,
+    /// The click being played: accented or not, and the next sample of it.
+    playing: Option<(bool, usize)>,
+}
+
+impl Clicks {
+    fn new(sample_rate: u32) -> Self {
+        let mut clicks = Self {
+            control: Arc::new(MetronomeControl::default()),
+            beats: Vec::new(),
+            sound: MetronomeSound::default(),
+            normal: Vec::new(),
+            accent: Vec::new(),
+            playing: None,
+        };
+        clicks.set_sound(MetronomeSound::default(), sample_rate);
+        clicks
+    }
+
+    fn set_sound(&mut self, sound: MetronomeSound, sample_rate: u32) {
+        self.sound = sound;
+        self.normal = sound.samples(f64::from(sample_rate), false);
+        self.accent = sound.samples(f64::from(sample_rate), true);
+        self.playing = None;
+    }
+
+    /// Adds the rest of the click being played into `out` (interleaved stereo), from a frame on.
+    fn play_into(&mut self, out: &mut [f32], from: usize, gain: f32) {
+        let Some((accent, mut next)) = self.playing else { return };
+        let samples = if accent { &self.accent } else { &self.normal };
+        for frame in out.as_chunks_mut::<2>().0.iter_mut().skip(from) {
+            let Some(sample) = samples.get(next) else { break };
+            frame[0] += sample * gain;
+            frame[1] += sample * gain;
+            next += 1;
+        }
+        self.playing = (next < samples.len()).then_some((accent, next));
+    }
+}
 
 /// A track to play or export, and how it sounds.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +123,11 @@ pub struct Renderer {
     carry: f64,
     track_buffer: Vec<f32>,
     input_buffer: Vec<f32>,
+    /// Played over and over; `None`: the song to its end.
+    loop_region: Option<LoopRegion>,
+    /// Seconds in the song of the next frame `render` gives (wrapped by the loop).
+    output_position: f64,
+    clicks: Clicks,
 }
 
 impl Renderer {
@@ -88,6 +150,34 @@ impl Renderer {
             carry: 0.0,
             track_buffer: Vec::new(),
             input_buffer: Vec::new(),
+            loop_region: None,
+            output_position: 0.0,
+            clicks: Clicks::new(sample_rate),
+        }
+    }
+
+    /// Plays this part of the song over and over, or the song to its end with `None`. Seek after.
+    pub fn set_loop(&mut self, region: Option<LoopRegion>) {
+        self.loop_region = region;
+    }
+
+    pub fn loop_region(&self) -> Option<LoopRegion> {
+        self.loop_region
+    }
+
+    /// The metronome's switch and gain, shared with the player.
+    pub fn set_metronome_control(&mut self, control: Arc<MetronomeControl>) {
+        self.clicks.control = control;
+    }
+
+    /// The beats the metronome clicks on (`TempoRules::grid`).
+    pub fn set_metronome_beats(&mut self, beats: Vec<Beat>) {
+        self.clicks.beats = beats;
+    }
+
+    pub fn set_metronome_sound(&mut self, sound: MetronomeSound) {
+        if sound != self.clicks.sound {
+            self.clicks.set_sound(sound, self.sample_rate);
         }
     }
 
@@ -110,12 +200,15 @@ impl Renderer {
 
     /// Seconds in the song of the next frame `render` gives.
     pub fn position(&self) -> f64 {
+        if self.loop_region.is_some() {
+            return MixRules::clamp(self.output_position, self.duration);
+        }
         MixRules::clamp(self.input_position - self.latency_seconds(), self.duration)
     }
 
-    /// True once everything up to the end of the longest track was given.
+    /// True once everything up to the end of the longest track was given. Never with a loop.
     pub fn is_finished(&self) -> bool {
-        self.input_position - self.latency_seconds() >= self.duration
+        self.loop_region.is_none() && self.input_position - self.latency_seconds() >= self.duration
     }
 
     /// How far the input runs ahead of what comes out of the stretch, in seconds.
@@ -153,6 +246,7 @@ impl Renderer {
         }
         self.input_position = seconds;
         self.carry = 0.0;
+        self.clicks.playing = None;
         if (self.rate - PlaybackSpeed::NORMAL).abs() < 1e-9 {
             self.stretch = None;
         } else {
@@ -165,17 +259,57 @@ impl Renderer {
             // Its first `output_latency` frames are from before here: play them silently.
             let mut skipped = vec![0.0; 2 * stretch.output_latency()];
             self.stretch = Some(stretch);
-            self.render(&mut skipped);
+            self.render_mix(&mut skipped);
             self.input_position = seconds + self.latency_seconds();
         }
+        self.output_position = seconds;
         match first_error {
             Some(error) => Err(error),
             None => Ok(()),
         }
     }
 
-    /// Fills `out` (interleaved stereo) with the next frames of the mix.
+    /// Fills `out` (interleaved stereo) with the next frames of the mix, and the metronome's clicks.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_mix(out);
+        self.add_clicks(out);
+    }
+
+    /// The clicks of the beats in the next frames, where the song is played at this speed, then moves on.
+    fn add_clicks(&mut self, out: &mut [f32]) {
+        let frames = out.len() / 2;
+        let step = self.rate / f64::from(self.sample_rate);
+        let start = self.output_position;
+        let length = frames as f64 * step;
+        let control = &self.clicks.control;
+        let gain = if control.on.load(Ordering::Relaxed) { control.gain.get() } else { 0.0 };
+        if gain > 0.0 {
+            self.clicks.play_into(out, 0, gain);
+            let mut hits = Vec::new();
+            for (from, to, offset) in LoopRegion::spans(self.loop_region.as_ref(), start, length) {
+                for beat in TempoRules::beats_between(from, to, &self.clicks.beats) {
+                    let frame = ((offset + beat.time - from) / step) as usize;
+                    if frame < frames {
+                        hits.push((frame, beat.is_downbeat));
+                    }
+                }
+            }
+            for (frame, accent) in hits {
+                self.clicks.playing = Some((accent, 0));
+                self.clicks.play_into(out, frame, gain);
+            }
+        } else {
+            self.clicks.playing = None;
+        }
+        let end = start + length;
+        self.output_position = match self.loop_region {
+            Some(region) if start >= region.start() => region.wrap(end),
+            _ => end,
+        };
+    }
+
+    /// The mix of the tracks at this speed, without the clicks.
+    fn render_mix(&mut self, out: &mut [f32]) {
         let frames = out.len() / 2;
         match self.stretch.take() {
             None => self.mix_input(out),
@@ -193,8 +327,33 @@ impl Renderer {
         }
     }
 
-    /// Reads the next frames of every track and adds them up into `out`.
+    /// Reads the next frames of every track and adds them up into `out`. At the end of the loop, the
+    /// tracks go back to its start in the same block: no gap.
     fn mix_input(&mut self, out: &mut [f32]) {
+        let Some(region) = self.loop_region else {
+            self.mix_tracks(out);
+            return;
+        };
+        let rate = f64::from(self.sample_rate);
+        let frames = out.len() / 2;
+        let mut done = 0;
+        while done < frames {
+            let left = ((region.end() - self.input_position) * rate).round();
+            if left < 1.0 {
+                for track in &mut self.tracks {
+                    let _ = track.seek(region.start());
+                }
+                self.input_position = region.start();
+                continue;
+            }
+            let count = (left as usize).min(frames - done);
+            self.mix_tracks(&mut out[2 * done..2 * (done + count)]);
+            done += count;
+        }
+    }
+
+    /// Reads the next frames of every track and adds them up into `out`.
+    fn mix_tracks(&mut self, out: &mut [f32]) {
         out.fill(0.0);
         let mut buffer = std::mem::take(&mut self.track_buffer);
         buffer.resize(out.len(), 0.0);

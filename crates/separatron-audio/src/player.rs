@@ -6,11 +6,11 @@
 
 use crate::AudioError;
 use crate::mix::{AtomicF32, TrackControl};
-use crate::render::{OpenedTracks, Renderer, TrackSource};
+use crate::render::{MetronomeControl, OpenedTracks, Renderer, TrackSource};
 use crate::resample::Linear;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
-use separatron_core::{MixRules, PlaybackSpeed};
+use separatron_core::{Beat, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -74,6 +74,10 @@ enum Command {
     Pause,
     Seek(f64),
     Rate(f64),
+    /// The loop that plays now (the region, the whole song, or none).
+    Loop(Option<LoopRegion>),
+    Beats(Vec<Beat>),
+    Sound(MetronomeSound),
 }
 
 /// Plays the tracks of one song in sync, with a volume and pan per track, a loop, and a speed from 50 to
@@ -87,6 +91,12 @@ pub struct Player {
     duration: f64,
     rate: f64,
     master_volume: f64,
+    /// The part of the song Loop plays, chosen on the time ruler; `None`: the whole song.
+    loop_region: Option<LoopRegion>,
+    metronome: Arc<MetronomeControl>,
+    metronome_volume: f64,
+    metronome_sound: MetronomeSound,
+    metronome_beats: Vec<Beat>,
 }
 
 impl Default for Player {
@@ -125,6 +135,11 @@ impl Player {
             duration: 0.0,
             rate: PlaybackSpeed::NORMAL,
             master_volume: 1.0,
+            loop_region: None,
+            metronome: Arc::new(MetronomeControl::default()),
+            metronome_volume: 0.0,
+            metronome_sound: MetronomeSound::default(),
+            metronome_beats: Vec::new(),
         }
     }
 
@@ -153,6 +168,8 @@ impl Player {
         self.shared.set_error(None);
         self.controls.clear();
         self.duration = 0.0;
+        self.loop_region = None;
+        self.metronome_beats.clear();
         if sources.is_empty() {
             self.send(Command::Unload);
             return Vec::new();
@@ -165,6 +182,9 @@ impl Player {
         }
         let mut renderer = Renderer::new(opened.readers, opened.controls);
         self.duration = renderer.duration();
+        renderer.set_metronome_control(Arc::clone(&self.metronome));
+        renderer.set_metronome_sound(self.metronome_sound);
+        renderer.set_loop(self.active_loop());
         if let Err(error) = renderer.set_rate(self.rate) {
             self.shared.set_error(Some(error.to_string()));
         }
@@ -209,8 +229,12 @@ impl Player {
         if !self.has_tracks() || self.is_playing() {
             return;
         }
-        if self.position() >= self.duration - 0.05 {
-            self.seek(0.0);
+        match self.active_loop() {
+            // Before the loop, playback goes on into it; after it, it starts at its start.
+            Some(region) if self.position() >= region.end() - 0.01 => self.seek(region.start()),
+            Some(_) => {}
+            None if self.position() >= self.duration - 0.05 => self.seek(0.0),
+            None => {}
         }
         self.shared.playing.store(true, Ordering::Relaxed);
         self.send(Command::Play);
@@ -243,9 +267,75 @@ impl Player {
         self.shared.looping.load(Ordering::Relaxed)
     }
 
-    /// At the end, start again from the beginning.
+    /// Loop: plays the loop region over and over, or the whole song without one.
     pub fn set_looping(&mut self, looping: bool) {
-        self.shared.looping.store(looping, Ordering::Relaxed);
+        if looping != self.is_looping() {
+            self.shared.looping.store(looping, Ordering::Relaxed);
+            self.send(Command::Loop(self.active_loop()));
+        }
+    }
+
+    /// The part of the song Loop plays; `None`: the whole song.
+    pub fn loop_region(&self) -> Option<LoopRegion> {
+        self.loop_region
+    }
+
+    pub fn set_loop_region(&mut self, region: Option<LoopRegion>) {
+        if region != self.loop_region {
+            self.loop_region = region;
+            if self.is_looping() {
+                self.send(Command::Loop(self.active_loop()));
+            }
+        }
+    }
+
+    /// What Loop plays now: the loop region, the whole song, or nothing with Loop off.
+    pub fn active_loop(&self) -> Option<LoopRegion> {
+        if !self.is_looping() {
+            return None;
+        }
+        self.loop_region.or_else(|| LoopRegion::new(0.0, self.duration, self.duration))
+    }
+
+    /// The metronome track: its switch, volume (0...1, squared like a track's), sound, and beats.
+    pub fn metronome_on(&self) -> bool {
+        self.metronome.on.load(Ordering::Relaxed)
+    }
+
+    pub fn set_metronome_on(&mut self, on: bool) {
+        self.metronome.on.store(on, Ordering::Relaxed);
+    }
+
+    pub fn metronome_volume(&self) -> f64 {
+        self.metronome_volume
+    }
+
+    pub fn set_metronome_volume(&mut self, volume: f64) {
+        self.metronome_volume = volume.clamp(0.0, 1.0);
+        self.metronome.gain.set(MixRules::gain(self.metronome_volume, false) as f32);
+    }
+
+    pub fn metronome_sound(&self) -> MetronomeSound {
+        self.metronome_sound
+    }
+
+    pub fn set_metronome_sound(&mut self, sound: MetronomeSound) {
+        if sound != self.metronome_sound {
+            self.metronome_sound = sound;
+            self.send(Command::Sound(sound));
+        }
+    }
+
+    pub fn metronome_beats(&self) -> &[Beat] {
+        &self.metronome_beats
+    }
+
+    /// The beats the metronome clicks on (`TempoRules::grid`), for the song loaded.
+    pub fn set_metronome_beats(&mut self, beats: Vec<Beat>) {
+        if beats != self.metronome_beats {
+            self.metronome_beats = beats.clone();
+            self.send(Command::Beats(beats));
+        }
     }
 
     /// Playback speed, 1 is normal (`PlaybackSpeed`). The pitch stays the same.
@@ -377,6 +467,28 @@ impl AudioThread {
                 self.flush();
                 self.restart(seconds);
             }
+            Command::Loop(region) => {
+                let Some(renderer) = &mut self.renderer else { return };
+                renderer.set_loop(region);
+                // From what is heard, not from what was rendered ahead; after the loop, at its start.
+                let position = self.shared.position();
+                let target = match region {
+                    Some(region) if position >= region.end() - 0.01 => region.start(),
+                    _ => position,
+                };
+                self.flush();
+                self.restart(target);
+            }
+            Command::Beats(beats) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.set_metronome_beats(beats);
+                }
+            }
+            Command::Sound(sound) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.set_metronome_sound(sound);
+                }
+            }
             Command::Rate(rate) => {
                 if let Some(renderer) = &mut self.renderer
                     && let Err(error) = renderer.set_rate(rate)
@@ -494,7 +606,16 @@ impl AudioThread {
         }
         let queued = (output.capacity - output.producer.slots()) / 2;
         let behind = queued as f64 / f64::from(output.sample_rate) * renderer.rate();
-        self.shared.set_position(MixRules::clamp(renderer.position() - behind, renderer.duration()));
+        let rendered = renderer.position();
+        let mut heard = rendered - behind;
+        // Just after the loop went back to its start, what is heard is still before its end.
+        if let Some(region) = renderer.loop_region()
+            && rendered >= region.start()
+            && heard < region.start()
+        {
+            heard = region.end() - (region.start() - heard);
+        }
+        self.shared.set_position(MixRules::clamp(heard, renderer.duration()));
     }
 }
 

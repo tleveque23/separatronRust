@@ -9,7 +9,7 @@ use crate::process::ProcessOutput;
 use crate::runtime::{EngineError, EngineRuntime, EngineStatus, WorkerScript};
 use separatron_core::{
     ChordJob, ChordRules, FoundLyrics, LRCLib, LyricsDraft, LyricsEdit, LyricsFile, LyricsJob, LyricsLayout,
-    LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState, SongFolder, StemKind, WorkerEvent,
+    LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState, SongFolder, StemKind, TempoJob, WorkerEvent,
     WorkerFailure, WorkerJob,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -113,6 +113,7 @@ pub trait SongStore: Send + Sync + 'static {
 /// What is found in a separated song after the separation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Analysis {
+    Tempo,
     Chords,
     Lyrics,
 }
@@ -150,6 +151,9 @@ pub struct QueueSnapshot {
     /// Why finding the chords or the lyrics failed, per song, until it is tried again.
     pub chord_errors: HashMap<Uuid, String>,
     pub lyrics_errors: HashMap<Uuid, String>,
+    pub tempo_errors: HashMap<Uuid, String>,
+    /// Goes up each time a song's beats are written, so the views read them again.
+    pub tempo_version: u64,
     /// Go up each time a chords or lyrics file is written, so the views read it again.
     pub chords_version: u64,
     pub lyrics_version: u64,
@@ -171,6 +175,10 @@ impl QueueSnapshot {
 
     pub fn is_finding_lyrics(&self, id: Uuid) -> bool {
         self.is_analyzing(id, Analysis::Lyrics)
+    }
+
+    pub fn is_finding_tempo(&self, id: Uuid) -> bool {
+        self.is_analyzing(id, Analysis::Tempo)
     }
 
     /// True when this analysis of the song is the one running now.
@@ -197,6 +205,7 @@ enum Order {
     Cancel(Uuid),
     FindChords(Uuid),
     FindLyrics(Uuid),
+    FindTempo(Uuid),
     Options(QueueOptions),
     ResetInterrupted,
     SaveEdit(Uuid, Box<LyricsDraft>),
@@ -228,6 +237,10 @@ impl QueueHandle {
     }
 
     /// Finds the lyrics of a separated song (again), after the separations waiting.
+    pub fn find_tempo(&self, id: Uuid) {
+        let _ = self.orders.send(Order::FindTempo(id));
+    }
+
     pub fn find_lyrics(&self, id: Uuid) {
         let _ = self.orders.send(Order::FindLyrics(id));
     }
@@ -408,6 +421,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
             }
             Order::FindChords(id) => self.analyze(AnalysisJob { kind: Analysis::Chords, id }),
             Order::FindLyrics(id) => self.analyze(AnalysisJob { kind: Analysis::Lyrics, id }),
+            Order::FindTempo(id) => self.analyze(AnalysisJob { kind: Analysis::Tempo, id }),
             Order::Options(options) => self.options = options,
             Order::SaveEdit(id, draft) => {
                 if let Some(song) = self.store.song(id) {
@@ -446,6 +460,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
         match job.kind {
             Analysis::Chords => self.state.chord_errors.remove(&job.id),
             Analysis::Lyrics => self.state.lyrics_errors.remove(&job.id),
+            Analysis::Tempo => self.state.tempo_errors.remove(&job.id),
         };
         self.analysis_waiting.push_back(job);
         self.start_next();
@@ -476,10 +491,14 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                     (Analysis::Lyrics, AnalysisOutcome::Failed(message)) => {
                         self.state.lyrics_errors.insert(job.id, message);
                     }
+                    (Analysis::Tempo, AnalysisOutcome::Failed(message)) => {
+                        self.state.tempo_errors.insert(job.id, message);
+                    }
                     _ => {}
                 }
                 match job.kind {
                     Analysis::Chords => self.state.chords_version += 1,
+                    Analysis::Tempo => self.state.tempo_version += 1,
                     Analysis::Lyrics => {
                         self.state.lyrics_stage.clear();
                         self.state.lyrics_version += 1;
@@ -513,6 +532,11 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                 self.state.lyrics_errors.remove(&id);
                 self.state.chords_version += 1;
                 self.state.lyrics_version += 1;
+                // The tempo first: it takes seconds, and the metronome needs it.
+                self.state.tempo_errors.remove(&id);
+                if !folder.beats().is_file() {
+                    self.analysis_waiting.push_back(AnalysisJob { kind: Analysis::Tempo, id });
+                }
                 if self.options.finds_chords_after_separating {
                     self.analysis_waiting.push_back(AnalysisJob { kind: Analysis::Chords, id });
                 }
@@ -568,6 +592,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
         let options = self.options;
         tokio::spawn(async move {
             let result = match job.kind {
+                Analysis::Tempo => find_tempo(&*engine, &song, &reports, &cancel).await,
                 Analysis::Chords => find_chords(&*engine, &song, &reports, &cancel).await,
                 Analysis::Lyrics => find_lyrics(&*engine, &song, options, &reports, &cancel).await,
             };
@@ -648,6 +673,40 @@ async fn separate<E: Engine>(
         return SeparationOutcome::Failed(readable(message, &output));
     }
     SeparationOutcome::Done { made, seconds }
+}
+
+/// Finds every beat of the song in its own file (Beat This!, on the CPU).
+async fn find_tempo<E: Engine>(
+    engine: &E,
+    song: &SongInfo,
+    reports: &mpsc::UnboundedSender<Report>,
+    cancel: &CancellationToken,
+) -> Result<(), EngineError> {
+    if !engine.is_ready() {
+        engine.ensure_ready(cancel).await?;
+    }
+    let folder = &song.folder;
+    let job = TempoJob::new(&folder.original(&song.source_extension), &engine.models_dir(), &folder.beats());
+    let input = serde_json::to_vec(&job).expect("a job is JSON");
+    let mut message = None;
+    let output = engine
+        .run_script(
+            WorkerScript::Tempo,
+            input,
+            |event| match event {
+                WorkerEvent::Failed { message: text } => message = Some(text),
+                WorkerEvent::Progress(fraction) => {
+                    let _ = reports.send(Report::AnalysisProgress(Some(fraction)));
+                }
+                _ => {}
+            },
+            cancel,
+        )
+        .await?;
+    if !output.success() || message.is_some() || !folder.beats().is_file() {
+        return Err(worker_failure(readable(message, &output)));
+    }
+    Ok(())
 }
 
 /// Mixes every track but vocals and drums and finds its chords (lv-chordia, on the CPU).

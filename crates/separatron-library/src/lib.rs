@@ -15,7 +15,9 @@
 pub mod schema;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use separatron_core::{ChordRules, LibraryRules, SeparationPreset, SeparationState, SongFolder, StemKind, text};
+use separatron_core::{
+    ChordRules, LibraryRules, SeparationPreset, SeparationState, SongFolder, StemKind, TempoRules, text,
+};
 use separatron_engine::{SongInfo, SongStore};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -94,6 +96,8 @@ pub struct Song {
     pub processing_seconds: Option<f64>,
     /// The fret the capo is on, 0 without one: the chords are shown as the shapes played with it.
     pub capo: i32,
+    /// The tempo the person set, in beats per minute; `None`: the tempo found (`beats.json`).
+    pub bpm: Option<f64>,
 }
 
 impl Song {
@@ -113,6 +117,7 @@ impl Song {
             last_error: None,
             processing_seconds: None,
             capo: 0,
+            bpm: None,
         }
     }
 
@@ -204,7 +209,7 @@ pub struct Library {
 
 /// The song columns, in the order `read_song` reads them.
 const SONG_COLUMNS: &str = "id, title, artist, notes, created_at, source_file_name, source_extension, duration, \
-                            state, preset, last_error, processing_seconds, capo";
+                            state, preset, last_error, processing_seconds, capo, bpm";
 
 impl Library {
     /// Opens the library, making its folder and database when they don't exist,
@@ -281,7 +286,7 @@ impl Library {
         self.db().execute(
             "UPDATE song SET title = ?2, artist = ?3, notes = ?4, created_at = ?5, source_file_name = ?6,
                  source_extension = ?7, duration = ?8, state = ?9, preset = ?10, last_error = ?11,
-                 processing_seconds = ?12, capo = ?13
+                 processing_seconds = ?12, capo = ?13, bpm = ?14
              WHERE id = ?1",
             params![
                 key(song.id),
@@ -297,8 +302,16 @@ impl Library {
                 song.last_error,
                 song.processing_seconds,
                 song.capo,
+                song.bpm,
             ],
         )?;
+        Ok(())
+    }
+
+    /// Sets the song's tempo (`None` goes back to the tempo found), kept within `TempoRules`' range.
+    pub fn set_bpm(&self, id: Uuid, bpm: Option<f64>) -> Result<()> {
+        let bpm = bpm.map(TempoRules::clamp);
+        self.db().execute("UPDATE song SET bpm = ?2 WHERE id = ?1", params![key(id), bpm])?;
         Ok(())
     }
 
@@ -627,6 +640,7 @@ fn read_song(row: &Row<'_>) -> rusqlite::Result<Song> {
         last_error: row.get(10)?,
         processing_seconds: row.get(11)?,
         capo: row.get(12)?,
+        bpm: row.get(13)?,
     })
 }
 
@@ -653,7 +667,7 @@ fn read_stems(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<Stem>> {
 
 fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
     let sql =
-        format!("INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)");
+        format!("INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)");
     db.execute(
         &sql,
         params![
@@ -670,6 +684,7 @@ fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
             song.last_error,
             song.processing_seconds,
             song.capo,
+            song.bpm,
         ],
     )?;
     Ok(())

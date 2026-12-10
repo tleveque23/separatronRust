@@ -20,7 +20,7 @@ const LV_CHORDIA: &str =
 const DIFFQ_MAC_ARM64: &str = "diffq @ https://raw.githubusercontent.com/tleveque23/separatron/8aecd8bf911a9fa9840c9f80615549af6bc15ac3/Worker/wheels/diffq-0.2.4-cp312-cp312-macosx_11_0_arm64.whl";
 
 /// The Python modules the workers import: the engine is ready when they all load.
-pub const CHECK_IMPORTS: &str = "import audio_separator.separator, audioread, lv_chordia, stable_whisper";
+pub const CHECK_IMPORTS: &str = "import audio_separator.separator, audioread, lv_chordia, stable_whisper, beat_this.inference";
 
 /// The Python version of the runtime, the same on every computer (one of uv's own).
 pub const PYTHON_VERSION: &str = "3.12";
@@ -110,6 +110,8 @@ impl InstallPlan {
         packages.push(LV_CHORDIA.to_owned());
         // stable-ts times the lyrics with Whisper (both MIT).
         packages.push("stable-ts==2.19.1".to_owned());
+        // Beat This! finds the beats and the tempo (MIT, CPJKU, ISMIR 2024).
+        packages.push("beat-this==1.1.0".to_owned());
         // imageio-ffmpeg brings an FFmpeg binary, linked into the venv's programs.
         packages.push("imageio-ffmpeg".to_owned());
         let torch_backend = match target.platform {

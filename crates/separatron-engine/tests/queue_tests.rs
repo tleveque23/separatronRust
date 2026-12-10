@@ -360,6 +360,29 @@ async fn chords_are_found_after_separating_when_asked() {
 }
 
 #[tokio::test]
+async fn the_tempo_is_found_after_every_separation_and_again_when_asked() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    s.engine.then(WorkerScript::Separation, separation_lines(STANDARD, 1.0));
+    let id = s.store.add(s.root.path(), &[]);
+    s.queue.separate(id, STANDARD);
+    until(&s.queue, |q| q.is_idle() && q.tempo_version == 1).await;
+    let song = s.store.get(id);
+    assert!(song.folder.beats().is_file());
+    let job = &s.engine.runs(WorkerScript::Tempo)[0];
+    assert_eq!(job["output"], song.folder.beats().to_string_lossy().as_ref());
+    assert_eq!(job["input"], song.folder.original(&song.source_extension).to_string_lossy().as_ref());
+    assert_eq!(job["modelDir"], "/models");
+    s.engine.then(
+        WorkerScript::Tempo,
+        Behavior::Run { lines: vec![r#"{"event":"error","message":"No beats."}"#.into()], writes_output: false, code: 1, stderr: String::new() },
+    );
+    s.queue.find_tempo(id);
+    let snapshot = until(&s.queue, |q| q.is_idle() && q.tempo_version == 2).await;
+    assert_eq!(snapshot.tempo_errors[&id], "No beats.");
+    assert_eq!(s.engine.runs(WorkerScript::Tempo).len(), 2);
+}
+
+#[tokio::test]
 async fn analyses_wait_for_the_separations() {
     let s = setup(FakeEngine::ready(), QueueOptions::default());
     s.engine.then(WorkerScript::Separation, Behavior::Hang);

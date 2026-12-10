@@ -146,3 +146,67 @@ fn a_stretched_song_still_ends() {
     let seconds = blocks as f64 * 512.0 / 44_100.0;
     assert!((seconds - 1.0 / 1.5).abs() < 0.05, "{seconds}");
 }
+
+#[test]
+fn a_loop_region_plays_over_and_over_with_no_gap() {
+    let dir = tempfile::tempdir().unwrap();
+    // The sample's value is its time, so the frames show where the tracks are.
+    let ramp = dir.path().join("ramp.wav");
+    write_wav(&ramp, 1_000, 2, 2.0, |frame, _| frame as f32 / 2_000.0);
+    let (mut renderer, _) = renderer(&[&ramp], &[(1.0, 0.0)]);
+    let region = separatron_core::LoopRegion::new(0.5, 1.0, renderer.duration()).unwrap();
+    renderer.set_loop(Some(region));
+    renderer.seek(0.9).unwrap();
+    let mut block = vec![0.0; 2 * 200];
+    renderer.render(&mut block);
+    // 0.9 to 1.0, then 0.5 to 0.6 right after.
+    assert!((block[2 * 99] - 0.999 / 2.0).abs() < 1e-3, "{}", block[2 * 99]);
+    assert!((block[2 * 100] - 0.5 / 2.0).abs() < 1e-3, "{}", block[2 * 100]);
+    assert!((renderer.position() - 0.6).abs() < 1e-9, "{}", renderer.position());
+    assert!(!renderer.is_finished());
+    for _ in 0..20 {
+        renderer.render(&mut block);
+    }
+    assert!(region.contains(renderer.position()));
+}
+
+#[test]
+fn the_metronome_clicks_on_the_beats_after_the_speed_change() {
+    use separatron_audio::render::MetronomeControl;
+    use separatron_core::{Beat, MetronomeSound};
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let silent = constant(dir.path(), "silent.wav", 44_100, 4.0, [0.0, 0.0]);
+    let (mut renderer, _) = renderer(&[&silent], &[(1.0, 0.0)]);
+    let control = Arc::new(MetronomeControl::default());
+    control.gain.set(1.0);
+    renderer.set_metronome_control(Arc::clone(&control));
+    renderer.set_metronome_beats(vec![Beat { time: 0.5, is_downbeat: true }, Beat { time: 1.0, is_downbeat: false }]);
+    let first_sound = |block: &[f32]| block.chunks(2).position(|frame| frame[0].abs() > 1e-4);
+    let mut block = vec![0.0; 2 * 44_100];
+    // Off: silence.
+    renderer.render(&mut block);
+    assert_eq!(first_sound(&block), None);
+    // On, at normal speed: the first click at 0.5 s, the second at 1.0 s.
+    control.on.store(true, Ordering::Relaxed);
+    renderer.seek(0.0).unwrap();
+    renderer.render(&mut block);
+    let first = first_sound(&block).unwrap();
+    assert!((first as i64 - 22_050).abs() <= 2, "{first}");
+    let accent = block[2 * 22_050..2 * 22_050 + 400].iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+    assert_eq!(first_sound(&block[2 * 30_000..]), None);
+    // The second click at 1.0 s opens the next block, not as loud (not the first beat of a bar).
+    renderer.render(&mut block);
+    assert!(first_sound(&block).is_some_and(|frame| frame <= 2));
+    let normal = block[..800].iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+    assert!(normal < accent, "{normal} {accent}");
+    // At half speed, the song's 0.5 s is heard after a second; the click is as loud and sharp.
+    renderer.set_rate(0.5).unwrap();
+    renderer.seek(0.0).unwrap();
+    renderer.set_metronome_sound(MetronomeSound::Beep);
+    let mut long = vec![0.0; 2 * 44_100 * 3 / 2];
+    renderer.render(&mut long);
+    let at = first_sound(&long).unwrap();
+    assert!((at as i64 - 44_100).abs() <= 3, "{at}");
+    assert!(accent > 0.5);
+}

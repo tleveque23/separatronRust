@@ -65,6 +65,7 @@ fn every_field_of_a_song_round_trips() {
     original.last_error = Some("Out of memory".to_owned());
     original.processing_seconds = Some(42.5);
     original.capo = 4;
+    original.bpm = Some(92.5);
     library.update_song(&original).unwrap();
     assert_eq!(library.song(original.id).unwrap(), Some(original.clone()));
     assert_eq!(library.songs().unwrap(), vec![original]);
@@ -330,6 +331,19 @@ fn the_capo_is_kept_with_the_song_and_stays_on_the_neck() {
 }
 
 #[test]
+fn the_tempo_set_is_kept_with_the_song_and_stays_in_range() {
+    let (_dir, library) = library();
+    let id = song(&library, "Tempo", 1.0).id;
+    assert_eq!(library.song(id).unwrap().unwrap().bpm, None);
+    library.set_bpm(id, Some(92.54)).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().bpm, Some(92.5));
+    library.set_bpm(id, Some(900.0)).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().bpm, Some(300.0));
+    library.set_bpm(id, None).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().bpm, None);
+}
+
+#[test]
 fn a_library_from_before_the_capo_opens_with_no_capo_on_its_songs() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("v1.sqlite");
@@ -351,7 +365,7 @@ fn a_library_from_before_the_capo_opens_with_no_capo_on_its_songs() {
     let library = Library::open(&LibraryLocation::for_database(&file)).unwrap();
     let songs = library.songs().unwrap();
     assert_eq!(songs.len(), 1);
-    assert_eq!((songs[0].title.as_str(), songs[0].capo), ("Vieux", 0));
+    assert_eq!((songs[0].title.as_str(), songs[0].capo, songs[0].bpm), ("Vieux", 0, None));
     drop(library);
     assert_eq!(schema::version(&Connection::open(&file).unwrap()).unwrap(), SCHEMA_VERSION);
 }

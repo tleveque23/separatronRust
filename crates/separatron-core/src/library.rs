@@ -135,6 +135,11 @@ impl SongFolder {
         self.path.join("lyrics.json")
     }
 
+    /// The beats found in the song, as a `BeatsFile`.
+    pub fn beats(&self) -> PathBuf {
+        self.path.join("beats.json")
+    }
+
     /// The chords and lyrics as found, kept at the first edit for Revert to Original.
     pub fn chords_original(&self) -> PathBuf {
         self.path.join("chords.original.json")
