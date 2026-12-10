@@ -374,7 +374,12 @@ async fn the_tempo_is_found_after_every_separation_and_again_when_asked() {
     assert_eq!(job["modelDir"], "/models");
     s.engine.then(
         WorkerScript::Tempo,
-        Behavior::Run { lines: vec![r#"{"event":"error","message":"No beats."}"#.into()], writes_output: false, code: 1, stderr: String::new() },
+        Behavior::Run {
+            lines: vec![r#"{"event":"error","message":"No beats."}"#.into()],
+            writes_output: false,
+            code: 1,
+            stderr: String::new(),
+        },
     );
     s.queue.find_tempo(id);
     let snapshot = until(&s.queue, |q| q.is_idle() && q.tempo_version == 2).await;

@@ -34,6 +34,10 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
   [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
+- **Tempo, loop and metronome**: the song's tempo in BPM in the player bar, found on your computer by
+  [Beat This!](https://github.com/CPJKU/beat_this) after each separation; click it to set another one (typed, halved,
+  doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
+  under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
 - **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E).
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
@@ -138,7 +142,7 @@ library, the engine and the models.
 **The engine.** Each package brings [uv](https://github.com/astral-sh/uv) and the Python workers. On the first
 separation (or ahead of time in Settings > Engine), the app installs its engine with uv: Python 3.12, PyTorch (for
 CUDA with an NVIDIA driver, else for the processor), [audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
-lv-chordia, stable-ts and FFmpeg (from imageio-ffmpeg). That takes an internet connection, a few minutes, and about
+lv-chordia, Beat This!, stable-ts and FFmpeg (from imageio-ffmpeg). That takes an internet connection, a few minutes, and about
 1 GB (several GB with CUDA). Then each preset downloads its models the first time. Nothing else to install: no Python,
 no FFmpeg, no compiler (on Linux ARM, the package brings a prebuilt diffq wheel).
 
@@ -260,7 +264,7 @@ The app sends each worker a JSON job on stdin and reads JSON events on stdout, o
 
 ## Licenses
 
-Separatron builds on audio-separator, Demucs, lv-chordia, stable-ts and OpenAI Whisper (MIT). Some community models,
+Separatron builds on audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT). Some community models,
 such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
 [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0); the engine installs FFmpeg (LGPL or GPL) from PyPI, which is
@@ -314,6 +318,10 @@ langue du système, ou celle choisie dans Réglages > Général.
   parties de batterie se replient dans une rangée Batterie.
 - **Accords** sous les pistes (Présentation > Afficher les accords, Ctrl+Maj+K), trouvés sur votre ordinateur par
   lv-chordia après chaque séparation. Un clic sur un accord y amène la lecture.
+- **Tempo, boucle et métronome** : le tempo du morceau en BPM dans la barre du lecteur, trouvé sur votre ordinateur par
+  Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
+  sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
+  autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
 - **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E).
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
   sortie audio, moteur et modèles.
@@ -403,7 +411,7 @@ Installer une nouvelle version par-dessus l'ancienne garde la bibliothèque, le 
 
 **Le moteur.** Chaque paquet contient uv et les workers Python. À la première séparation (ou à l'avance dans
 Réglages > Moteur), l'app installe son moteur avec uv : Python 3.12, PyTorch (pour CUDA avec un pilote NVIDIA, sinon
-pour le processeur), audio-separator, lv-chordia, stable-ts et FFmpeg. Il faut une connexion Internet, quelques minutes
+pour le processeur), audio-separator, lv-chordia, Beat This!, stable-ts et FFmpeg. Il faut une connexion Internet, quelques minutes
 et environ 1 Go (plusieurs Go avec CUDA). Chaque préréglage télécharge ensuite ses modèles la première fois. Rien
 d'autre à installer.
 

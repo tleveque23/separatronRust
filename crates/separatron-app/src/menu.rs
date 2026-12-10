@@ -255,6 +255,19 @@ impl App {
                         "Ctrl+Alt+L",
                         id.filter(|_| separated && !busy && !editing).map(Message::FindLyrics),
                     )
+                    .item(
+                        t("Find Tempo Again"),
+                        "Ctrl+Alt+B",
+                        when(
+                            separated && !busy && self.mixer.can_find_tempo(),
+                            Message::Mixer(MixerMessage::FindTempo),
+                        ),
+                    )
+                    .item(
+                        t("Set Tempo…"),
+                        "Ctrl+Shift+B",
+                        when(separated && !busy && !self.mixer.tempo_open, Message::Mixer(MixerMessage::ToggleTempo)),
+                    )
                     .separator()
                     .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))
                     .item(t("Lower Capo"), "Ctrl+Alt+↓", self.can_move_capo(-1).then_some(Message::MoveCapo(-1)))
@@ -312,6 +325,15 @@ impl App {
                     .item(t("Normal Speed"), "Ctrl+0", on(MixerMessage::NormalSpeed))
                     .separator()
                     .toggle(t("Loop"), "Ctrl+L", self.mixer.is_looping(), on(MixerMessage::ToggleLoop))
+                    .item(t("Set Loop Start"), "I", on(MixerMessage::LoopEdge(true)))
+                    .item(t("Set Loop End"), "O", on(MixerMessage::LoopEdge(false)))
+                    .item(
+                        t("Clear Loop"),
+                        "Ctrl+Shift+L",
+                        when(tracks && self.mixer.loop_region().is_some(), Message::Mixer(MixerMessage::ClearLoop)),
+                    )
+                    .separator()
+                    .toggle(t("Metronome"), "Ctrl+B", self.mixer.metronome_on(), on(MixerMessage::ToggleMetronome))
             }
             MenuId::Track => {
                 let on = |message: MixerMessage| if tracks { mixer(message) } else { None };

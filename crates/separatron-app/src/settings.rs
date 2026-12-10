@@ -90,6 +90,10 @@ pub struct Settings {
     pub lyrics_word: bool,
     /// The browser whose YouTube session Import from YouTube uses.
     pub youtube_browser: CookieBrowser,
+    /// The metronome track: on, its volume, and its sound (`MetronomeSound`'s raw value).
+    pub metronome_on: bool,
+    pub metronome_volume: f64,
+    pub metronome_sound: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +126,9 @@ impl Default for Settings {
             pdf_paper: None,
             lyrics_word: false,
             youtube_browser: CookieBrowser::None,
+            metronome_on: false,
+            metronome_volume: 0.8,
+            metronome_sound: "click".to_owned(),
         }
     }
 }

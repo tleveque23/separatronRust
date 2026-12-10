@@ -34,6 +34,7 @@ pub const LIST_MUSIC: char = '\u{e2e0}';
 pub const CLOCK: char = '\u{e087}';
 pub const STOP: char = '\u{e083}';
 pub const CHECK: char = '\u{e06c}';
+pub const METRONOME: char = '\u{e6bc}';
 
 /// An icon at this size, centered in a square of the same size.
 pub fn icon<'a>(glyph: char, size: f32) -> Text<'a> {

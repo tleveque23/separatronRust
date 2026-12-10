@@ -36,7 +36,7 @@ use iced::widget::{column, container, row, rule, stack, text, text_editor};
 use iced::{Element, Length, Size, Subscription, Task, event, window};
 use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
-use mixer::{Mixer, MixerMessage, SKIP_SECONDS};
+use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus};
 use pdf_sheet::PdfMessage;
 use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules};
 use separatron_engine::EngineRuntime;
@@ -188,7 +188,7 @@ pub struct App {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Snapshot(QueueSnapshot),
+    Snapshot(Box<QueueSnapshot>),
     Page(Page),
     Search(String),
     Select(Uuid),
@@ -341,7 +341,7 @@ fn snapshots() -> impl iced::futures::Stream<Item = Message> {
         let mut receiver = receiver?;
         receiver.changed().await.ok()?;
         let snapshot = receiver.borrow_and_update().clone();
-        Some((Message::Snapshot(snapshot), Some(receiver)))
+        Some((Message::Snapshot(Box::new(snapshot)), Some(receiver)))
     })
 }
 
@@ -396,7 +396,7 @@ impl App {
                     let handle = runtime().spawn(async move { engine.check(&cancel).await });
                     let _ = handle.await;
                 },
-                |_| Message::Snapshot(QUEUE.get().map(QueueHandle::snapshot).unwrap_or_default()),
+                |_| Message::Snapshot(Box::new(QUEUE.get().map(QueueHandle::snapshot).unwrap_or_default())),
             )
         };
         let mut app = Self {
@@ -445,6 +445,11 @@ impl App {
             toolbar_menu: None,
             show_track_controls: false,
         };
+        app.mixer.set_metronome(
+            app.settings.metronome_on,
+            app.settings.metronome_volume,
+            separatron_core::MetronomeSound::from_raw(&app.settings.metronome_sound).unwrap_or_default(),
+        );
         app.reload();
         app.read_models();
         let mode = iced::system::theme().map(Message::SystemTheme);
@@ -468,6 +473,9 @@ impl App {
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
         settings.set_pdf_options(&self.pdf_options);
+        settings.metronome_on = self.mixer.metronome_on();
+        settings.metronome_volume = self.mixer.metronome_volume();
+        settings.metronome_sound = self.mixer.metronome_sound().raw_value().to_owned();
         // Settings > General and Engine change `self.settings` itself: compared with the file's.
         if settings != self.saved_settings || !self.settings_file.exists() && settings != Settings::default() {
             settings.save(&self.settings_file);
@@ -609,6 +617,20 @@ impl App {
         ) {
             self.followed_row = None;
         }
+        let status = separated.map(|song| TempoStatus {
+            finding: self.snapshot.is_finding_tempo(song.id),
+            running: self.snapshot.is_running(Analysis::Tempo, song.id),
+            progress: self.snapshot.analysis_progress,
+            error: self.snapshot.tempo_errors.get(&song.id).cloned(),
+            can_find: true,
+        });
+        let beats_folder = separated.map(|song| self.library.folder(song.id));
+        self.mixer.refresh_tempo(
+            separated,
+            beats_folder.as_ref(),
+            self.snapshot.tempo_version,
+            status.unwrap_or_default(),
+        );
         let Some(song) = separated else { return Task::none() };
         let id = song.id;
         let folder = self.library.folder(id);
@@ -639,10 +661,12 @@ impl App {
         let failed = match kind {
             Analysis::Chords => self.snapshot.chord_errors.contains_key(&id),
             Analysis::Lyrics => self.snapshot.lyrics_errors.contains_key(&id),
+            Analysis::Tempo => self.snapshot.tempo_errors.contains_key(&id),
         };
         let running = match kind {
             Analysis::Chords => self.snapshot.is_finding_chords(id),
             Analysis::Lyrics => self.snapshot.is_finding_lyrics(id),
+            Analysis::Tempo => self.snapshot.is_finding_tempo(id),
         };
         if failed || running || !self.asked.insert((kind, id)) {
             return;
@@ -650,6 +674,18 @@ impl App {
         match kind {
             Analysis::Chords => self.queue.find_chords(id),
             Analysis::Lyrics => self.queue.find_lyrics(id),
+            Analysis::Tempo => self.queue.find_tempo(id),
+        }
+    }
+
+    /// Keeps the tempo the person set (`None`: the one found) in the library.
+    fn set_tempo(&mut self, id: Uuid, bpm: Option<f64>) {
+        if let Err(error) = self.library.set_bpm(id, bpm) {
+            self.error = Some(error.to_string());
+            return;
+        }
+        if let Some(song) = self.songs.iter_mut().find(|song| song.id == id) {
+            song.bpm = bpm;
         }
     }
 
@@ -671,7 +707,7 @@ impl App {
         match message {
             Message::Snapshot(snapshot) => {
                 let finished = self.snapshot.current.is_some() && snapshot.current != self.snapshot.current;
-                self.snapshot = snapshot;
+                self.snapshot = *snapshot;
                 self.reload();
                 if finished {
                     self.read_models();
@@ -690,7 +726,21 @@ impl App {
             }
             Message::Search(search) => self.search = search,
             Message::Select(id) => return self.select(Some(id)),
-            Message::Mixer(message) => self.mixer.update(message, &self.library),
+            Message::Mixer(message) => {
+                let opens = matches!(message, MixerMessage::ToggleTempo) && !self.mixer.tempo_open;
+                match self.mixer.update(message, &self.library) {
+                    MixerRequest::None => {}
+                    MixerRequest::SetTempo(id, bpm) => self.set_tempo(id, bpm),
+                    MixerRequest::FindTempo(id) => {
+                        self.asked.insert((Analysis::Tempo, id));
+                        self.queue.find_tempo(id);
+                    }
+                }
+                if opens && self.mixer.tempo_open {
+                    self.toolbar_menu = None;
+                    return iced::widget::operation::focus(mixer::TEMPO_FIELD);
+                }
+            }
             Message::ChooseFiles => {
                 return Task::perform(
                     async {
@@ -1130,9 +1180,12 @@ impl App {
                 return self.update(Message::Pdf(zoom));
             }
         }
-        if key == Key::Named(Named::Escape) && (self.toolbar_menu.is_some() || self.show_track_controls) {
+        if key == Key::Named(Named::Escape)
+            && (self.toolbar_menu.is_some() || self.show_track_controls || self.mixer.tempo_open)
+        {
             self.toolbar_menu = None;
             self.show_track_controls = false;
+            self.mixer.tempo_open = false;
             return Task::none();
         }
         // Help, over everything but a menu.
@@ -1175,6 +1228,9 @@ impl App {
             let other = match key.as_ref() {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
+                Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
+                    Some(Message::Mixer(MixerMessage::FindTempo))
+                }
                 Key::Named(Named::ArrowUp) if song.is_some() => Some(Message::MoveCapo(1)),
                 Key::Named(Named::ArrowDown) if song.is_some() => Some(Message::MoveCapo(-1)),
                 Key::Character("0") => song.map(|id| Message::SetCapo(id, 0)),
@@ -1257,7 +1313,10 @@ impl App {
                 "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleDrums)),
                 "t" if self.detail_mode == DetailMode::Lyrics => Some(Message::ToggleTrackControls),
                 "m" | "M" if modifiers.shift() => Some(mixer(MixerMessage::AllOn)),
+                "l" | "L" if modifiers.shift() => Some(mixer(MixerMessage::ClearLoop)),
                 "l" => Some(mixer(MixerMessage::ToggleLoop)),
+                "b" | "B" if modifiers.shift() => Some(mixer(MixerMessage::ToggleTempo)),
+                "b" => Some(mixer(MixerMessage::ToggleMetronome)),
                 "[" => Some(mixer(MixerMessage::Slower)),
                 "]" => Some(mixer(MixerMessage::Faster)),
                 "0" => Some(mixer(MixerMessage::NormalSpeed)),
@@ -1271,6 +1330,8 @@ impl App {
                 _ => None,
             },
             Key::Character("m") => Some(Message::ToggleTrack),
+            Key::Character("i") => Some(mixer(MixerMessage::LoopEdge(true))),
+            Key::Character("o") => Some(mixer(MixerMessage::LoopEdge(false))),
             Key::Character("s") => Some(Message::SoloTrack),
             _ => None,
         };

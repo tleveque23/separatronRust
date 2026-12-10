@@ -666,8 +666,9 @@ fn read_stems(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<Stem>> {
 }
 
 fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
-    let sql =
-        format!("INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)");
+    let sql = format!(
+        "INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+    );
     db.execute(
         &sql,
         params![

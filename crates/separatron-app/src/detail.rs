@@ -5,6 +5,7 @@ use crate::i18n::t;
 use crate::icons;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
+use crate::mixer::MixerMessage;
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
 use crate::{App, Message};
@@ -103,10 +104,13 @@ impl App {
                 .into(),
         };
         let page = column![self.toolbar(song), rule::horizontal(1), body];
-        match self.toolbar_overlay(song) {
-            Some(menu) => iced::widget::stack![page, menu].into(),
-            None => page.into(),
+        if let Some(menu) = self.toolbar_overlay(song) {
+            return iced::widget::stack![page, menu].into();
         }
+        if self.mixer.tempo_open && !busy {
+            return iced::widget::stack![page, self.tempo_overlay(song)].into();
+        }
+        page.into()
     }
 
     fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
@@ -315,6 +319,22 @@ impl App {
             .align_right(Length::Fill)
             .padding(iced::Padding::default().right(right).top(TOOLBAR_HEIGHT));
         Some(iced::widget::stack![iced::widget::opaque(close), placed].into())
+    }
+
+    /// The tempo panel over the page, under the tempo in the transport bar; a click elsewhere closes it.
+    fn tempo_overlay<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let icon_button = icons::SIZE + 14.0;
+        // On the tracks, the zoom buttons are to the right of the tempo.
+        let zooms = song.state == SeparationState::Separated && self.detail_mode == DetailMode::Tracks;
+        let right = if zooms { space::LG + 2.0 * icon_button + 3.0 * space::SM + 1.0 } else { space::LG };
+        let top = TOOLBAR_HEIGHT + 1.0 + crate::mixer::PLAY_SIZE + space::XS + 2.0 * space::SM;
+        let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::Mixer(MixerMessage::CloseTempo));
+        let placed = container(iced::widget::opaque(self.mixer.tempo_panel().map(Message::Mixer)))
+            .width(Length::Fill)
+            .align_right(Length::Fill)
+            .padding(iced::Padding::default().right(right).top(top));
+        iced::widget::stack![iced::widget::opaque(close), placed].into()
     }
 
     /// A song with no tracks yet, or whose separation failed.

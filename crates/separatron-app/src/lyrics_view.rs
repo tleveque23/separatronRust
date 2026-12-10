@@ -300,7 +300,7 @@ impl App {
 
 /// What finding the chords or the lyrics is doing: the stage, then how far it is, as a bar and in percent,
 /// once the worker says (`None` while it waits or starts).
-fn analysis_progress<'a>(label: String, fraction: Option<f64>, bar: Length) -> Element<'a, Message> {
+pub(crate) fn analysis_progress<'a, M: 'a>(label: String, fraction: Option<f64>, bar: Length) -> Element<'a, M> {
     let label = text(label).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::None);
     let Some(fraction) = fraction else { return label.into() };
     let fraction = fraction.clamp(0.0, 1.0) as f32;

@@ -309,7 +309,9 @@ impl MetronomeSound {
             .map(|index| {
                 let t = index as f64 / rate;
                 let value = match self {
-                    MetronomeSound::Click => (2.0 * PI * if accent { 3000.0 } else { 2000.0 } * t).sin() * (-t / 0.004).exp(),
+                    MetronomeSound::Click => {
+                        (2.0 * PI * if accent { 3000.0 } else { 2000.0 } * t).sin() * (-t / 0.004).exp()
+                    }
                     MetronomeSound::Woodblock => {
                         let (low, high) = if accent { (1000.0, 1560.0) } else { (800.0, 1250.0) };
                         (0.6 * (2.0 * PI * low * t).sin() + 0.4 * (2.0 * PI * high * t).sin())

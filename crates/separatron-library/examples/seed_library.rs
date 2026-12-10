@@ -8,8 +8,8 @@
 //! it is on `PATH` (else as WAV in the `.flac` file, which the player reads too). `capo` puts a capo on the
 //! 12-track song. Refuses to run without `SEPARATRON_LIBRARY` in the temp folder, or on a library with songs.
 
+use separatron_core::{BeatsFile, SeparationPreset, SeparationState, StemKind, TempoRules};
 use separatron_core::{ChordRules, ChordSpan, LyricLine, LyricWord, LyricsFile, LyricsSource};
-use separatron_core::{SeparationPreset, SeparationState, StemKind};
 use separatron_library::{Library, LibraryLocation, Song};
 use std::path::{Path, PathBuf};
 
@@ -97,6 +97,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sample_lyrics(seconds).save(&folder.lyrics())?;
             if preset == SeparationPreset::Maximum && capo != 0 {
                 library.set_capo(song.id, capo)?;
+            }
+            // The kick plays every half second: 120 BPM, a bar every 2 s. The other song has no beats yet,
+            // to show Find Tempo.
+            if preset == SeparationPreset::Maximum {
+                let beats: Vec<f64> =
+                    (0..).map(|index| f64::from(index) * 0.5).take_while(|time| *time < seconds).collect();
+                let downbeats = beats.iter().copied().filter(|time| time % 2.0 == 0.0).collect();
+                TempoRules::save(&BeatsFile { beats, downbeats }, &folder.beats())?;
             }
         }
         let error = (state == SeparationState::Failed).then_some("The model couldn’t be downloaded.");

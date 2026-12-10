@@ -1,6 +1,7 @@
-//! The waveform lanes and the time ruler above them, drawn on a canvas. Click or drag to move the
-//! playhead (playback pauses while dragging), Shift-scroll or a sideways swipe to move along the song,
-//! Ctrl/⌘-scroll to zoom. The peaks of a lane are drawn once into a cache; only the playhead redraws
+//! The waveform lanes, the metronome's beat lane, and the time ruler above them, drawn on a canvas. Click
+//! or drag a lane to move the playhead (playback pauses while dragging); drag on the ruler to choose a part
+//! to loop (its edges move it), click it to move the playhead. Shift-scroll or a sideways swipe to move
+//! along the song, Ctrl/⌘-scroll to zoom. The peaks of a lane are drawn once into a cache; only the playhead redraws
 //! while the song plays.
 
 use crate::style::{radius, size, space};
@@ -23,6 +24,26 @@ pub enum LaneEvent {
     Pan(f64),
     /// Zoom by this factor around this fraction of the width.
     Zoom(f64, f64),
+    /// A click on the ruler: move the playhead there.
+    Clicked(f64),
+    /// A drag on the ruler: the loop from `anchor` (an edge of the loop when `edge`) to `here`, fractions
+    /// of the width. `free` (Alt held): not on the beats.
+    LoopDragged {
+        anchor: f64,
+        edge: bool,
+        here: f64,
+        free: bool,
+    },
+    LoopEnded,
+}
+
+/// The loop region in the part shown: fractions of the width (outside 0...1 when off screen).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LoopSpan {
+    pub start: f64,
+    pub end: f64,
+    /// Loop is on: drawn stronger.
+    pub active: bool,
 }
 
 /// The part of the song shown, and where the playhead is in it.
@@ -32,11 +53,15 @@ pub struct View {
     pub end: f64,
     /// 0...1 when the playhead is visible.
     pub playhead: Option<f64>,
+    pub loop_span: Option<LoopSpan>,
 }
 
 #[derive(Default)]
 pub struct InteractionState {
     dragging: bool,
+    /// The ruler: where the press was, and the loop's anchor once it is a drag.
+    pressed: Option<f64>,
+    loop_anchor: Option<(f64, bool)>,
     modifiers: Modifiers,
     cache: Cache,
     /// What the cache was drawn for.
@@ -102,6 +127,79 @@ fn interact<M>(
     }
 }
 
+/// The ruler: a click moves the playhead, a drag chooses the part to loop.
+fn interact_ruler<M>(
+    state: &mut InteractionState,
+    event: &Event,
+    bounds: Rectangle,
+    cursor: mouse::Cursor,
+    view: &View,
+    on_event: fn(LaneEvent) -> M,
+) -> Option<Action<M>> {
+    /// A drag shorter than this is a click; this close to an edge of the loop, a drag moves that edge.
+    const CLICK: f32 = 3.0;
+    const EDGE: f32 = 6.0;
+    let width = bounds.width.max(1.0);
+    let fraction = |point: Point| f64::from(((point.x - bounds.x) / width).clamp(0.0, 1.0));
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            let position = cursor.position_over(bounds)?;
+            state.pressed = Some(fraction(position));
+            state.loop_anchor = None;
+            Some(Action::capture())
+        }
+        Event::Mouse(mouse::Event::CursorMoved { position }) if state.pressed.is_some() => {
+            let pressed = state.pressed?;
+            let here = fraction(*position);
+            if state.loop_anchor.is_none() {
+                if ((here - pressed) as f32 * width).abs() < CLICK {
+                    return Some(Action::capture());
+                }
+                let near = |edge: f64| ((edge - pressed) as f32 * width).abs() <= EDGE;
+                state.loop_anchor = Some(match view.loop_span {
+                    Some(span) if near(span.end) => (span.start, true),
+                    Some(span) if near(span.start) => (span.end, true),
+                    _ => (pressed, false),
+                });
+            }
+            let (anchor, edge) = state.loop_anchor?;
+            let free = state.modifiers.alt();
+            Some(Action::publish(on_event(LaneEvent::LoopDragged { anchor, edge, here, free })).and_capture())
+        }
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed.is_some() => {
+            let pressed = state.pressed.take()?;
+            let event =
+                if state.loop_anchor.take().is_some() { LaneEvent::LoopEnded } else { LaneEvent::Clicked(pressed) };
+            Some(Action::publish(on_event(event)).and_capture())
+        }
+        _ => interact(state, event, bounds, cursor, on_event),
+    }
+}
+
+/// The loop region, tinted with the accent, its edges marked.
+fn draw_loop(frame: &mut Frame, view: &View, theme: &Theme) {
+    let Some(span) = view.loop_span else { return };
+    if span.end <= 0.0 || span.start >= 1.0 {
+        return;
+    }
+    let width = frame.width();
+    let left = span.start.max(0.0) as f32 * width;
+    let right = span.end.min(1.0) as f32 * width;
+    let accent = theme.palette().primary;
+    frame.fill_rectangle(
+        Point::new(left, 0.0),
+        Size::new(right - left, frame.height()),
+        accent.scale_alpha(if span.active { 0.16 } else { 0.07 }),
+    );
+    let edge = accent.scale_alpha(if span.active { 0.8 } else { 0.35 });
+    if span.start >= 0.0 {
+        frame.fill_rectangle(Point::new(left, 0.0), Size::new(1.0, frame.height()), edge);
+    }
+    if span.end <= 1.0 {
+        frame.fill_rectangle(Point::new(right - 1.0, 0.0), Size::new(1.0, frame.height()), edge);
+    }
+}
+
 fn draw_playhead(frame: &mut Frame, view: &View, theme: &Theme) {
     if let Some(fraction) = view.playhead {
         const LINE: f32 = 1.5;
@@ -118,6 +216,8 @@ pub struct Lane<M> {
     pub dimmed: bool,
     /// Peaks still being read: a lighter background.
     pub loading: bool,
+    /// False when lanes are drawn over each other: the loop is drawn once.
+    pub shows_loop: bool,
     pub on_event: fn(LaneEvent) -> M,
 }
 
@@ -179,6 +279,9 @@ impl<M> Program<M> for Lane<M> {
             }
         });
         let mut playhead = Frame::new(renderer, bounds.size());
+        if self.shows_loop {
+            draw_loop(&mut playhead, &self.view, theme);
+        }
         draw_playhead(&mut playhead, &self.view, theme);
         vec![waveform, playhead.into_geometry()]
     }
@@ -208,7 +311,7 @@ impl<M> Program<M> for Ruler<M> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<M>> {
-        interact(state, event, bounds, cursor, self.on_event)
+        interact_ruler(state, event, bounds, cursor, &self.view, self.on_event)
     }
 
     fn draw(
@@ -244,6 +347,73 @@ impl<M> Program<M> for Ruler<M> {
                 time += step;
             }
         }
+        draw_loop(&mut frame, &self.view, theme);
+        draw_playhead(&mut frame, &self.view, theme);
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, state: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if state.loop_anchor.is_some() {
+            mouse::Interaction::ResizingHorizontally
+        } else if state.pressed.is_some() || cursor.is_over(bounds) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+}
+
+/// The metronome's lane: a tick on each beat shown, longer on the first beat of a bar.
+pub struct Beats<M> {
+    /// Fractions of the width, and whether the beat starts a bar.
+    pub beats: Vec<(f32, bool)>,
+    pub view: View,
+    pub dimmed: bool,
+    pub on_event: fn(LaneEvent) -> M,
+}
+
+impl<M> Program<M> for Beats<M> {
+    type State = InteractionState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<M>> {
+        interact(state, event, bounds, cursor, self.on_event)
+    }
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let background = theme.extended_palette().background.strong.color.scale_alpha(0.35);
+        frame.fill(&Path::rounded_rectangle(Point::ORIGIN, frame.size(), radius::SMALL.into()), background);
+        let alpha = if self.dimmed { 0.45 } else { 1.0 };
+        let (height, width) = (frame.height(), frame.width());
+        let secondary = crate::style::secondary_color(theme).scale_alpha(alpha);
+        let accent = theme.palette().primary.scale_alpha(alpha);
+        // Too close together to read: the first beats of the bars only.
+        let crowded = width / self.beats.len().max(1) as f32 > 0.0 && width / (self.beats.len().max(1) as f32) < 4.0;
+        for &(fraction, bar) in &self.beats {
+            if crowded && !bar {
+                continue;
+            }
+            let x = fraction * width;
+            if bar {
+                frame.fill_rectangle(Point::new(x - 1.0, space::XS), Size::new(2.0, height - space::SM), accent);
+            } else {
+                frame.fill_rectangle(Point::new(x - 0.5, height / 3.0), Size::new(1.0, height / 3.0), secondary);
+            }
+        }
+        draw_loop(&mut frame, &self.view, theme);
         draw_playhead(&mut frame, &self.view, theme);
         vec![frame.into_geometry()]
     }

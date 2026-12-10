@@ -12,7 +12,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `install.rs` (packages per system), `paths.rs` (runtime and models folders, venv layout),
   `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
   `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
-  then chords and lyrics, their workers' `progress` events in `QueueSnapshot::analysis_progress`; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
+  then the beats (`beats.json`, Beat This!, `worker/separatron_beats.py`), chords and lyrics, their workers' `progress` events in `QueueSnapshot::analysis_progress`; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
   lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`), `updates.rs` (the latest release on GitHub, checked at launch unless `SEPARATRON_LIBRARY` is set; `UpdateRules` in the core compares versions; the app shows a dialog with Download).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
@@ -25,7 +25,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   songs in `<file>.library/`. Tests in `tests/` (in-memory and on-disk databases, the queue with the library).
 - `crates/separatron-audio/` audio, port of the Swift app's `Audio/MultitrackPlayer.swift` and `Exporter.swift`:
   `decode.rs` (`TrackReader`, symphonia, stereo f32, sample-accurate seek), `mix.rs` (gain and pan, atomics the
-  audio thread reads), `render.rs` (`Renderer`: mixes the tracks, then the time stretch when the speed isn't
+  audio thread reads), `render.rs` (`Renderer`: mixes the tracks (the loop region wraps there, no gap), then the metronome's clicks after
+  the time stretch, so they stay sharp at any speed; the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
   `player.rs` (`Player`: cpal output, an audio thread renders 100 ms ahead into an rtrb ring buffer, the
@@ -37,7 +38,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `AppModel`. `main.rs` (`App`: state, messages, update, keyboard shortcuts; the queue runs on its own tokio
   runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states),
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
-  wraps `separatron_audio::Player`), `waveform.rs` (canvas lanes and ruler: click or drag to seek, Shift-scroll
+  wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
+  `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
+  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop),
+  `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
+  unless Alt; the metronome's `Beats` lane; Shift-scroll
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it: the track controls' button and the chords; Ctrl+1/Ctrl+2 switch Tracks
