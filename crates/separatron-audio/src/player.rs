@@ -11,7 +11,7 @@ use crate::resample::Linear;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use separatron_core::{Beat, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -21,8 +21,20 @@ use std::time::{Duration, Instant};
 const BLOCK: usize = 512;
 /// How long the device may stay silent while playing before the player says it doesn't respond.
 const NO_CALLBACK_LIMIT: Duration = Duration::from_millis(1_500);
-/// How much audio waits in the ring buffer: about what a change of volume or speed takes to be heard.
+/// How much audio waits in the ring buffer at least: about what a change of volume or speed takes to be heard.
 const AHEAD_SECONDS: f64 = 0.1;
+/// The ring buffer's size. A device that asks for big blocks gets four of them ahead, up to this.
+const MAX_AHEAD_SECONDS: f64 = 0.5;
+/// How many of the device's blocks wait in the ring buffer at least: a late audio thread (a busy or virtual
+/// machine) still finds sound there.
+const AHEAD_BLOCKS: usize = 4;
+/// Larger device latencies said by a backend are not believed, for the playhead.
+const MAX_DEVICE_LATENCY: Duration = Duration::from_millis(300);
+/// The block asked of the device on Linux, in seconds: about what browsers ask PulseAudio for. Its default is
+/// two seconds; ALSA's, through PipeWire, two blocks smaller than what PipeWire takes at once in a virtual
+/// machine (choppy sound).
+#[cfg(target_os = "linux")]
+const LINUX_BLOCK_SECONDS: f64 = 0.04;
 
 /// What the player says to the screens, read about 30 times a second.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,6 +59,11 @@ struct Shared {
     device_lost: AtomicBool,
     /// Counts the device's callbacks, so the audio thread sees when sound stops reaching it.
     callbacks: AtomicU64,
+    /// The most frames the device asked for in one callback: PipeWire in a virtual machine can ask for far
+    /// more than the block it said, and the ring buffer must hold that.
+    largest_request: AtomicUsize,
+    /// How long, in microseconds, what the callback writes takes to be heard (the device's own buffer).
+    device_latency: AtomicU64,
     /// Why the output can't play, for the transport bar.
     error: Mutex<Option<String>>,
     /// The output chosen by name; `None` or a device that is gone: the system's default.
@@ -116,6 +133,8 @@ impl Player {
             flush_done: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
             callbacks: AtomicU64::new(0),
+            largest_request: AtomicUsize::new(0),
+            device_latency: AtomicU64::new(0),
             error: Mutex::new(None),
             device: Mutex::new(None),
         });
@@ -389,6 +408,8 @@ struct Output {
     _stream: cpal::Stream,
     producer: rtrb::Producer<f32>,
     capacity: usize,
+    /// Samples (both channels) the audio thread keeps in the ring buffer.
+    ahead: usize,
     sample_rate: u32,
     /// The rate of the mix it was opened for: a song at another rate needs another output.
     mix_rate: u32,
@@ -595,7 +616,10 @@ impl AudioThread {
                 Some(resampler) => (BLOCK as f64 / resampler.step()).ceil() as usize + 1,
                 None => BLOCK,
             };
-            if output.producer.slots() < 2 * device_frames {
+            let queued = output.capacity - output.producer.slots();
+            let asked = self.shared.largest_request.load(Ordering::Relaxed);
+            let ahead = output.ahead.max(ahead_for_request(asked, output.capacity));
+            if queued >= ahead || output.producer.slots() < 2 * device_frames {
                 break;
             }
             renderer.render(&mut self.block);
@@ -611,7 +635,9 @@ impl AudioThread {
             let _ = output.producer.push_entire_slice(samples);
         }
         let queued = (output.capacity - output.producer.slots()) / 2;
-        let behind = queued as f64 / f64::from(output.sample_rate) * renderer.rate();
+        // What waits in the ring buffer and in the device's own buffer is not heard yet.
+        let latency = self.shared.device_latency.load(Ordering::Relaxed) as f64 / 1e6;
+        let behind = (queued as f64 / f64::from(output.sample_rate) + latency) * renderer.rate();
         let rendered = renderer.position();
         let mut heard = rendered - behind;
         // Just after the loop went back to its start, what is heard is still before its end.
@@ -657,23 +683,69 @@ fn open_output(shared: &Arc<Shared>, mix_rate: u32) -> Result<Output, AudioError
         })
         .unwrap_or(false);
     let sample_rate = if takes_mix_rate { mix_rate } else { default.sample_rate() };
-    let config = cpal::StreamConfig { channels, sample_rate, buffer_size: cpal::BufferSize::Default };
-    let capacity = 2 * (f64::from(sample_rate) * AHEAD_SECONDS) as usize;
-    let (producer, consumer) = rtrb::RingBuffer::new(capacity);
-    let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, consumer, shared),
-        cpal::SampleFormat::F64 => build::<f64>(&device, &config, consumer, shared),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, consumer, shared),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, consumer, shared),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, consumer, shared),
-        cpal::SampleFormat::U8 => build::<u8>(&device, &config, consumer, shared),
-        other => return Err(fail(format!("unsupported sample format {other}"))),
-    }
-    .map_err(|error| fail(error.to_string()))?;
+    let capacity = 2 * (f64::from(sample_rate) * MAX_AHEAD_SECONDS) as usize;
+    shared.largest_request.store(0, Ordering::Relaxed);
+    shared.device_latency.store(0, Ordering::Relaxed);
+    let open = |buffer_size: cpal::BufferSize| {
+        let config = cpal::StreamConfig { channels, sample_rate, buffer_size };
+        let (producer, consumer) = rtrb::RingBuffer::new(capacity);
+        let stream = match format {
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config, consumer, shared),
+            cpal::SampleFormat::F64 => build::<f64>(&device, &config, consumer, shared),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config, consumer, shared),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config, consumer, shared),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config, consumer, shared),
+            cpal::SampleFormat::U8 => build::<u8>(&device, &config, consumer, shared),
+            other => return Err(fail(format!("unsupported sample format {other}"))),
+        }
+        .map_err(|error| fail(error.to_string()))?;
+        Ok((stream, producer))
+    };
+    let asked = block_size(sample_rate);
+    let (stream, producer) = match open(asked) {
+        // Then let the device choose.
+        Err(_) if asked != cpal::BufferSize::Default => open(cpal::BufferSize::Default)?,
+        opened => opened?,
+    };
     stream.play().map_err(|error| fail(error.to_string()))?;
+    let block = stream.buffer_size().ok().map_or(0, |frames| frames as usize);
+    let ahead = ahead_samples(sample_rate, block, capacity);
     let resampler = (sample_rate != mix_rate).then(|| Linear::new(mix_rate, sample_rate));
     let heartbeat = (shared.callbacks.load(Ordering::Relaxed), Instant::now());
-    Ok(Output { _stream: stream, producer, capacity, sample_rate, mix_rate, resampler, heartbeat })
+    if std::env::var_os("SEPARATRON_AUDIO_DEBUG").is_some() {
+        eprintln!(
+            "audio: {} on {}, {sample_rate} Hz (mix {mix_rate} Hz), {format}, blocks of {block} frames, {} ms ahead",
+            host.id().name(),
+            device,
+            ahead / 2 * 1000 / sample_rate as usize
+        );
+    }
+    Ok(Output { _stream: stream, producer, capacity, ahead, sample_rate, mix_rate, resampler, heartbeat })
+}
+
+/// The block the device is asked for: on Linux about what browsers ask for (a device that can't is then
+/// opened with its own choice); elsewhere the device's own choice.
+fn block_size(sample_rate: u32) -> cpal::BufferSize {
+    #[cfg(target_os = "linux")]
+    return cpal::BufferSize::Fixed((f64::from(sample_rate) * LINUX_BLOCK_SECONDS) as u32);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = sample_rate;
+        cpal::BufferSize::Default
+    }
+}
+
+/// Samples (both channels) to keep in the ring buffer for a device that asked for `frames` in one callback:
+/// two of those and a half, so the next one finds them while the audio thread renders, at most the ring buffer.
+fn ahead_for_request(frames: usize, capacity: usize) -> usize {
+    (5 * frames).min(capacity)
+}
+
+/// Samples (both channels) to keep in the ring buffer for a device that asks for `block` frames at a time:
+/// `AHEAD_BLOCKS` of them, at least `AHEAD_SECONDS`, at most the ring buffer.
+fn ahead_samples(sample_rate: u32, block: usize, capacity: usize) -> usize {
+    let least = (f64::from(sample_rate) * AHEAD_SECONDS) as usize;
+    (2 * least.max(AHEAD_BLOCKS * block)).min(capacity)
 }
 
 fn build<T>(
@@ -690,7 +762,10 @@ where
     let error_shared = Arc::clone(shared);
     device.build_output_stream(
         *config,
-        move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let timestamp = info.timestamp();
+            let latency = timestamp.playback.duration_since(timestamp.callback).min(MAX_DEVICE_LATENCY);
+            data_shared.device_latency.store(latency.as_micros() as u64, Ordering::Relaxed);
             write_output(data, channels, &mut consumer, &data_shared);
         },
         move |error: cpal::Error| match error.kind() {
@@ -707,6 +782,7 @@ where
     T: SizedSample + FromSample<f32>,
 {
     shared.callbacks.fetch_add(1, Ordering::Relaxed);
+    shared.largest_request.fetch_max(data.len() / channels, Ordering::Relaxed);
     let asked = shared.flush_asked.load(Ordering::Acquire);
     if shared.flush_done.load(Ordering::Relaxed) != asked {
         if let Ok(chunk) = consumer.read_chunk(consumer.slots()) {
@@ -733,5 +809,42 @@ where
                 _ => 0.0,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_blocks_keep_a_tenth_of_a_second_ahead() {
+        let capacity = 2 * 24_000;
+        // WASAPI, Core Audio: 10 ms blocks.
+        assert_eq!(ahead_samples(48_000, 480, capacity), 2 * 4_800);
+        // A device that says nothing.
+        assert_eq!(ahead_samples(48_000, 0, capacity), 2 * 4_800);
+    }
+
+    #[test]
+    fn big_blocks_keep_four_of_them_ahead_within_the_ring_buffer() {
+        let capacity = 2 * 22_050;
+        // PulseAudio's 40 ms blocks at 44.1 kHz: 160 ms ahead.
+        assert_eq!(ahead_samples(44_100, 1_764, capacity), 2 * 4 * 1_764);
+        // PipeWire's ALSA plugin in a virtual machine, 8192 frames: the whole ring buffer.
+        assert_eq!(ahead_samples(44_100, 8_192, capacity), capacity);
+    }
+
+    #[test]
+    fn a_device_asking_for_more_gets_two_of_its_requests_and_a_half_ahead() {
+        let capacity = 2 * 24_000;
+        assert_eq!(ahead_for_request(2_048, capacity), 2 * 5_120);
+        assert_eq!(ahead_for_request(16_384, capacity), capacity);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_asks_for_40_ms_blocks() {
+        assert_eq!(block_size(44_100), cpal::BufferSize::Fixed(1_764));
+        assert_eq!(block_size(48_000), cpal::BufferSize::Fixed(1_920));
     }
 }
