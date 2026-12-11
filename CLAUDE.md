@@ -88,7 +88,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   The README screenshots (`docs/screenshots/`, `fr/` in French with `"language": "french"` in the library's
   `settings.json`) come from it on Xvfb at 1360x1000 with `WINIT_X11_SCALE_FACTOR=2`. On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
-  `import -window root shot.png` to look at it.
+  `import -window root shot.png` to look at it. Install `mesa-vulkan-drivers` first: without a GPU iced falls
+  back to its tiny-skia renderer, which draws sheets under the dimmed window and text past its clip (not seen with wgpu).
 - `packaging/macos/bundle.sh` builds `dist/Separatron.app` on a Mac (`--open` opens it): release binary,
   Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
   `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data
@@ -117,7 +118,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 ## Rules
 
-- Font weights: only regular, semibold and bold of `Font::DEFAULT` (Windows has no medium face; cosmic-text then picks Marlett, a symbol font): `style::medium()` for medium.
+- Text: the bundled Inter (`style::FONT`, regular, medium, semibold and bold in `fonts/`, the closest to the Mac's SF Pro),
+  13 px for body text (`style::BODY`). Never `Font::DEFAULT`: `style::medium()`, `style::semibold()`, `style::bold()`
+  (with the system's font, Windows has no medium face and cosmic-text picked Marlett, a symbol font).
+- Look: the Mac app's. `style::theme` makes the palette (macOS's grays and system colors, the accent, the Mac's blue for
+  System); widgets take a style from `style.rs` (`primary_button`, `secondary_button`, `tinted_button`, `segment`,
+  `field`, `search_field`, `popup`, `slider`, `switch`, `scrollbar`, `tooltip`, `list_row`): no iced default style,
+  no hard-coded color in a view.
 - Text counts are in characters as people see them (grapheme clusters, `text::char_count`), like Swift's
   `String.count`. Never use byte lengths or `chars().count()` for letters of lyrics.
 - Song folders and JSON files stay compatible with the Swift app (`SongFolder`, `chords.json`, `lyrics.json`,

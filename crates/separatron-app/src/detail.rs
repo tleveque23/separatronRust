@@ -45,7 +45,7 @@ fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
                 .padding([5.0, 12.0])
                 .style(style::segment(mode == this, first, !first))
                 .on_press_maybe(enabled.then_some(Message::ShowDetail(this))),
-            container(text(tip).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+            container(text(tip).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
             iced::widget::tooltip::Position::Bottom,
         )
     };
@@ -131,12 +131,12 @@ impl App {
             actions
                 .push(
                     button(text(t("Cancel")).size(size::CALLOUT))
-                        .style(button::secondary)
+                        .style(style::secondary_button)
                         .on_press(editor(EditorMessage::Cancel)),
                 )
                 .push(
                     button(text(t("Save")).size(size::CALLOUT))
-                        .style(button::primary)
+                        .style(style::primary_button)
                         .on_press_maybe(valid.then_some(editor(EditorMessage::Save))),
                 )
                 .into()
@@ -349,8 +349,11 @@ impl App {
         match (&song.last_error, failed) {
             (Some(error), true) => {
                 content = content.push(
-                    container(scrollable(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text)))
-                        .max_height(140),
+                    container(
+                        scrollable(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text))
+                            .style(style::scrollbar),
+                    )
+                    .max_height(140),
                 )
             }
             _ => {
@@ -363,7 +366,7 @@ impl App {
             .push(preset_picker(chosen, Message::ChoosePreset))
             .push(
                 button(text(if failed { t("Try Again") } else { t("Separate") }).size(size::HEADLINE))
-                    .style(button::primary)
+                    .style(style::primary_button)
                     .padding([space::SM, space::XL])
                     .on_press(Message::Separate(song.id, chosen)),
             )
@@ -408,8 +411,9 @@ impl App {
                 .align_x(Alignment::Center),
             );
         }
-        content = content
-            .push(button(text(t("Cancel"))).style(button::secondary).on_press(Message::CancelSeparation(song.id)));
+        content = content.push(
+            button(text(t("Cancel"))).style(style::secondary_button).on_press(Message::CancelSeparation(song.id)),
+        );
         center(content).padding(space::SECTION).into()
     }
 
@@ -452,6 +456,7 @@ impl App {
             field(
                 t("Title"),
                 text_input(t("Title"), &self.title_draft)
+                    .style(style::field)
                     .on_input(Message::TitleEdited)
                     .on_submit(Message::TitleSubmitted)
                     .padding([space::XS, space::SM])
@@ -460,6 +465,7 @@ impl App {
             field(
                 t("Artist"),
                 text_input(t("Artist"), &self.artist_draft)
+                    .style(style::field)
                     .on_input(Message::ArtistEdited)
                     .padding([space::XS, space::SM])
                     .into()
@@ -509,7 +515,7 @@ impl App {
             container(info).padding(space::MD).style(style::group).width(Length::Fill),
         ]
         .spacing(space::SM);
-        scrollable(container(content).padding(space::LG)).height(Length::Fill).into()
+        scrollable(container(content).padding(space::LG)).style(style::scrollbar).height(Length::Fill).into()
     }
 }
 

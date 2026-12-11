@@ -204,6 +204,7 @@ impl App {
     pub(crate) fn youtube_sheet<'a>(&'a self, state: &'a YouTubeState) -> Element<'a, Message> {
         let working = state.phase.is_working();
         let mut field = text_input("https://music.youtube.com/watch?v=…", &state.link)
+            .style(style::field)
             .padding([space::XS, space::SM])
             .width(Length::Fill);
         if !working {

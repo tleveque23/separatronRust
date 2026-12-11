@@ -16,7 +16,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, Widget, mouse};
 use iced::widget::button;
 use iced::{
     Background, Border, Color, Element, Event, Font, Length, Padding, Pixels, Point, Rectangle, Shadow, Size, Theme,
-    Vector, alignment, font,
+    Vector, alignment,
 };
 use separatron_core::{ChordId, ChordPlace, LineId};
 use unicode_segmentation::UnicodeSegmentation;
@@ -163,7 +163,7 @@ impl RowBox {
 }
 
 fn semibold() -> Font {
-    Font { weight: font::Weight::Semibold, ..Font::DEFAULT }
+    style::semibold()
 }
 
 fn paragraph(content: &str, size: f32, line_height: f32, font: Font, width: f32) -> Paragraph {
@@ -242,7 +242,7 @@ impl Lines<'_> {
             let after: f32 = line.trailing.iter().map(|chip| chip_width(chip) + space::SM).sum::<f32>()
                 + if words.is_empty() { 0.0 } else { plus_width + space::LG };
             let text_width = (width - after).max(width / 2.0);
-            let text = paragraph(&line.text, WORD_SIZE, SLOT, Font::DEFAULT, text_width);
+            let text = paragraph(&line.text, WORD_SIZE, SLOT, crate::style::FONT, text_width);
             let mut runs: Vec<RunBox> =
                 text.buffer().layout_runs().map(|run| RunBox { top: top + run.line_top, x_end: run.line_w }).collect();
             if runs.is_empty() {
@@ -439,7 +439,7 @@ impl Widget<Message, Theme, iced::Renderer> for Lines<'_> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
         let width = limits.max().width;
-        let plus = paragraph("+", CHORD_SIZE, CHIP_H, Font::DEFAULT, f32::INFINITY);
+        let plus = paragraph("+", CHORD_SIZE, CHIP_H, crate::style::FONT, f32::INFINITY);
         let plus_width = plus.min_width() + 2.0 * space::XS;
         let mut geo = self.measure(width, plus_width);
         geo.plus = Some(plus);
@@ -737,7 +737,7 @@ impl Widget<Message, Theme, iced::Renderer> for Lines<'_> {
                         bounds: Size::new(f32::INFINITY, SLOT),
                         size: Pixels(WORD_SIZE),
                         line_height: core_text::LineHeight::Absolute(Pixels(SLOT)),
-                        font: Font::DEFAULT,
+                        font: crate::style::FONT,
                         align_x: core_text::Alignment::Default,
                         align_y: alignment::Vertical::Top,
                         shaping: core_text::Shaping::Basic,

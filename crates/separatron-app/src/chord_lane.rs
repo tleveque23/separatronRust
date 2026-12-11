@@ -3,10 +3,10 @@
 //! read every chord (`ChordScale`); else on its own scale, scrolling past its own playhead. A click on a box
 //! moves the playhead to that chord. Port of the Mac app's `ChordLane`.
 
-use crate::style::{radius, size, space};
+use crate::style::{self, radius, size, space};
 use iced::mouse;
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program};
-use iced::{Color, Font, Point, Rectangle, Renderer, Size, Theme, font};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 use separatron_core::chords::ChordScaleInput;
 use separatron_core::{ChordRules, ChordScale, ChordSpan, TimelineWindow, text};
 use std::sync::Arc;
@@ -100,7 +100,7 @@ impl<M> Program<M> for ChordLane<M> {
                 position: Point::new(x, bounds.height / 2.0),
                 color: if is_playing { palette.primary.base.text } else { palette.background.base.text },
                 size: size::CALLOUT.into(),
-                font: Font { weight: font::Weight::Semibold, ..Font::DEFAULT },
+                font: style::semibold(),
                 align_y: iced::alignment::Vertical::Center,
                 ..canvas::Text::default()
             });
@@ -130,5 +130,5 @@ impl<M> Program<M> for ChordLane<M> {
 
 /// The color of chord names in the lyrics: the accent, readable on the background.
 pub fn chord_color(theme: &Theme) -> Color {
-    theme.palette().primary
+    style::accent_text(theme)
 }
