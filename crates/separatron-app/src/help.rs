@@ -7,7 +7,6 @@ use crate::i18n::t;
 use crate::menu::MenuId;
 use crate::style::{self, size, space};
 use crate::{App, Message};
-use iced::font::Weight;
 use iced::widget::text::Span;
 use iced::widget::{Column, button, column, container, rich_text, row, rule, scrollable, span, text};
 use iced::{Alignment, Element, Font, Length};
@@ -111,7 +110,7 @@ fn line<'a>(source: &str, font_size: f32) -> Element<'a, Message> {
     let spans: Vec<Span<'a, String>> = runs(source)
         .into_iter()
         .map(|run| {
-            let font = if run.bold { bold() } else { Font::DEFAULT };
+            let font = if run.bold { bold() } else { crate::style::FONT };
             let underline = run.link.is_some();
             span(run.text).font(font).link_maybe(run.link).underline(underline)
         })
@@ -123,11 +122,10 @@ impl App {
     pub(crate) fn help_sheet(&self, page: HelpPage) -> Element<'_, Message> {
         let tab = |label: &'static str, this: HelpPage| {
             button(text(label).size(size::CALLOUT))
-                .style(if page == this { button::primary } else { button::secondary })
+                .style(style::segment(page == this, this == HelpPage::Guide, this == HelpPage::Shortcuts))
                 .on_press(Message::OpenHelp(this))
         };
-        let tabs = row![tab(t("Separatron Help"), HelpPage::Guide), tab(t("Keyboard Shortcuts"), HelpPage::Shortcuts)]
-            .spacing(space::XS);
+        let tabs = row![tab(t("Separatron Help"), HelpPage::Guide), tab(t("Keyboard Shortcuts"), HelpPage::Shortcuts)];
         let body = match page {
             HelpPage::Guide => guide(),
             HelpPage::Shortcuts => self.shortcuts_table(),
@@ -135,7 +133,10 @@ impl App {
         let content = column![
             container(tabs).padding(space::LG).center_x(Length::Fill),
             rule::horizontal(1),
-            scrollable(container(body).padding([space::LG, space::XL])).spacing(space::XS).height(Length::Fill),
+            scrollable(container(body).padding([space::LG, space::XL]))
+                .style(style::scrollbar)
+                .spacing(space::XS)
+                .height(Length::Fill),
             rule::horizontal(1),
             container(buttons(None, (t("Done"), Some(Message::CloseDialog)))).padding(space::LG),
         ];
@@ -186,7 +187,7 @@ fn guide<'a>() -> Element<'a, Message> {
 }
 
 fn bold() -> Font {
-    Font { weight: Weight::Bold, ..Font::DEFAULT }
+    style::bold()
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ impl App {
                 let count = self.playlist_songs.get(&playlist.id).map_or(0, Vec::len);
                 let row: Element<'_, Message> = match &self.renaming {
                     Some((id, draft)) if *id == playlist.id => text_input(t("Name"), draft)
+                        .style(style::field)
                         .id(RENAME_FIELD)
                         .on_input(Message::RenameEdited)
                         .on_submit(Message::RenameSubmitted)
@@ -43,7 +44,7 @@ impl App {
         .padding([space::XS, space::SM])
         .on_press(Message::NewPlaylist);
         column![
-            scrollable(container(list).padding(space::SM)).height(Length::Fill),
+            scrollable(container(list).padding(space::SM)).style(style::scrollbar).height(Length::Fill),
             container(new_playlist).padding(space::SM),
         ]
         .into()

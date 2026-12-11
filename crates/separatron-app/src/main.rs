@@ -65,7 +65,16 @@ fn main() -> iced::Result {
         .title("Separatron")
         .subscription(Separatron::subscription)
         .theme(Separatron::theme)
+        .settings(iced::Settings {
+            default_font: style::FONT,
+            default_text_size: style::BODY.into(),
+            ..Default::default()
+        })
         .font(icons::FONT_BYTES)
+        .font(style::FONT_FACES[0])
+        .font(style::FONT_FACES[1])
+        .font(style::FONT_FACES[2])
+        .font(style::FONT_FACES[3])
         .window(window::Settings {
             size: Size::new(1440.0, 880.0),
             icon: window_icon(),

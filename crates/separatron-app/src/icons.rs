@@ -127,7 +127,7 @@ pub(crate) fn tip_over<'a, M: 'a>(
         content,
         container(text(tip).size(crate::style::size::CALLOUT))
             .padding(crate::style::space::SM)
-            .style(container::rounded_box),
+            .style(crate::style::tooltip),
         position,
     )
     .gap(crate::style::space::XS)

@@ -16,8 +16,8 @@ use separatron_core::{
 };
 use std::sync::{Arc, OnceLock};
 
-const REGULAR: &[u8] = include_bytes!("../fonts/Inter-Regular.otf");
-const BOLD: &[u8] = include_bytes!("../fonts/Inter-Bold.otf");
+const REGULAR: &[u8] = crate::style::FONT_FACES[0];
+const BOLD: &[u8] = crate::style::FONT_FACES[3];
 const MONO: &[u8] = include_bytes!("../fonts/LiberationMono-Regular.ttf");
 const MONO_BOLD: &[u8] = include_bytes!("../fonts/LiberationMono-Bold.ttf");
 

@@ -223,15 +223,15 @@ impl App {
         let on = Message::Pdf;
         let choice = |label: &'static str, columns: usize| {
             button(text(label).size(size::CALLOUT))
-                .style(if options.columns == columns { button::primary } else { button::secondary })
+                .style(style::segment(options.columns == columns, columns == 1, columns == 2))
                 .on_press(on(PdfMessage::Columns(columns)))
         };
         let stepper = |label: &'static str, value: String, minus: PdfMessage, plus: PdfMessage| {
             row![
                 text(label).width(Length::Fill),
-                button(text("−")).style(button::secondary).padding([0.0, space::SM]).on_press(on(minus)),
+                button(text("−")).style(style::secondary_button).padding([0.0, space::SM]).on_press(on(minus)),
                 text(value).width(64).align_x(Alignment::Center),
-                button(text(t("+"))).style(button::secondary).padding([0.0, space::SM]).on_press(on(plus)),
+                button(text(t("+"))).style(style::secondary_button).padding([0.0, space::SM]).on_press(on(plus)),
             ]
             .spacing(space::XS)
             .align_y(Alignment::Center)
@@ -246,21 +246,15 @@ impl App {
         };
         let format = |label: &'static str, word: bool| {
             button(text(label).size(size::CALLOUT))
-                .style(if options.word == word { button::primary } else { button::secondary })
+                .style(style::segment(options.word == word, !word, word))
                 .on_press(on(PdfMessage::Word(word)))
         };
         let form = column![
             text(format!("“{}”", state.title)).size(size::HEADLINE),
-            row![
-                text(t("Format")).width(Length::Fill),
-                row![format("PDF", false), format(t("Word"), true)].spacing(space::XS)
-            ]
-            .align_y(Alignment::Center),
-            row![
-                text(t("Columns")).width(Length::Fill),
-                row![choice(t("One"), 1), choice(t("Two"), 2)].spacing(space::XS)
-            ]
-            .align_y(Alignment::Center),
+            row![text(t("Format")).width(Length::Fill), row![format("PDF", false), format(t("Word"), true)]]
+                .align_y(Alignment::Center),
+            row![text(t("Columns")).width(Length::Fill), row![choice(t("One"), 1), choice(t("Two"), 2)]]
+                .align_y(Alignment::Center),
             stepper(
                 t("Font Size"),
                 format!("{} pt", options.font_size),
@@ -270,6 +264,7 @@ impl App {
             slider(PdfOptions::FONT_SIZES.0..=PdfOptions::FONT_SIZES.1, options.font_size, |value| {
                 Message::Pdf(PdfMessage::FontSize(value))
             })
+            .style(style::slider)
             .step(1.0_f32),
             checkbox(options.bold_chords)
                 .label(t("Bold Chords"))
@@ -289,6 +284,7 @@ impl App {
             row![
                 text(t("Paper")).width(Length::Fill),
                 pick_list(Paper::ALL, Some(options.paper), |paper| Message::Pdf(PdfMessage::Paper(paper)))
+                    .style(style::popup)
                     .text_size(size::CALLOUT),
             ]
             .align_y(Alignment::Center),
@@ -299,10 +295,10 @@ impl App {
         .padding(space::XL);
         let whole = state.zoom == Zoom::WholePage;
         let mut bar = row![
-            button(text("−").size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomOut)),
-            button(text(t("+")).size(size::CALLOUT)).style(button::secondary).on_press(on(PdfMessage::ZoomIn)),
+            button(text("−").size(size::CALLOUT)).style(style::secondary_button).on_press(on(PdfMessage::ZoomOut)),
+            button(text(t("+")).size(size::CALLOUT)).style(style::secondary_button).on_press(on(PdfMessage::ZoomIn)),
             button(text(if whole { t("Page Width") } else { t("Whole Page") }).size(size::CALLOUT))
-                .style(button::secondary)
+                .style(style::secondary_button)
                 .on_press(on(PdfMessage::ToggleWholePage)),
         ]
         .spacing(space::SM)
@@ -338,6 +334,7 @@ impl App {
                 list.push(container(image(page.clone()).width(width)).style(style::page))
             });
             scrollable(container(list).padding(space::LG).center_x(Length::Fill))
+                .style(style::scrollbar)
                 .direction(scrollable::Direction::Both {
                     vertical: scrollable::Scrollbar::default(),
                     horizontal: scrollable::Scrollbar::default(),

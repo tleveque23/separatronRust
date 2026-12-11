@@ -292,6 +292,7 @@ impl App {
         // A click outside the words ends the typing.
         mouse_area(
             scrollable(content)
+                .style(style::scrollbar)
                 .id(EDITOR_SCROLL)
                 .on_scroll(|viewport| editor(EditorMessage::Scrolled(viewport)))
                 .height(Length::Fill),
@@ -320,17 +321,19 @@ impl App {
         let mut actions = row![Space::new().width(Length::Fill), cancel_button()].spacing(space::MD);
         if words && chords {
             actions = actions
-                .push(button(text(t("Words"))).style(button::secondary).on_press(revert(vec![LyricsPart::Words])))
-                .push(button(text(t("Chords"))).style(button::secondary).on_press(revert(vec![LyricsPart::Chords])))
+                .push(button(text(t("Words"))).style(style::secondary_button).on_press(revert(vec![LyricsPart::Words])))
+                .push(
+                    button(text(t("Chords"))).style(style::secondary_button).on_press(revert(vec![LyricsPart::Chords])),
+                )
                 .push(
                     button(text(t("Both")))
-                        .style(button::danger)
+                        .style(style::danger_button)
                         .on_press(revert(vec![LyricsPart::Words, LyricsPart::Chords])),
                 );
         } else {
             actions = actions.push(
                 button(text(t("Revert")))
-                    .style(button::danger)
+                    .style(style::danger_button)
                     .on_press(revert(vec![LyricsPart::Words, LyricsPart::Chords])),
             );
         }
@@ -356,7 +359,7 @@ impl App {
                 text(t("Your changes are lost if you don’t save them.")).style(style::secondary_text),
                 row![
                     button(text(t("Don’t Save")))
-                        .style(button::secondary)
+                        .style(style::secondary_button)
                         .on_press(editor(EditorMessage::Leave { save: false })),
                     buttons(
                         Some((t("Cancel"), Message::CloseDialog)),
@@ -377,7 +380,7 @@ fn editor(message: EditorMessage) -> Message {
 }
 
 fn cancel_button() -> Element<'static, Message> {
-    button(text(t("Cancel"))).style(button::secondary).on_press(Message::CloseDialog).into()
+    button(text(t("Cancel"))).style(style::secondary_button).on_press(Message::CloseDialog).into()
 }
 
 /// What an edit does to the draft.
@@ -508,16 +511,23 @@ fn chord_panel(editing: &Editing) -> Element<'_, Message> {
     let can_right = !is_new && at.is_some_and(|at| at + 1 < places.len());
     let mut panel = row![
         text_input("Am7", name)
+            .style(style::field)
             .id(CHORD_FIELD)
             .width(120)
             .on_input(|name| editor(EditorMessage::Name(name)))
             .on_submit(editor(EditorMessage::Done)),
-        button(text("←")).style(button::secondary).on_press_maybe(can_left.then_some(editor(EditorMessage::Step(-1)))),
-        button(text("→")).style(button::secondary).on_press_maybe(can_right.then_some(editor(EditorMessage::Step(1)))),
+        button(text("←"))
+            .style(style::secondary_button)
+            .on_press_maybe(can_left.then_some(editor(EditorMessage::Step(-1)))),
+        button(text("→"))
+            .style(style::secondary_button)
+            .on_press_maybe(can_right.then_some(editor(EditorMessage::Step(1)))),
         button(text(if is_new { t("Cancel") } else { t("Delete") }))
-            .style(if is_new { button::secondary } else { button::danger })
+            .style(if is_new { style::secondary_button } else { style::danger_button })
             .on_press(editor(EditorMessage::Delete)),
-        button(text(t("Done"))).style(button::primary).on_press_maybe(valid.then_some(editor(EditorMessage::Done))),
+        button(text(t("Done")))
+            .style(style::primary_button)
+            .on_press_maybe(valid.then_some(editor(EditorMessage::Done))),
     ]
     .spacing(space::SM)
     .align_y(Alignment::Center);

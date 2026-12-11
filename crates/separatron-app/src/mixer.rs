@@ -476,6 +476,7 @@ impl Mixer {
         let on = |message: MixerMessage| enabled.then_some(message);
         let rate = self.player.rate();
         let position = slider(0.0..=duration.max(0.01), shown, MixerMessage::PositionSlid)
+            .style(style::slider)
             .step(0.05)
             .on_release(MixerMessage::PositionReleased);
         let speeds: Vec<SpeedChoice> = SPEEDS.into_iter().map(SpeedChoice).collect();
@@ -557,7 +558,7 @@ impl Mixer {
         row![
             icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
                 .style(style::secondary_text),
-            slider(0.0..=1.0, volume, MixerMessage::MasterVolume).step(0.01).width(80),
+            slider(0.0..=1.0, volume, MixerMessage::MasterVolume).style(style::slider).step(0.01).width(80),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center)
@@ -593,7 +594,7 @@ impl Mixer {
                         icons::icon(if self.drums_expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14.0);
                     list = list.push(
                         row![
-                            toggler(any_on).on_toggle(MixerMessage::DrumsOn).size(16),
+                            toggler(any_on).style(style::switch).on_toggle(MixerMessage::DrumsOn).size(16),
                             solo_button(self.is_solo(&parts), parts.clone()),
                             button(row![text(t("Drums")), chevron].spacing(space::SM).align_y(Alignment::Center))
                                 .style(style::toolbar)
@@ -612,7 +613,7 @@ impl Mixer {
             let indent = if kind.is_drum_part() { DRUM_INDENT } else { 0.0 };
             list = list.push(
                 row![
-                    toggler(audible).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
+                    toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
                     solo_button(self.is_solo(&[kind]), vec![kind]),
                     container(text(crate::i18n::t_str(stem.title())).wrapping(text::Wrapping::None).style(
                         move |theme: &iced::Theme| {
@@ -624,6 +625,7 @@ impl Mixer {
                     .width(Length::Fill)
                     .clip(true),
                     slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
+                        .style(style::slider)
                         .step(0.01)
                         .on_release(MixerMessage::SaveTrack(kind))
                         .width(96),
@@ -668,7 +670,7 @@ impl Mixer {
             }
             list = list.push(self.stem_row(stem, kind, window));
         }
-        scrollable(container(list).padding([space::MD, space::LG])).height(Length::Fill).into()
+        scrollable(container(list).padding([space::MD, space::LG])).style(style::scrollbar).height(Length::Fill).into()
     }
 
     fn lane_view(&self, kinds: &[StemKind], window: View, dimmed: bool) -> Element<'_, MixerMessage> {
@@ -701,16 +703,18 @@ impl Mixer {
         .on_press(MixerMessage::SelectStem(kind))
         .interaction(iced::mouse::Interaction::Pointer);
         let header = row![
-            toggler(audible).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
+            toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
             solo_button(self.is_solo(&[kind]), vec![kind]),
             name,
             slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
+                .style(style::slider)
                 .step(0.01)
                 .on_release(MixerMessage::SaveTrack(kind))
                 .width(96),
             tooltip(
                 mouse_area(
                     slider(-1.0..=1.0, stem.pan, move |pan| MixerMessage::Pan(kind, pan))
+                        .style(style::slider)
                         .step(0.01)
                         .on_release(MixerMessage::SaveTrack(kind))
                         .width(48)
@@ -724,7 +728,7 @@ impl Mixer {
                     .size(size::CALLOUT)
                 )
                 .padding(space::SM)
-                .style(container::rounded_box),
+                .style(style::tooltip),
                 tooltip::Position::Top,
             ),
         ]
@@ -760,7 +764,7 @@ impl Mixer {
             .width(LABEL_WIDTH)
             .on_press(MixerMessage::ToggleDrums);
         let header = row![
-            toggler(any_on).on_toggle(MixerMessage::DrumsOn).size(16),
+            toggler(any_on).style(style::switch).on_toggle(MixerMessage::DrumsOn).size(16),
             solo_button(self.is_solo(parts), parts.to_vec()),
             folder,
             text(crate::tr!("{count} tracks", count = parts.len())).size(size::CALLOUT).style(style::secondary_text),
@@ -793,10 +797,10 @@ fn small_button(
 ) -> Element<'static, MixerMessage> {
     tooltip(
         button(text(label).size(size::CALLOUT))
-            .style(button::secondary)
+            .style(style::tinted_button)
             .padding([2.0, space::SM])
             .on_press_maybe(message),
-        container(text(tip).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+        container(text(tip).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
         tooltip::Position::Bottom,
     )
     .into()
@@ -811,7 +815,7 @@ fn solo_button(on: bool, kinds: Vec<StemKind>) -> Element<'static, MixerMessage>
             .on_press(MixerMessage::Solo(kinds)),
         container(text(t("Solo: only this track on, click again for all (S on the chosen track)")).size(size::CALLOUT))
             .padding(space::SM)
-            .style(container::rounded_box),
+            .style(style::tooltip),
         tooltip::Position::Top,
     )
     .into()

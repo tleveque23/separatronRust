@@ -187,17 +187,11 @@ impl Settings {
     pub fn theme(&self, system: theme::Mode) -> Option<Theme> {
         let accent = ACCENTS.iter().find(|accent| accent.id == self.accent).and_then(|accent| accent.color);
         let dark = match self.appearance {
-            Appearance::System if accent.is_none() => return None,
             Appearance::System => system == theme::Mode::Dark,
             Appearance::Light => false,
             Appearance::Dark => true,
         };
-        let mut palette = if dark { theme::Palette::DARK } else { theme::Palette::LIGHT };
-        if let Some(base) = accent {
-            palette.primary = rgb(base);
-        }
-        let name = if dark { "Separatron Dark" } else { "Separatron Light" };
-        Some(Theme::custom(name, palette))
+        Some(style::theme(dark, accent.map(rgb)))
     }
 }
 
@@ -423,18 +417,17 @@ impl App {
 
     pub(crate) fn settings_sheet<'a>(&'a self, state: &'a SettingsState) -> Element<'a, Message> {
         let on = Message::Settings;
-        let tab = |label: &'static str, tab: SettingsTab| {
+        let tab = |label: &'static str, tab: SettingsTab, first: bool, last: bool| {
             button(text(t(label)).size(size::CALLOUT))
-                .style(style::toggle_button(state.tab == tab))
+                .style(style::segment(state.tab == tab, first, last))
                 .padding([space::XS, space::MD])
                 .on_press(on(SettingsMessage::Tab(tab)))
         };
         let tabs = row![
-            tab("General", SettingsTab::General),
-            tab("Engine", SettingsTab::Engine),
-            tab("Appearance", SettingsTab::Appearance),
-        ]
-        .spacing(space::XS);
+            tab("General", SettingsTab::General, true, false),
+            tab("Engine", SettingsTab::Engine, false, false),
+            tab("Appearance", SettingsTab::Appearance, false, true),
+        ];
         let body = match state.tab {
             SettingsTab::General => self.general_settings(state),
             SettingsTab::Engine => self.engine_settings(state),
@@ -442,7 +435,7 @@ impl App {
         };
         let done = row![
             Space::new().width(Length::Fill),
-            button(text(t("Done"))).style(button::primary).on_press(Message::CloseDialog)
+            button(text(t("Done"))).style(style::primary_button).on_press(Message::CloseDialog)
         ];
         container(
             column![
@@ -477,7 +470,7 @@ impl App {
                 None,
                 column![labeled(
                     t("Language"),
-                    pick_list(Language::ALL, Some(self.settings.language), |language| Message::Settings(SettingsMessage::Language(language)))
+                    pick_list(Language::ALL, Some(self.settings.language), |language| Message::Settings(SettingsMessage::Language(language))).style(style::popup)
                         .into()
                 )]
                 .into(),
@@ -497,7 +490,7 @@ impl App {
                     t("Default preset"),
                     pick_list(presets, Some(crate::detail::PresetChoice(self.default_preset)), |choice| {
                         Message::Settings(SettingsMessage::DefaultPreset(choice))
-                    })
+                    }).style(style::popup)
                     .into()
                 ),
                 Some(t(self.default_preset.summary())),
@@ -526,7 +519,7 @@ impl App {
                     t("Output"),
                     pick_list(outputs, Some(OutputChoice(self.settings.output_device.clone())), |choice| {
                         Message::Settings(SettingsMessage::Output(choice))
-                    })
+                    }).style(style::popup)
                     .width(280)
                     .text_shaping(text::Shaping::Advanced)
                     .into()
@@ -541,7 +534,7 @@ impl App {
                         ExportFormat::ALL.map(crate::export_sheet::FormatChoice).to_vec(),
                         Some(crate::export_sheet::FormatChoice(self.export_format)),
                         |choice| Message::Settings(SettingsMessage::ExportFormat(choice))
-                    )
+                    ).style(style::popup)
                     .into()
                 ),
                 None,
@@ -552,7 +545,7 @@ impl App {
                     labeled(t("Library"), text(self.library.root().display().to_string()).size(size::CALLOUT).into()),
                     labeled(t("Space used"), text(size_text(state.library_size)).into()),
                     button(text(t("Show Folder")).size(size::CALLOUT))
-                        .style(button::secondary)
+                        .style(style::secondary_button)
                         .on_press(on(SettingsMessage::ShowLibrary)),
                 ]
                 .spacing(space::SM)
@@ -574,7 +567,7 @@ impl App {
         }
         engine = engine.push(
             button(text(if status == EngineStatus::Ready { t("Reinstall") } else { t("Install") }).size(size::CALLOUT))
-                .style(button::secondary)
+                .style(style::secondary_button)
                 .on_press_maybe((!busy && self.snapshot.current.is_none()).then_some(on(SettingsMessage::Install))),
         );
         let mut models = Column::new().spacing(space::SM);
@@ -592,9 +585,9 @@ impl App {
         models = models.push(labeled(t("Space used"), text(size_text(state.models_size)).into()));
         let mut actions = row![
             button(text(t("Show Folder")).size(size::CALLOUT))
-                .style(button::secondary)
+                .style(style::secondary_button)
                 .on_press(on(SettingsMessage::ShowModels)),
-            button(text(t("Delete Models…")).size(size::CALLOUT)).style(button::danger).on_press_maybe(
+            button(text(t("Delete Models…")).size(size::CALLOUT)).style(style::danger_button).on_press_maybe(
                 (state.models_size.unwrap_or(0) > 0 && self.snapshot.current.is_none())
                     .then_some(on(SettingsMessage::DeleteModels))
             ),
@@ -604,7 +597,7 @@ impl App {
         if state.asking_delete_models {
             actions = actions.push(text(t("They download again at the next separation.")).size(size::CALLOUT)).push(
                 button(text(t("Delete")).size(size::CALLOUT))
-                    .style(button::danger)
+                    .style(style::danger_button)
                     .on_press(on(SettingsMessage::ConfirmDeleteModels)),
             );
         }
@@ -630,7 +623,7 @@ impl App {
             None => t("Installed at the first download").to_owned(),
         };
         let mut update = row![
-            button(text(t("Update Downloader")).size(size::CALLOUT)).style(button::secondary).on_press_maybe(
+            button(text(t("Update Downloader")).size(size::CALLOUT)).style(style::secondary_button).on_press_maybe(
                 (!state.updating_downloader && self.engine.looks_installed())
                     .then_some(on(SettingsMessage::UpdateDownloader))
             )
@@ -646,6 +639,7 @@ impl App {
                 pick_list(browsers, Some(BrowserChoice(self.settings.youtube_browser)), |choice| {
                     Message::Settings(SettingsMessage::YouTubeBrowser(choice))
                 })
+                .style(style::popup)
                 .into()
             ),
             labeled(
@@ -659,7 +653,7 @@ impl App {
                             .on_press(on(SettingsMessage::DownloaderHelp)),
                         container(text(t("What is the downloader?")).size(size::CALLOUT))
                             .padding(space::SM)
-                            .style(container::rounded_box),
+                            .style(style::tooltip),
                         iced::widget::tooltip::Position::Top,
                     ),
                 ]
@@ -674,10 +668,7 @@ impl App {
             content = content.push(
                 container(
                     column![
-                        text(t("The Downloader")).font(iced::Font {
-                            weight: iced::font::Weight::Semibold,
-                            ..iced::Font::DEFAULT
-                        }),
+                        text(t("The Downloader")).font(style::semibold()),
                         text(t(
                             "The downloader is yt-dlp, a free and open-source program that gets the audio of a song from YouTube. Separatron installs it in its engine the first time you import from YouTube."
                         ))
@@ -695,7 +686,7 @@ impl App {
                 )
                 .padding(space::MD)
                 .width(Length::Fill)
-                .style(container::rounded_box),
+                .style(style::tooltip),
             );
         }
         if let Some(error) = &state.downloader_error {
@@ -723,7 +714,7 @@ impl App {
             let swatch = container(Space::new().width(20).height(20)).style(move |theme: &Theme| {
                 let palette = theme.extended_palette();
                 container::Style {
-                    background: Some(fill.unwrap_or(iced::theme::Palette::LIGHT.primary).into()),
+                    background: Some(fill.unwrap_or(style::SYSTEM_BLUE.0).into()),
                     border: iced::Border {
                         color: if chosen { palette.background.base.text } else { Color::TRANSPARENT },
                         width: 2.0,
@@ -737,7 +728,7 @@ impl App {
                     .padding(0)
                     .style(button::text)
                     .on_press(Message::Settings(SettingsMessage::Accent(accent.id))),
-                container(text(t(accent.name)).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+                container(text(t(accent.name)).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
                 iced::widget::tooltip::Position::Bottom,
             ));
         }
@@ -753,6 +744,7 @@ impl App {
                     pick_list(Appearance::ALL, Some(self.settings.appearance), |appearance| {
                         Message::Settings(SettingsMessage::Appearance(appearance))
                     })
+                    .style(style::popup)
                     .into()
                 ),
                 labeled(
@@ -784,11 +776,7 @@ fn labeled<'a>(label: &'a str, control: Element<'a, Message>) -> Element<'a, Mes
 fn group<'a>(header: Option<&'a str>, content: Element<'a, Message>, footer: Option<&'a str>) -> Element<'a, Message> {
     let mut column = Column::new().spacing(space::XS);
     if let Some(header) = header {
-        column = column.push(
-            text(header)
-                .size(size::CALLOUT)
-                .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT }),
-        );
+        column = column.push(text(header).size(size::CALLOUT).font(style::semibold()));
     }
     column = column.push(container(content).padding(space::MD).width(Length::Fill).style(style::group));
     if let Some(footer) = footer {
