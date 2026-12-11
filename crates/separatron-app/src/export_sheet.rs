@@ -217,12 +217,12 @@ impl App {
         let on = |message: ExportMessage| (!working).then_some(Message::Export(message));
         let kind_button = |kind: ExportKind| {
             button(text(t(kind.display_name())).size(size::CALLOUT))
-                .style(if state.kind == kind { button::primary } else { button::secondary })
+                .style(style::segment(state.kind == kind, kind == ExportKind::Tracks, kind == ExportKind::Mix))
                 .on_press_maybe(on(ExportMessage::Kind(kind)))
         };
         let mut content = column![
             text(crate::tr!("Export “{title}”", title = title)).size(size::HEADLINE),
-            row![kind_button(ExportKind::Tracks), kind_button(ExportKind::Mix)].spacing(space::XS),
+            row![kind_button(ExportKind::Tracks), kind_button(ExportKind::Mix)],
             row![
                 text(t("Format")).width(80),
                 pick_list(
@@ -230,6 +230,7 @@ impl App {
                     Some(FormatChoice(self.export_format)),
                     |choice| Message::Export(ExportMessage::Format(choice))
                 )
+                .style(style::popup)
             ]
             .spacing(space::MD)
             .align_y(iced::Alignment::Center),

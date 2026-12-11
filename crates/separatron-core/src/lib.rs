@@ -20,6 +20,7 @@ pub mod peaks;
 pub mod playback_speed;
 pub mod preset;
 pub mod stem_kind;
+pub mod tempo;
 pub mod text;
 pub mod timeline;
 pub mod worker_protocol;
@@ -27,7 +28,7 @@ pub mod worker_protocol;
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
 pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, DownloaderUpdates, MediaLink};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
-pub use library::{LibraryRules, SongFolder, UpdateRules};
+pub use library::{LibraryRules, SongFolder, UpdateRules, WhatsNewRules};
 pub use lyrics::{
     FoundLyrics, LRCLib, LRCLibResult, LineTime, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob,
     LyricsLayout, LyricsPart, LyricsSource,
@@ -40,5 +41,6 @@ pub use peaks::{Peaks, PeaksBuilder};
 pub use playback_speed::PlaybackSpeed;
 pub use preset::{SeparationPreset, SeparationState, SeparationStep};
 pub use stem_kind::StemKind;
+pub use tempo::{Beat, BeatsFile, LoopRegion, MetronomeSound, TempoJob, TempoRules};
 pub use timeline::TimelineWindow;
 pub use worker_protocol::{SeparationProgress, WorkerEvent, WorkerFailure, WorkerJob, WorkerStep};

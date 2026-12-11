@@ -60,6 +60,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE song ADD COLUMN capo INTEGER NOT NULL DEFAULT 0 CHECK (capo BETWEEN 0 AND 11);
     ",
+    // 3: the tempo the person set, in beats per minute; NULL: the tempo found (beats.json).
+    "
+    ALTER TABLE song ADD COLUMN bpm REAL CHECK (bpm IS NULL OR bpm BETWEEN 30 AND 300);
+    ",
 ];
 
 /// The schema version this app writes.

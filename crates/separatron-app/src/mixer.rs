@@ -1,22 +1,26 @@
 //! The song's player: the transport bar (start, play, loop, position, volume, speed, zoom) and the
 //! track lanes (on/off, solo, volume, pan, waveform), with the drum parts under a Drums group.
-//! Port of the Mac app's `TransportBar`, `StemList`, `StemRow` and `DrumGroupRow`.
+//! Under them, the metronome as a track; in the bar, the song's tempo, which opens the tempo panel.
+//! Port of the Mac app's `TransportBar`, `StemList`, `StemRow`, `DrumGroupRow`, `MetronomeRow` and `TempoPopover`.
 
 use crate::i18n::t;
 use crate::icons;
 use crate::style::{self, size, space};
-use crate::waveform::{Lane, LaneEvent, Ruler, View};
+use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Overlay, Ruler, View};
 use iced::widget::{
-    Space, button, canvas, column, container, mouse_area, pick_list, row, rule, scrollable, slider, text, toggler,
-    tooltip,
+    Space, button, canvas, column, container, mouse_area, pick_list, row, rule, scrollable, slider, text, text_input,
+    toggler, tooltip,
 };
 use iced::{Alignment, Element, Length, Subscription, Task};
 use separatron_audio::{Player, PlayerState, TrackSource};
-use separatron_core::{MixRules, Peaks, PlaybackSpeed, SeparationState, StemKind, TimelineWindow};
+use separatron_core::{
+    BeatsFile, LoopRegion, MetronomeSound, MixRules, Peaks, PlaybackSpeed, SeparationState, SongFolder, StemKind,
+    TempoRules, TimelineWindow,
+};
 use separatron_library::{Library, Song, Stem};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 /// How far the skip keys move.
@@ -32,6 +36,14 @@ const DRUM_INDENT: f32 = 24.0;
 pub const PLAY_SIZE: f32 = 32.0;
 pub const TRACK_CONTROLS_WIDTH: f32 = 360.0;
 const SPEEDS: [f64; 7] = [0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5];
+/// The metronome's lane, lower than a track's.
+const BEAT_LANE_HEIGHT: f32 = 32.0;
+/// The time ruler: tall enough to grab the loop on it.
+const RULER_HEIGHT: f32 = 28.0;
+/// The tempo panel's width.
+pub const TEMPO_PANEL_WIDTH: f32 = 256.0;
+/// The id of the tempo field, focused when the panel opens from the menu.
+pub const TEMPO_FIELD: &str = "tempo-field";
 
 #[derive(Debug, Clone)]
 pub enum MixerMessage {
@@ -66,6 +78,69 @@ pub enum MixerMessage {
     /// Move the playhead to a time (a chord, a line of the lyrics).
     SeekTo(f64),
     Tick,
+    MetronomeOn(bool),
+    ToggleMetronome,
+    MetronomeVolume(f64),
+    MetronomeSound(SoundChoice),
+    /// The tempo panel opens or closes.
+    ToggleTempo,
+    CloseTempo,
+    TempoTyped(String),
+    TempoSubmitted,
+    /// A tempo to set (clamped), or `None`: back to the one found.
+    SetTempo(Option<f64>),
+    /// The tempo set one BPM up or down.
+    StepTempo(f64),
+    HalfTempo,
+    DoubleTempo,
+    Tap,
+    FindTempo,
+    /// I and O: the loop starts (true) or ends here.
+    LoopEdge(bool),
+    ClearLoop,
+}
+
+/// What the app does for the mixer: the song's tempo is kept in the library, and found by the queue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MixerRequest {
+    None,
+    SetTempo(Uuid, Option<f64>),
+    FindTempo(Uuid),
+}
+
+/// A sound in the metronome's sound menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundChoice(pub MetronomeSound);
+
+impl std::fmt::Display for SoundChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&crate::i18n::t_str(self.0.display_name()))
+    }
+}
+
+/// What the queue does about the song's tempo, for the panel and the metronome's lane.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TempoStatus {
+    /// Waiting or running.
+    pub finding: bool,
+    pub running: bool,
+    pub progress: Option<f64>,
+    pub error: Option<String>,
+    /// Find Tempo can be asked (a separated song not already busy).
+    pub can_find: bool,
+}
+
+/// The tempo of the song loaded: the beats found, the tempo set, and what they were read for.
+#[derive(Default)]
+struct Tempo {
+    song: Option<Uuid>,
+    /// Song, tempo set, beats version, length: the beats are read again and the grid made again when it changes.
+    key: Option<(Uuid, Option<u64>, u64, u64)>,
+    found: Option<BeatsFile>,
+    found_tempo: Option<f64>,
+    /// The tempo the person set, `None` to follow the one found.
+    set: Option<f64>,
+    status: TempoStatus,
 }
 
 /// A speed in the speed menu.
@@ -106,6 +181,14 @@ pub struct Mixer {
     scrub: Option<f64>,
     /// The song's length from the library, until the player knows it.
     fallback_duration: f64,
+    tempo: Tempo,
+    pub tempo_open: bool,
+    tempo_text: String,
+    /// When Tap was clicked, in seconds since `epoch`.
+    taps: Vec<f64>,
+    epoch: Instant,
+    /// The Loop button's tip, which names the part looped.
+    loop_tip: String,
 }
 
 impl Mixer {
@@ -127,6 +210,12 @@ impl Mixer {
             resume_after_scrub: None,
             scrub: None,
             fallback_duration: 0.0,
+            tempo: Tempo::default(),
+            tempo_open: false,
+            tempo_text: String::new(),
+            taps: Vec::new(),
+            epoch: Instant::now(),
+            loop_tip: String::new(),
         }
     }
 
@@ -210,6 +299,12 @@ impl Mixer {
         }
         self.missing = self.player.load(&sources);
         self.state = self.player.state();
+        // The player forgot the beats: they are given again.
+        self.tempo.key = None;
+        if new_song {
+            self.tempo_open = false;
+            self.taps.clear();
+        }
         Task::batch(reads)
     }
 
@@ -221,6 +316,7 @@ impl Mixer {
 
     pub fn unload(&mut self) {
         self.loaded = None;
+        self.tempo.key = None;
         self.stems.clear();
         self.peaks.clear();
         self.player.load(&[]);
@@ -247,13 +343,21 @@ impl Mixer {
         if self.state.duration > 0.0 { self.state.duration } else { self.fallback_duration }
     }
 
-    pub fn update(&mut self, message: MixerMessage, library: &Library) {
+    pub fn update(&mut self, message: MixerMessage, library: &Library) -> MixerRequest {
         let duration = self.duration();
+        let mut request = MixerRequest::None;
         match message {
             MixerMessage::TogglePlayback => self.player.toggle_playback(),
             MixerMessage::ReturnToStart => self.player.return_to_start(),
             MixerMessage::Skip(seconds) => self.player.skip(seconds),
-            MixerMessage::ToggleLoop => self.player.set_looping(!self.player.is_looping()),
+            MixerMessage::ToggleLoop => {
+                let looping = !self.player.is_looping();
+                self.player.set_looping(looping);
+                // Turning the loop off takes the part chosen away too.
+                if !looping {
+                    self.player.set_loop_region(None);
+                }
+            }
             MixerMessage::PositionSlid(seconds) => self.scrub = Some(seconds),
             MixerMessage::PositionReleased => {
                 if let Some(seconds) = self.scrub.take() {
@@ -308,11 +412,171 @@ impl Mixer {
             }
             MixerMessage::SeekTo(seconds) => self.player.seek(seconds),
             MixerMessage::Tick => {}
+            MixerMessage::MetronomeOn(on) => self.player.set_metronome_on(on),
+            MixerMessage::ToggleMetronome => self.player.set_metronome_on(!self.player.metronome_on()),
+            MixerMessage::MetronomeVolume(volume) => self.player.set_metronome_volume(volume),
+            MixerMessage::MetronomeSound(SoundChoice(sound)) => self.player.set_metronome_sound(sound),
+            MixerMessage::ToggleTempo => {
+                self.tempo_open = !self.tempo_open && self.loaded.is_some();
+                self.tempo_text = self.tempo().map(TempoRules::label).unwrap_or_default();
+            }
+            MixerMessage::CloseTempo => self.tempo_open = false,
+            MixerMessage::TempoTyped(text) => self.tempo_text = text,
+            MixerMessage::TempoSubmitted => match TempoRules::parse(&self.tempo_text) {
+                Some(bpm) => request = self.set_tempo(Some(bpm)),
+                None => self.tempo_text = self.tempo().map(TempoRules::label).unwrap_or_default(),
+            },
+            MixerMessage::SetTempo(bpm) => request = self.set_tempo(bpm),
+            MixerMessage::StepTempo(step) => {
+                let bpm = self.tempo().map_or(120.0, |tempo| (tempo + step).round());
+                request = self.set_tempo(Some(bpm));
+            }
+            MixerMessage::HalfTempo => {
+                if let Some(tempo) = self.tempo().filter(|tempo| tempo / 2.0 >= TempoRules::MIN) {
+                    request = self.set_tempo(Some(tempo / 2.0));
+                }
+            }
+            MixerMessage::DoubleTempo => {
+                if let Some(tempo) = self.tempo().filter(|tempo| tempo * 2.0 <= TempoRules::MAX) {
+                    request = self.set_tempo(Some(tempo * 2.0));
+                }
+            }
+            MixerMessage::Tap => {
+                self.taps.push(self.epoch.elapsed().as_secs_f64());
+                let excess = self.taps.len().saturating_sub(8);
+                self.taps.drain(..excess);
+                if let Some(bpm) = TempoRules::tapped(&self.taps) {
+                    request = self.set_tempo(Some(bpm));
+                }
+            }
+            MixerMessage::FindTempo => {
+                if let Some(id) = self.song()
+                    && self.tempo.status.can_find
+                    && !self.tempo.status.finding
+                {
+                    request = MixerRequest::FindTempo(id);
+                }
+            }
+            MixerMessage::LoopEdge(start) => self.set_loop_edge(start),
+            MixerMessage::ClearLoop => self.player.set_loop_region(None),
         }
         self.state = self.player.state();
         if self.state.is_playing && self.resume_after_scrub.is_none() {
             self.timeline.follow(self.state.position, self.duration());
         }
+        self.loop_tip = match self.player.loop_region() {
+            Some(region) => crate::tr!("Loop {part} (Ctrl/⌘ L)", part = region.label()),
+            None => t("Loop the song (Ctrl/⌘ L). Drag on the time ruler to loop a part.").to_owned(),
+        };
+        request
+    }
+
+    /// The song's tempo: the one set, else the one found.
+    pub fn tempo(&self) -> Option<f64> {
+        self.tempo.set.or(self.tempo.found_tempo)
+    }
+
+    /// True when the person set the tempo (not the one found).
+    pub fn tempo_is_set(&self) -> bool {
+        self.tempo.set.is_some()
+    }
+
+    /// Asks the app to keep a tempo; the one found, set again, is not a change: the clicks keep following the band.
+    fn set_tempo(&mut self, bpm: Option<f64>) -> MixerRequest {
+        let Some(id) = self.song() else { return MixerRequest::None };
+        let value = bpm.map(|bpm| TempoRules::clamp(bpm.clamp(TempoRules::MIN, TempoRules::MAX)));
+        let value = if value.is_some() && value == self.tempo.found_tempo { None } else { value };
+        if let Some(value) = value.or(self.tempo.found_tempo) {
+            self.tempo_text = TempoRules::label(value);
+        }
+        MixerRequest::SetTempo(id, value)
+    }
+
+    /// Reads the song's beats and gives the metronome its beats, when the song, its tempo, or its beats changed.
+    /// Called after every update with what the queue does about it.
+    pub fn refresh_tempo(
+        &mut self,
+        song: Option<&Song>,
+        folder: Option<&SongFolder>,
+        version: u64,
+        status: TempoStatus,
+    ) {
+        self.tempo.status = status;
+        let Some(song) = song.filter(|song| self.song() == Some(song.id)) else {
+            self.tempo = Tempo { status: std::mem::take(&mut self.tempo.status), ..Tempo::default() };
+            self.tempo_open = false;
+            return;
+        };
+        let duration = self.duration().max(song.duration);
+        let key = (song.id, song.bpm.map(f64::to_bits), version, duration.to_bits());
+        if self.tempo.key == Some(key) {
+            return;
+        }
+        let read_again =
+            self.tempo.key.is_none_or(|old| old.0 != key.0 || old.2 != key.2) || self.tempo.song != Some(song.id);
+        self.tempo.key = Some(key);
+        self.tempo.song = Some(song.id);
+        if read_again {
+            self.tempo.found = folder.and_then(|folder| TempoRules::load(&folder.beats()));
+            self.tempo.found_tempo = self.tempo.found.as_ref().and_then(|file| TempoRules::bpm(&file.beats));
+        }
+        self.tempo.set = song.bpm;
+        let grid = TempoRules::grid(self.tempo.found.as_ref(), song.bpm, duration);
+        self.player.set_metronome_beats(grid);
+        self.tempo_text = self.tempo().map(TempoRules::label).unwrap_or_default();
+    }
+
+    /// I and O: the loop starts or ends at the playhead, and Loop turns on.
+    fn set_loop_edge(&mut self, start: bool) {
+        let duration = self.duration();
+        if !self.player.has_tracks() || duration <= 0.0 {
+            return;
+        }
+        let here = self.player.position();
+        let current = self.player.loop_region().or_else(|| LoopRegion::new(0.0, duration, duration));
+        let other = if start {
+            current.map_or(duration, |loop_| loop_.end())
+        } else {
+            current.map_or(0.0, |loop_| loop_.start())
+        };
+        // An edge past the other one: the loop starts or ends here, to the end or from the start.
+        let region = if start {
+            LoopRegion::new(here, if here < other { other } else { duration }, duration)
+        } else {
+            LoopRegion::new(if here > other { other } else { 0.0 }, here, duration)
+        };
+        if let Some(region) = region {
+            self.player.set_loop_region(Some(region));
+            self.player.set_looping(true);
+        }
+    }
+
+    pub fn loop_region(&self) -> Option<LoopRegion> {
+        self.player.loop_region()
+    }
+
+    pub fn metronome_on(&self) -> bool {
+        self.player.metronome_on()
+    }
+
+    pub fn metronome_volume(&self) -> f64 {
+        self.player.metronome_volume()
+    }
+
+    pub fn metronome_sound(&self) -> MetronomeSound {
+        self.player.metronome_sound()
+    }
+
+    /// The metronome as the settings keep it, at launch.
+    pub fn set_metronome(&mut self, on: bool, volume: f64, sound: MetronomeSound) {
+        self.player.set_metronome_on(on);
+        self.player.set_metronome_volume(volume);
+        self.player.set_metronome_sound(sound);
+    }
+
+    /// Song > Find Tempo can be asked.
+    pub fn can_find_tempo(&self) -> bool {
+        self.tempo.status.can_find && !self.tempo.status.finding
     }
 
     fn lane(&mut self, event: LaneEvent, duration: f64) {
@@ -332,6 +596,56 @@ impl Mixer {
             LaneEvent::Zoom(factor, fraction) => {
                 let anchor = self.timeline.time_at_fraction(fraction, duration);
                 self.zoom(factor, Some(anchor));
+            }
+            LaneEvent::Clicked(fraction) => {
+                if self.player.has_tracks() {
+                    self.player.seek(self.timeline.time_at_fraction(fraction, duration));
+                }
+            }
+            LaneEvent::LoopDragged { anchor, edge, here, free } => {
+                if !self.player.has_tracks() || duration <= 0.0 {
+                    return;
+                }
+                let beats = self.player.metronome_beats();
+                // On the nearest beat unless Alt is held; an edge of the loop stays where it is.
+                let time = |fraction: f64, snaps: bool| {
+                    let time = self.timeline.time_at_fraction(fraction, duration);
+                    if snaps { TempoRules::snap(time, beats) } else { time }
+                };
+                let from = time(anchor, !edge && !free);
+                let to = time(here, !free);
+                // The edge held: its exact time, not a fraction that rounding moves.
+                let from = match (edge, self.player.loop_region()) {
+                    (true, Some(region)) => {
+                        if (region.start() - from).abs() <= (region.end() - from).abs() {
+                            region.start()
+                        } else {
+                            region.end()
+                        }
+                    }
+                    _ => from,
+                };
+                if let Some(region) = LoopRegion::new(from, to, duration) {
+                    self.player.set_loop_region(Some(region));
+                }
+            }
+            LaneEvent::LoopMoved { start, free } => {
+                let Some(region) = self.player.loop_region() else { return };
+                if !self.player.has_tracks() || duration <= 0.0 {
+                    return;
+                }
+                let length = region.length();
+                let wanted = self.timeline.time_at_fraction(start, duration);
+                let snapped = if free { wanted } else { TempoRules::snap(wanted, self.player.metronome_beats()) };
+                let from = snapped.clamp(0.0, (duration - length).max(0.0));
+                if let Some(moved) = LoopRegion::new(from, from + length, duration) {
+                    self.player.set_loop_region(Some(moved));
+                }
+            }
+            LaneEvent::LoopEnded => {
+                if self.player.loop_region().is_some() {
+                    self.player.set_looping(true);
+                }
             }
         }
     }
@@ -458,7 +772,12 @@ impl Mixer {
         let end = start + self.timeline.length(duration);
         let fraction = self.timeline.fraction_of(self.state.position, duration);
         let playhead = (self.player.has_tracks() && (0.0..=1.0).contains(&fraction)).then_some(fraction);
-        View { start, end, playhead }
+        let loop_span = self.player.loop_region().filter(|_| duration > 0.0).map(|region| LoopSpan {
+            start: self.timeline.fraction_of(region.start(), duration),
+            end: self.timeline.fraction_of(region.end(), duration),
+            active: self.player.is_looping(),
+        });
+        View { start, end, playhead, loop_span }
     }
 
     // MARK: Views
@@ -476,6 +795,7 @@ impl Mixer {
         let on = |message: MixerMessage| enabled.then_some(message);
         let rate = self.player.rate();
         let position = slider(0.0..=duration.max(0.01), shown, MixerMessage::PositionSlid)
+            .style(style::slider)
             .step(0.05)
             .on_release(MixerMessage::PositionReleased);
         let speeds: Vec<SpeedChoice> = SPEEDS.into_iter().map(SpeedChoice).collect();
@@ -489,7 +809,12 @@ impl Mixer {
                 icons::TipPosition::Bottom,
                 on(MixerMessage::TogglePlayback)
             ),
-            icons::toggle(icons::REPEAT, t("Loop (Ctrl/⌘ L)"), self.player.is_looping(), on(MixerMessage::ToggleLoop)),
+            icons::toggle(
+                icons::REPEAT,
+                if self.loop_tip.is_empty() { t("Loop (Ctrl/⌘ L)") } else { &self.loop_tip },
+                self.player.is_looping(),
+                on(MixerMessage::ToggleLoop)
+            ),
             text(MixRules::timecode(shown)).width(48).align_x(Alignment::End),
             position,
             text(MixRules::timecode(duration)).width(48).style(style::secondary_text),
@@ -515,6 +840,8 @@ impl Mixer {
                 t("Back to normal speed (Ctrl/⌘ 0)"),
                 (enabled && rate != PlaybackSpeed::NORMAL).then_some(MixerMessage::NormalSpeed)
             ),
+            divider(),
+            self.tempo_button(),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center)
@@ -551,13 +878,155 @@ impl Mixer {
         container(content).padding([space::SM, space::LG]).width(Length::Fill).style(style::bar).into()
     }
 
+    /// The song's tempo ("120 BPM"), in the accent color when the person set it: a click opens the tempo panel.
+    fn tempo_button(&self) -> Element<'_, MixerMessage> {
+        let label: Element<'_, MixerMessage> = match self.tempo() {
+            Some(tempo) => text(format!("{} BPM", TempoRules::label(tempo))).into(),
+            None if self.tempo.status.finding => text("… BPM").style(style::secondary_text).into(),
+            None => text("– BPM").into(),
+        };
+        let set = self.tempo_is_set();
+        let content = row![icons::icon(icons::METRONOME, 16.0), label].spacing(space::XS).align_y(Alignment::Center);
+        let button = button(content)
+            .style(move |theme: &iced::Theme, status| {
+                let mut style = style::toolbar(theme, status);
+                if set {
+                    style.text_color = theme.palette().primary;
+                }
+                if self.tempo_open {
+                    style.background = Some(theme.extended_palette().background.strong.color.scale_alpha(0.6).into());
+                }
+                style
+            })
+            .padding([4.0, space::SM])
+            .on_press_maybe(self.loaded.is_some().then_some(MixerMessage::ToggleTempo));
+        icons::tip_over(
+            button,
+            t("Tempo in beats per minute: click to set it (Ctrl/⌘ Shift B)"),
+            icons::TipPosition::Bottom,
+        )
+    }
+
+    /// Sets the song's tempo: typed, a BPM up or down, halved or doubled, tapped, or back to the one found.
+    pub fn tempo_panel(&self) -> Element<'_, MixerMessage> {
+        let tempo = self.tempo();
+        let status = &self.tempo.status;
+        let small = |label: &'static str, message: Option<MixerMessage>| {
+            button(text(label).size(size::CALLOUT))
+                .style(button::secondary)
+                .padding([2.0, space::SM])
+                .on_press_maybe(message)
+        };
+        let field = row![
+            text_input("", &self.tempo_text)
+                .id(TEMPO_FIELD)
+                .on_input(MixerMessage::TempoTyped)
+                .on_submit(MixerMessage::TempoSubmitted)
+                .align_x(Alignment::End)
+                .size(size::CALLOUT)
+                .width(72),
+            text("BPM").size(size::CALLOUT).style(style::secondary_text),
+            Space::new().width(Length::Fill),
+            icons::tip_over(
+                small("−", tempo.is_some_and(|tempo| tempo > TempoRules::MIN).then_some(MixerMessage::StepTempo(-1.0))),
+                t("One BPM slower"),
+                icons::TipPosition::Bottom
+            ),
+            icons::tip_over(
+                small("+", tempo.is_none_or(|tempo| tempo < TempoRules::MAX).then_some(MixerMessage::StepTempo(1.0))),
+                t("One BPM faster"),
+                icons::TipPosition::Bottom
+            ),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        let changes = row![
+            icons::tip_over(
+                small(
+                    t("Half"),
+                    tempo.is_some_and(|tempo| tempo / 2.0 >= TempoRules::MIN).then_some(MixerMessage::HalfTempo)
+                ),
+                t("Half the tempo"),
+                icons::TipPosition::Bottom
+            ),
+            icons::tip_over(
+                small(
+                    t("Double"),
+                    tempo.is_some_and(|tempo| tempo * 2.0 <= TempoRules::MAX).then_some(MixerMessage::DoubleTempo)
+                ),
+                t("Double the tempo"),
+                icons::TipPosition::Bottom
+            ),
+            icons::tip_over(
+                small(t("Tap"), Some(MixerMessage::Tap)),
+                t("Click on each beat, a few times, to set the tempo"),
+                icons::TipPosition::Bottom
+            ),
+        ]
+        .spacing(space::SM);
+        let mut panel = column![field, changes].spacing(space::MD);
+        let rate = self.player.rate();
+        if rate != PlaybackSpeed::NORMAL
+            && let Some(tempo) = tempo
+        {
+            panel = panel.push(
+                text(crate::tr!(
+                    "At {speed}: {tempo} BPM",
+                    speed = PlaybackSpeed::label(rate),
+                    tempo = TempoRules::label(tempo * rate)
+                ))
+                .size(size::CALLOUT)
+                .style(style::secondary_text),
+            );
+        }
+        panel = panel.push(rule::horizontal(1));
+        let footer: Element<'_, MixerMessage> = if status.finding {
+            let label = if status.running { t("Finding the tempo…") } else { t("Waiting to find the tempo…") };
+            crate::lyrics_view::analysis_progress(
+                label.to_owned(),
+                status.progress.filter(|_| status.running),
+                Length::Fill,
+            )
+        } else if let Some(error) = &status.error {
+            column![
+                text(format!("⚠ {}", crate::i18n::t_str(error))).size(size::CALLOUT).style(style::secondary_text),
+                small(t("Try Again"), status.can_find.then_some(MixerMessage::FindTempo)),
+            ]
+            .spacing(space::SM)
+            .into()
+        } else if let Some(found) = self.tempo.found_tempo {
+            row![
+                text(crate::tr!("Found: {tempo} BPM", tempo = TempoRules::label(found)))
+                    .size(size::CALLOUT)
+                    .style(style::secondary_text)
+                    .width(Length::Fill),
+                icons::tip_over(
+                    small(t("Use"), self.tempo_is_set().then_some(MixerMessage::SetTempo(None))),
+                    t("Go back to the tempo found, with the beats as the band plays them"),
+                    icons::TipPosition::Bottom
+                ),
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            icons::tip_over(
+                small(t("Find Tempo"), self.can_find_tempo().then_some(MixerMessage::FindTempo)),
+                t("Find the tempo and the beats in the song (Ctrl/⌘ Alt B)"),
+                icons::TipPosition::Bottom,
+            )
+        };
+        panel = panel.push(footer);
+        container(panel.width(TEMPO_PANEL_WIDTH - 2.0 * space::MD)).padding(space::MD).style(style::popover).into()
+    }
+
     /// The speaker and the master volume.
     pub fn volume_control(&self) -> Element<'_, MixerMessage> {
         let volume = self.player.master_volume();
         row![
             icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
                 .style(style::secondary_text),
-            slider(0.0..=1.0, volume, MixerMessage::MasterVolume).step(0.01).width(80),
+            slider(0.0..=1.0, volume, MixerMessage::MasterVolume).style(style::slider).step(0.01).width(80),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center)
@@ -593,7 +1062,7 @@ impl Mixer {
                         icons::icon(if self.drums_expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14.0);
                     list = list.push(
                         row![
-                            toggler(any_on).on_toggle(MixerMessage::DrumsOn).size(16),
+                            toggler(any_on).style(style::switch).on_toggle(MixerMessage::DrumsOn).size(16),
                             solo_button(self.is_solo(&parts), parts.clone()),
                             button(row![text(t("Drums")), chevron].spacing(space::SM).align_y(Alignment::Center))
                                 .style(style::toolbar)
@@ -612,7 +1081,7 @@ impl Mixer {
             let indent = if kind.is_drum_part() { DRUM_INDENT } else { 0.0 };
             list = list.push(
                 row![
-                    toggler(audible).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
+                    toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
                     solo_button(self.is_solo(&[kind]), vec![kind]),
                     container(text(crate::i18n::t_str(stem.title())).wrapping(text::Wrapping::None).style(
                         move |theme: &iced::Theme| {
@@ -624,6 +1093,7 @@ impl Mixer {
                     .width(Length::Fill)
                     .clip(true),
                     slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
+                        .style(style::slider)
                         .step(0.01)
                         .on_release(MixerMessage::SaveTrack(kind))
                         .width(96),
@@ -648,7 +1118,7 @@ impl Mixer {
             .spacing(space::SM)
             .align_y(Alignment::Center)
             .width(HEADER_WIDTH),
-            canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(20),
+            canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(RULER_HEIGHT),
         ]
         .spacing(space::MD)
         .align_y(Alignment::End);
@@ -668,7 +1138,19 @@ impl Mixer {
             }
             list = list.push(self.stem_row(stem, kind, window));
         }
-        scrollable(container(list).padding([space::MD, space::LG])).height(Length::Fill).into()
+        if self.player.has_tracks() {
+            list = list.push(self.metronome_row(window));
+        }
+        // The loop and the playhead, drawn once over the ruler and every lane, without gaps between them.
+        let lanes_left = space::XS + HEADER_WIDTH + space::MD;
+        let overlay = container(canvas(Overlay { view: window }).width(Length::Fill).height(Length::Fill))
+            .padding(iced::Padding::default().left(lanes_left).right(space::XS))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        scrollable(container(iced::widget::stack![list, overlay]).padding([space::MD, space::LG]))
+            .style(style::scrollbar)
+            .height(Length::Fill)
+            .into()
     }
 
     fn lane_view(&self, kinds: &[StemKind], window: View, dimmed: bool) -> Element<'_, MixerMessage> {
@@ -701,16 +1183,18 @@ impl Mixer {
         .on_press(MixerMessage::SelectStem(kind))
         .interaction(iced::mouse::Interaction::Pointer);
         let header = row![
-            toggler(audible).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
+            toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
             solo_button(self.is_solo(&[kind]), vec![kind]),
             name,
             slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
+                .style(style::slider)
                 .step(0.01)
                 .on_release(MixerMessage::SaveTrack(kind))
                 .width(96),
             tooltip(
                 mouse_area(
                     slider(-1.0..=1.0, stem.pan, move |pan| MixerMessage::Pan(kind, pan))
+                        .style(style::slider)
                         .step(0.01)
                         .on_release(MixerMessage::SaveTrack(kind))
                         .width(48)
@@ -724,7 +1208,7 @@ impl Mixer {
                     .size(size::CALLOUT)
                 )
                 .padding(space::SM)
-                .style(container::rounded_box),
+                .style(style::tooltip),
                 tooltip::Position::Top,
             ),
         ]
@@ -749,6 +1233,91 @@ impl Mixer {
             .into()
     }
 
+    /// The metronome as a track under the others: its switch, volume, and sound, and the beats it clicks
+    /// on in its lane. Without beats, what finding them is doing.
+    fn metronome_row(&self, window: View) -> Element<'_, MixerMessage> {
+        let on = self.player.metronome_on();
+        let name = row![icons::icon(icons::METRONOME, 16.0), text(t("Metronome")).wrapping(text::Wrapping::None)]
+            .spacing(space::SM)
+            .align_y(Alignment::Center);
+        let header = row![
+            icons::tip_over(
+                toggler(on).on_toggle(MixerMessage::MetronomeOn).size(16),
+                t("Turn the metronome on or off (Ctrl/⌘ B)"),
+                icons::TipPosition::Top
+            ),
+            // Where the other tracks have their S button.
+            Space::new().width(24),
+            container(name).width(LABEL_WIDTH).clip(true).style(move |theme: &iced::Theme| {
+                let color = theme.palette().text;
+                container::Style {
+                    text_color: Some(if on { color } else { color.scale_alpha(0.45) }),
+                    ..Default::default()
+                }
+            }),
+            slider(0.0..=1.0, self.player.metronome_volume(), MixerMessage::MetronomeVolume).step(0.01).width(96),
+            pick_list(
+                MetronomeSound::ALL.map(SoundChoice).to_vec(),
+                Some(SoundChoice(self.player.metronome_sound())),
+                MixerMessage::MetronomeSound
+            )
+            .text_size(size::CALLOUT)
+            .width(Length::Fill)
+            .style(style::menu),
+        ]
+        .spacing(space::MD)
+        .align_y(Alignment::Center)
+        .width(HEADER_WIDTH);
+        let beats = self.player.metronome_beats();
+        let lane: Element<'_, MixerMessage> = if beats.is_empty() {
+            let status = &self.tempo.status;
+            let content: Element<'_, MixerMessage> = if status.finding {
+                let label = if status.running { t("Finding the tempo…") } else { t("Waiting to find the tempo…") };
+                crate::lyrics_view::analysis_progress(
+                    label.to_owned(),
+                    status.progress.filter(|_| status.running),
+                    Length::Fixed(160.0),
+                )
+            } else if let Some(error) = &status.error {
+                row![
+                    text(format!("⚠ {}", crate::i18n::t_str(error)))
+                        .size(size::CALLOUT)
+                        .style(style::secondary_text)
+                        .wrapping(text::Wrapping::None),
+                    lane_button(t("Try Again"), status.can_find.then_some(MixerMessage::FindTempo)),
+                ]
+                .spacing(space::SM)
+                .align_y(Alignment::Center)
+                .into()
+            } else {
+                lane_button(t("Find Tempo"), self.can_find_tempo().then_some(MixerMessage::FindTempo))
+            };
+            container(content)
+                .center(Length::Fill)
+                .height(BEAT_LANE_HEIGHT)
+                .clip(true)
+                .style(|theme: &iced::Theme| container::Style {
+                    background: Some(theme.extended_palette().background.strong.color.scale_alpha(0.35).into()),
+                    border: iced::Border { radius: style::radius::SMALL.into(), ..Default::default() },
+                    ..Default::default()
+                })
+                .into()
+        } else {
+            let length = (window.end - window.start).max(1e-6);
+            let shown = TempoRules::beats_between(window.start, window.end, beats)
+                .iter()
+                .map(|beat| (((beat.time - window.start) / length) as f32, beat.is_downbeat))
+                .collect();
+            canvas(Beats { beats: shown, dimmed: !on, on_event: MixerMessage::Lane })
+                .width(Length::Fill)
+                .height(BEAT_LANE_HEIGHT)
+                .into()
+        };
+        container(row![header, lane].spacing(space::MD).align_y(Alignment::Center))
+            .padding([space::XS, space::XS])
+            .into()
+    }
+
     /// The Drums row above the drum parts: a switch for all of them, and a chevron that shows or hides them.
     /// Folded, its lane shows the drum parts that are on, drawn over each other.
     fn drum_group(&self, parts: &[StemKind], window: View) -> Element<'_, MixerMessage> {
@@ -760,7 +1329,7 @@ impl Mixer {
             .width(LABEL_WIDTH)
             .on_press(MixerMessage::ToggleDrums);
         let header = row![
-            toggler(any_on).on_toggle(MixerMessage::DrumsOn).size(16),
+            toggler(any_on).style(style::switch).on_toggle(MixerMessage::DrumsOn).size(16),
             solo_button(self.is_solo(parts), parts.to_vec()),
             folder,
             text(crate::tr!("{count} tracks", count = parts.len())).size(size::CALLOUT).style(style::secondary_text),
@@ -786,6 +1355,15 @@ impl Mixer {
     }
 }
 
+/// A small button in a lane (Find Tempo, Try Again).
+fn lane_button(label: &'static str, message: Option<MixerMessage>) -> Element<'static, MixerMessage> {
+    button(text(label).size(size::CALLOUT))
+        .style(button::secondary)
+        .padding([2.0, space::SM])
+        .on_press_maybe(message)
+        .into()
+}
+
 fn small_button(
     label: &'static str,
     tip: &'static str,
@@ -793,10 +1371,10 @@ fn small_button(
 ) -> Element<'static, MixerMessage> {
     tooltip(
         button(text(label).size(size::CALLOUT))
-            .style(button::secondary)
+            .style(style::tinted_button)
             .padding([2.0, space::SM])
             .on_press_maybe(message),
-        container(text(tip).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+        container(text(tip).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
         tooltip::Position::Bottom,
     )
     .into()
@@ -811,7 +1389,7 @@ fn solo_button(on: bool, kinds: Vec<StemKind>) -> Element<'static, MixerMessage>
             .on_press(MixerMessage::Solo(kinds)),
         container(text(t("Solo: only this track on, click again for all (S on the chosen track)")).size(size::CALLOUT))
             .padding(space::SM)
-            .style(container::rounded_box),
+            .style(style::tooltip),
         tooltip::Position::Top,
     )
     .into()

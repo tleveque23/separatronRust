@@ -88,6 +88,8 @@ pub enum WorkerScript {
     Chords,
     /// `separatron_lyrics.py`: finds and times the lyrics (`LyricsJob`).
     Lyrics,
+    /// `separatron_beats.py`: finds the beats and the tempo (`TempoJob`).
+    Tempo,
     /// `separatron_download.py`: downloads a song from YouTube (`DownloadJob`).
     Download,
 }
@@ -98,6 +100,7 @@ impl WorkerScript {
             WorkerScript::Separation => "separatron_worker.py",
             WorkerScript::Chords => "separatron_chords.py",
             WorkerScript::Lyrics => "separatron_lyrics.py",
+            WorkerScript::Tempo => "separatron_beats.py",
             WorkerScript::Download => "separatron_download.py",
         }
     }

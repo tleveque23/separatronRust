@@ -14,7 +14,7 @@ use iced::widget::{
     Column, Row, Space, button, canvas, center, column, container, mouse_area, opaque, progress_bar, row, rule,
     scrollable, stack, text,
 };
-use iced::{Alignment, Element, Font, Length, font};
+use iced::{Alignment, Element, Font, Length};
 use separatron_core::{ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, SongFolder, text as letters};
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
@@ -220,6 +220,7 @@ impl App {
             column.push(lyric_row(row, lyrics, current, position))
         });
         scrollable(container(container(rows).max_width(LYRICS_WIDTH)).padding(space::SECTION).center_x(Length::Fill))
+            .style(style::scrollbar)
             .id(LYRICS_SCROLL)
             .on_scroll(Message::LyricsScrolled)
             .height(Length::Fill)
@@ -300,7 +301,7 @@ impl App {
 
 /// What finding the chords or the lyrics is doing: the stage, then how far it is, as a bar and in percent,
 /// once the worker says (`None` while it waits or starts).
-fn analysis_progress<'a>(label: String, fraction: Option<f64>, bar: Length) -> Element<'a, Message> {
+pub(crate) fn analysis_progress<'a, M: 'a>(label: String, fraction: Option<f64>, bar: Length) -> Element<'a, M> {
     let label = text(label).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::None);
     let Some(fraction) = fraction else { return label.into() };
     let fraction = fraction.clamp(0.0, 1.0) as f32;
@@ -347,11 +348,15 @@ impl ChordLaneView<'_> {
 }
 
 fn small(label: &str, message: Message) -> Element<'_, Message> {
-    button(text(label).size(size::CALLOUT)).style(button::secondary).padding([2.0, space::SM]).on_press(message).into()
+    button(text(label).size(size::CALLOUT))
+        .style(style::secondary_button)
+        .padding([2.0, space::SM])
+        .on_press(message)
+        .into()
 }
 
 fn semibold() -> Font {
-    Font { weight: font::Weight::Semibold, ..Font::DEFAULT }
+    style::semibold()
 }
 
 fn chord_text(name: String) -> iced::widget::Text<'static> {

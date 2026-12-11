@@ -5,6 +5,7 @@ use crate::i18n::t;
 use crate::icons;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
+use crate::mixer::MixerMessage;
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
 use crate::{App, Message};
@@ -44,7 +45,7 @@ fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
                 .padding([5.0, 12.0])
                 .style(style::segment(mode == this, first, !first))
                 .on_press_maybe(enabled.then_some(Message::ShowDetail(this))),
-            container(text(tip).size(size::CALLOUT)).padding(space::SM).style(container::rounded_box),
+            container(text(tip).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
             iced::widget::tooltip::Position::Bottom,
         )
     };
@@ -103,10 +104,13 @@ impl App {
                 .into(),
         };
         let page = column![self.toolbar(song), rule::horizontal(1), body];
-        match self.toolbar_overlay(song) {
-            Some(menu) => iced::widget::stack![page, menu].into(),
-            None => page.into(),
+        if let Some(menu) = self.toolbar_overlay(song) {
+            return iced::widget::stack![page, menu].into();
         }
+        if self.mixer.tempo_open && !busy {
+            return iced::widget::stack![page, self.tempo_overlay(song)].into();
+        }
+        page.into()
     }
 
     fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
@@ -127,12 +131,12 @@ impl App {
             actions
                 .push(
                     button(text(t("Cancel")).size(size::CALLOUT))
-                        .style(button::secondary)
+                        .style(style::secondary_button)
                         .on_press(editor(EditorMessage::Cancel)),
                 )
                 .push(
                     button(text(t("Save")).size(size::CALLOUT))
-                        .style(button::primary)
+                        .style(style::primary_button)
                         .on_press_maybe(valid.then_some(editor(EditorMessage::Save))),
                 )
                 .into()
@@ -317,6 +321,22 @@ impl App {
         Some(iced::widget::stack![iced::widget::opaque(close), placed].into())
     }
 
+    /// The tempo panel over the page, under the tempo in the transport bar; a click elsewhere closes it.
+    fn tempo_overlay<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let icon_button = icons::SIZE + 14.0;
+        // On the tracks, the zoom buttons are to the right of the tempo.
+        let zooms = song.state == SeparationState::Separated && self.detail_mode == DetailMode::Tracks;
+        let right = if zooms { space::LG + 2.0 * icon_button + 3.0 * space::SM + 1.0 } else { space::LG };
+        let top = TOOLBAR_HEIGHT + 1.0 + crate::mixer::PLAY_SIZE + space::XS + 2.0 * space::SM;
+        let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::Mixer(MixerMessage::CloseTempo));
+        let placed = container(iced::widget::opaque(self.mixer.tempo_panel().map(Message::Mixer)))
+            .width(Length::Fill)
+            .align_right(Length::Fill)
+            .padding(iced::Padding::default().right(right).top(top));
+        iced::widget::stack![iced::widget::opaque(close), placed].into()
+    }
+
     /// A song with no tracks yet, or whose separation failed.
     fn separate_view<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
         let chosen = self.separate_preset.or(song.preset).unwrap_or(self.default_preset);
@@ -329,8 +349,11 @@ impl App {
         match (&song.last_error, failed) {
             (Some(error), true) => {
                 content = content.push(
-                    container(scrollable(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text)))
-                        .max_height(140),
+                    container(
+                        scrollable(text(error.as_str()).size(size::CALLOUT).style(style::secondary_text))
+                            .style(style::scrollbar),
+                    )
+                    .max_height(140),
                 )
             }
             _ => {
@@ -343,7 +366,7 @@ impl App {
             .push(preset_picker(chosen, Message::ChoosePreset))
             .push(
                 button(text(if failed { t("Try Again") } else { t("Separate") }).size(size::HEADLINE))
-                    .style(button::primary)
+                    .style(style::primary_button)
                     .padding([space::SM, space::XL])
                     .on_press(Message::Separate(song.id, chosen)),
             )
@@ -388,8 +411,9 @@ impl App {
                 .align_x(Alignment::Center),
             );
         }
-        content = content
-            .push(button(text(t("Cancel"))).style(button::secondary).on_press(Message::CancelSeparation(song.id)));
+        content = content.push(
+            button(text(t("Cancel"))).style(style::secondary_button).on_press(Message::CancelSeparation(song.id)),
+        );
         center(content).padding(space::SECTION).into()
     }
 
@@ -432,6 +456,7 @@ impl App {
             field(
                 t("Title"),
                 text_input(t("Title"), &self.title_draft)
+                    .style(style::field)
                     .on_input(Message::TitleEdited)
                     .on_submit(Message::TitleSubmitted)
                     .padding([space::XS, space::SM])
@@ -440,6 +465,7 @@ impl App {
             field(
                 t("Artist"),
                 text_input(t("Artist"), &self.artist_draft)
+                    .style(style::field)
                     .on_input(Message::ArtistEdited)
                     .padding([space::XS, space::SM])
                     .into()
@@ -489,7 +515,7 @@ impl App {
             container(info).padding(space::MD).style(style::group).width(Length::Fill),
         ]
         .spacing(space::SM);
-        scrollable(container(content).padding(space::LG)).height(Length::Fill).into()
+        scrollable(container(content).padding(space::LG)).style(style::scrollbar).height(Length::Fill).into()
     }
 }
 

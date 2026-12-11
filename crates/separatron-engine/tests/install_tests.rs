@@ -75,7 +75,7 @@ fn diffq_comes_as_a_wheel_on_every_system() {
 fn every_system_gets_the_workers_packages() {
     for target in [LINUX, WINDOWS, MAC] {
         let plan = InstallPlan::new(target, false);
-        for name in ["audioread", "lv-chordia @", "stable-ts==", "imageio-ffmpeg"] {
+        for name in ["audioread", "lv-chordia @", "stable-ts==", "beat-this==", "imageio-ffmpeg"] {
             assert!(plan.packages.iter().any(|package| package.starts_with(name)), "{name} on {target:?}");
         }
     }

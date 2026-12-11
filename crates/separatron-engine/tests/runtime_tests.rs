@@ -50,7 +50,13 @@ async fn the_downloader_is_installed_with_uv() {
 #[test]
 fn the_workers_are_found_in_the_repository() {
     let folder = separatron_engine::runtime::locate_worker_dir();
-    for script in [WorkerScript::Separation, WorkerScript::Chords, WorkerScript::Lyrics, WorkerScript::Download] {
+    for script in [
+        WorkerScript::Separation,
+        WorkerScript::Chords,
+        WorkerScript::Lyrics,
+        WorkerScript::Tempo,
+        WorkerScript::Download,
+    ] {
         assert!(folder.join(script.file_name()).is_file(), "{}", script.file_name());
     }
 }

@@ -144,10 +144,12 @@ impl App {
                     column![
                         text(format!("♪ {}", draft.file_name())).size(size::CALLOUT).style(style::secondary_text),
                         text_input(t("Title"), &draft.title)
+                            .style(style::field)
                             .on_input(move |title| Message::DraftTitle(index, title))
                             .on_submit(Message::ConfirmImport)
                             .padding([space::XS, space::SM]),
                         text_input(t("Artist"), &draft.artist)
+                            .style(style::field)
                             .on_input(move |artist| Message::DraftArtist(index, artist))
                             .on_submit(Message::ConfirmImport)
                             .padding([space::XS, space::SM]),
@@ -171,7 +173,7 @@ impl App {
                 crate::tr!("Import {count} Songs", count = count)
             })
             .size(size::HEADLINE),
-            scrollable(files).height(Length::Shrink),
+            scrollable(files).style(style::scrollbar).height(Length::Shrink),
             text(t("Separation")).size(size::CALLOUT),
             preset_picker(state.preset, Message::ImportPreset),
             self.preset_footnote(state.preset, Alignment::Start),
@@ -202,7 +204,7 @@ impl App {
                     checkbox(chosen.contains(&id)).label(label).on_toggle(move |on| Message::AddSongsToggled(id, on)),
                 )
             });
-            scrollable(rows).height(Length::Shrink).into()
+            scrollable(rows).style(style::scrollbar).height(Length::Shrink).into()
         };
         let label = match chosen.len() {
             0 | 1 => t("Add").to_owned(),
@@ -235,9 +237,9 @@ pub(crate) fn sheet(content: Element<'_, Message>) -> Element<'_, Message> {
 pub(crate) fn buttons<'a>(cancel: Option<(&'a str, Message)>, main: (&str, Option<Message>)) -> Element<'a, Message> {
     let mut row = row![gap().width(Length::Fill)].spacing(space::MD);
     if let Some((label, message)) = cancel {
-        row = row.push(button(text(label)).style(button::secondary).on_press(message));
+        row = row.push(button(text(label)).style(style::secondary_button).on_press(message));
     }
-    row.push(button(text(main.0.to_owned())).style(button::primary).on_press_maybe(main.1)).into()
+    row.push(button(text(main.0.to_owned())).style(style::primary_button).on_press_maybe(main.1)).into()
 }
 
 /// A question with a destructive answer.
@@ -248,8 +250,8 @@ fn confirm(title: String, message: String, action: &str, on_confirm: Message) ->
             text(message).style(style::secondary_text),
             row![
                 gap().width(Length::Fill),
-                button(text(t("Cancel"))).style(button::secondary).on_press(Message::CloseDialog),
-                button(text(action.to_owned())).style(button::danger).on_press(on_confirm),
+                button(text(t("Cancel"))).style(style::secondary_button).on_press(Message::CloseDialog),
+                button(text(action.to_owned())).style(style::danger_button).on_press(on_confirm),
             ]
             .spacing(space::MD),
         ]
@@ -264,7 +266,7 @@ pub fn banner(message: String, action: &str, on_press: Message) -> Element<'stat
         row![
             text(message).size(size::CALLOUT).width(Length::Fill),
             button(text(action.to_owned()).size(size::CALLOUT))
-                .style(button::secondary)
+                .style(style::secondary_button)
                 .padding([2.0, space::SM])
                 .on_press(on_press),
         ]

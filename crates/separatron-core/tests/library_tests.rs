@@ -93,3 +93,15 @@ fn a_newer_release_is_found() {
     assert!(!UpdateRules::is_newer("v0.1.3", "0.1.4"));
     assert!(!UpdateRules::is_newer("latest", "0.1.4"));
 }
+
+#[test]
+fn whats_new_opens_at_the_first_launch_of_a_newer_version() {
+    use separatron_core::WhatsNewRules;
+    assert!(WhatsNewRules::shows_at_launch(Some("0.8.0"), "0.9.0", true));
+    assert!(WhatsNewRules::shows_at_launch(Some("0.8.0"), "0.9.0", false));
+    assert!(!WhatsNewRules::shows_at_launch(Some("0.9.0"), "0.9.0", true));
+    assert!(!WhatsNewRules::shows_at_launch(Some("0.10.0"), "0.9.0", true));
+    // Before the window existed: an older version was used when there are songs.
+    assert!(WhatsNewRules::shows_at_launch(None, "0.9.0", true));
+    assert!(!WhatsNewRules::shows_at_launch(None, "0.9.0", false));
+}

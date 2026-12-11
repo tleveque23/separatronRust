@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/separatron-core", "crates/separatron-audio", "crates/separatron-engine", "crates/separatron-library", "crates/separatron-app"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "UNLICENSED"
 publish = false
@@ -19,7 +19,7 @@ regex = "1"
 unicode-segmentation = "1"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
-iced = { version = "0.14", features = ["tokio", "canvas", "image", "advanced"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "image", "svg", "advanced"] }
 tokio = { version = "1", features = ["process", "io-util", "rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7"
 dirs = "6"
@@ -28,7 +28,8 @@ tempfile = "3"
 # SQLite built in: the same version on Windows, Linux, and macOS, nothing to install.
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Audio: output on WASAPI, ALSA, Core Audio; decoding in pure Rust; the ring buffer to the device.
-cpal = "0.18"
+# On Linux, PulseAudio (PipeWire's pipewire-pulse on Fedora and Ubuntu) before ALSA: the browsers' path, steady in a VM.
+cpal = { version = "0.18", features = ["pulseaudio"] }
 symphonia = { version = "0.6", features = ["all"] }
 rtrb = "0.4"
 hound = "3"

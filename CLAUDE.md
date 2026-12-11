@@ -12,7 +12,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `install.rs` (packages per system), `paths.rs` (runtime and models folders, venv layout),
   `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
   `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
-  then chords and lyrics, their workers' `progress` events in `QueueSnapshot::analysis_progress`; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
+  then the beats (`beats.json`, Beat This!, `worker/separatron_beats.py`), chords and lyrics, their workers' `progress` events in `QueueSnapshot::analysis_progress`; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
   lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`), `updates.rs` (the latest release on GitHub, checked at launch unless `SEPARATRON_LIBRARY` is set; `UpdateRules` in the core compares versions; the app shows a dialog with Download).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
@@ -25,11 +25,15 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   songs in `<file>.library/`. Tests in `tests/` (in-memory and on-disk databases, the queue with the library).
 - `crates/separatron-audio/` audio, port of the Swift app's `Audio/MultitrackPlayer.swift` and `Exporter.swift`:
   `decode.rs` (`TrackReader`, symphonia, stereo f32, sample-accurate seek), `mix.rs` (gain and pan, atomics the
-  audio thread reads), `render.rs` (`Renderer`: mixes the tracks, then the time stretch when the speed isn't
+  audio thread reads), `render.rs` (`Renderer`: mixes the tracks (the loop region wraps there, no gap), then the metronome's clicks after
+  the time stretch, so they stay sharp at any speed; the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
-  `player.rs` (`Player`: cpal output, an audio thread renders 100 ms ahead into an rtrb ring buffer, the
-  callback only copies and applies the master volume), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
+  `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
+  and four of the device's blocks or two and a half of its largest request, the callback only copies and applies
+  the master volume; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
+  path), ALSA without a server, both asked for 40 ms blocks: ALSA's default through PipeWire, two small blocks,
+  was choppy in a VM; `SEPARATRON_AUDIO_DEBUG=1` prints the output opened), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
   and AAC through the engine's FFmpeg), `resample.rs` (linear, only for a file or device at another rate).
   Linux builds need the ALSA headers (`libasound2-dev`). Sound on the real device:
   `cargo test -p separatron-audio --test player -- --ignored --nocapture`.
@@ -37,7 +41,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `AppModel`. `main.rs` (`App`: state, messages, update, keyboard shortcuts; the queue runs on its own tokio
   runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states),
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
-  wraps `separatron_audio::Player`), `waveform.rs` (canvas lanes and ruler: click or drag to seek, Shift-scroll
+  wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
+  `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
+  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop),
+  `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
+  unless Alt; the metronome's `Beats` lane; Shift-scroll
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it: the track controls' button and the chords; Ctrl+1/Ctrl+2 switch Tracks
@@ -61,7 +69,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Liberation Mono, as wide; `SEPARATRON_DOCX_OUT=/tmp/lyrics cargo test -p separatron-core --test lyrics_docx_tests`
   writes two to open, `soffice --headless --convert-to pdf` renders them), `help.rs` (Help > Separatron Help, F1: `help/en.md`
   and `help/fr.md`, `# ` `## ` `- ` `**bold**` `[link](url)`; Help > Keyboard Shortcuts, Ctrl+/: the menus' own items
-  and shortcuts; keep the help in step with the Mac app's `HelpView.swift`), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  and shortcuts; keep the help in step with the Mac app's `HelpView.swift`; Help > What’s New in Separatron: `whats_new/en.md` and `fr.md`,
+  rewritten for each version from `docs/release-notes/`, opened by itself at the first launch of a newer version
+  (`core::WhatsNewRules`, `whats_new_seen` in the settings; never with `SEPARATRON_LIBRARY`) and with the hidden Ctrl+Alt+Shift+N; Help > About Separatron: icon, version, and the Buy Me a Coffee button
+  (`help::coffee_button`, `icon/buy_me_a_coffee.svg`, `style::coffee`), also on top of What’s New; on a Mac only, `help::fretbinder_link`, the same developer's app, as in the Swift app), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
   General, Engine, Appearance; saved in `settings.json` beside the library; light, dark or the system's, and the
@@ -80,7 +91,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   The README screenshots (`docs/screenshots/`, `fr/` in French with `"language": "french"` in the library's
   `settings.json`) come from it on Xvfb at 1360x1000 with `WINIT_X11_SCALE_FACTOR=2`. On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
-  `import -window root shot.png` to look at it.
+  `import -window root shot.png` to look at it. Install `mesa-vulkan-drivers` first: without a GPU iced falls
+  back to its tiny-skia renderer, which draws sheets under the dimmed window and text past its clip (not seen with wgpu).
 - `packaging/macos/bundle.sh` builds `dist/Separatron.app` on a Mac (`--open` opens it): release binary,
   Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
   `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data
@@ -109,7 +121,13 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 ## Rules
 
-- Font weights: only regular, semibold and bold of `Font::DEFAULT` (Windows has no medium face; cosmic-text then picks Marlett, a symbol font): `style::medium()` for medium.
+- Text: the bundled Inter (`style::FONT`, regular, medium, semibold and bold in `fonts/`, the closest to the Mac's SF Pro),
+  13 px for body text (`style::BODY`). Never `Font::DEFAULT`: `style::medium()`, `style::semibold()`, `style::bold()`
+  (with the system's font, Windows has no medium face and cosmic-text picked Marlett, a symbol font).
+- Look: the Mac app's. `style::theme` makes the palette (macOS's grays and system colors, the accent, the Mac's blue for
+  System); widgets take a style from `style.rs` (`primary_button`, `secondary_button`, `tinted_button`, `segment`,
+  `field`, `search_field`, `popup`, `slider`, `switch`, `scrollbar`, `tooltip`, `list_row`): no iced default style,
+  no hard-coded color in a view.
 - Text counts are in characters as people see them (grapheme clusters, `text::char_count`), like Swift's
   `String.count`. Never use byte lengths or `chars().count()` for letters of lyrics.
 - Song folders and JSON files stay compatible with the Swift app (`SongFolder`, `chords.json`, `lyrics.json`,

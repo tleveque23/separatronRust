@@ -82,6 +82,7 @@ impl App {
             );
         }
         let search = text_input(t("Title or artist"), &self.search)
+            .style(style::search_field)
             .id(SEARCH_FIELD)
             .on_input(Message::Search)
             .padding([space::XS, space::SM]);
@@ -99,7 +100,10 @@ impl App {
             self.empty_state()
         } else {
             let rows = visible.into_iter().fold(Column::new().spacing(2), |rows, song| rows.push(self.song_row(song)));
-            scrollable(container(rows).padding([space::XS, space::SM])).height(Length::Fill).into()
+            scrollable(container(rows).padding([space::XS, space::SM]))
+                .style(style::scrollbar)
+                .height(Length::Fill)
+                .into()
         };
         let body = container(body).height(Length::Fill).width(Length::Fill);
         let body = if self.drop_hover {
@@ -203,8 +207,9 @@ pub fn unavailable<'a>(
     .align_x(Alignment::Center)
     .max_width(320);
     if let Some((label, message)) = action {
-        content =
-            content.push(gap().height(space::XS)).push(button(text(label)).style(button::primary).on_press(message));
+        content = content
+            .push(gap().height(space::XS))
+            .push(button(text(label)).style(style::primary_button).on_press(message));
     }
     center(content).padding(space::LG).into()
 }

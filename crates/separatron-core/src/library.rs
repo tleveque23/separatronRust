@@ -135,6 +135,11 @@ impl SongFolder {
         self.path.join("lyrics.json")
     }
 
+    /// The beats found in the song, as a `BeatsFile`.
+    pub fn beats(&self) -> PathBuf {
+        self.path.join("beats.json")
+    }
+
     /// The chords and lyrics as found, kept at the first edit for Revert to Original.
     pub fn chords_original(&self) -> PathBuf {
         self.path.join("chords.original.json")
@@ -162,6 +167,20 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> 
     std::fs::rename(&temporary, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&temporary);
     })
+}
+
+/// When Help > What's New opens by itself: at the first launch of a version newer than the one last seen.
+/// Someone who never saw it (before the window existed) but has songs used an older version; a new
+/// install, without songs, has nothing to compare. Port of the Swift app's `WhatsNewRules`.
+pub struct WhatsNewRules;
+
+impl WhatsNewRules {
+    pub fn shows_at_launch(last_seen: Option<&str>, installed: &str, has_songs: bool) -> bool {
+        match last_seen {
+            Some(last_seen) => UpdateRules::is_newer(installed, last_seen),
+            None => has_songs,
+        }
+    }
 }
 
 /// The app's releases on GitHub: whether a newer one is out. Port of the Swift app's `UpdateRules`.
