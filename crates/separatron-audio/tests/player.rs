@@ -2,8 +2,12 @@ mod common;
 
 use common::*;
 use separatron_audio::{Player, TrackSource};
+use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::Duration;
+
+/// One test at a time on the output device.
+static DEVICE: Mutex<()> = Mutex::new(());
 
 fn source(name: &str, path: std::path::PathBuf) -> TrackSource {
     TrackSource { name: name.to_owned(), path, gain: 1.0, pan: 0.0 }
@@ -58,6 +62,7 @@ fn speed_and_volume_stay_in_range() {
 #[test]
 #[ignore = "plays sound on the default output device"]
 fn plays_through_the_output_device() {
+    let _device = DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let tone = sine(dir.path(), "tone.wav", 44_100, 2, 4.0, 440.0, 0.1);
     let low = sine(dir.path(), "low.wav", 44_100, 2, 4.0, 220.0, 0.1);
@@ -104,4 +109,27 @@ fn plays_through_the_output_device() {
     sleep(Duration::from_millis(800));
     assert!(!player.is_playing());
     assert_eq!(player.position(), 0.0);
+}
+
+/// A song at another sample rate than the one before plays at its own speed: the output follows its rate.
+/// `cargo test -p separatron-audio --test player -- --ignored`.
+#[test]
+#[ignore = "plays sound on the default output device"]
+fn a_song_at_another_rate_plays_at_its_speed() {
+    let _device = DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    // The sample library's made-up tracks are at 8 kHz, real songs at 44.1 or 48 kHz.
+    let low_rate = sine(dir.path(), "low_rate.wav", 8_000, 1, 4.0, 440.0, 0.1);
+    let song = sine(dir.path(), "song.wav", 44_100, 2, 4.0, 220.0, 0.1);
+    let mut player = Player::new();
+    for (rate, path) in [(8_000, low_rate.clone()), (44_100, song), (8_000, low_rate)] {
+        assert!(player.load(&[source("Track", path)]).is_empty());
+        player.play();
+        sleep(Duration::from_millis(1_000));
+        assert_eq!(player.error(), None);
+        let position = player.position();
+        println!("{rate} Hz: 1 s played {position:.3} s");
+        assert!((position - 1.0).abs() < 0.2, "{rate} Hz: {position}");
+        player.pause();
+    }
 }

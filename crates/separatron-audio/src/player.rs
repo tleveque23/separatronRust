@@ -390,6 +390,8 @@ struct Output {
     producer: rtrb::Producer<f32>,
     capacity: usize,
     sample_rate: u32,
+    /// The rate of the mix it was opened for: a song at another rate needs another output.
+    mix_rate: u32,
     /// When the device doesn't run at the mix's rate.
     resampler: Option<Linear>,
     /// The callback count last seen, and when it last changed.
@@ -442,6 +444,10 @@ impl AudioThread {
         match command {
             Command::Load(renderer) => {
                 self.flush();
+                // Opened for a song at another rate, the device would play this one too slow or too fast.
+                if self.output.as_ref().is_some_and(|output| output.mix_rate != renderer.sample_rate()) {
+                    self.output = None;
+                }
                 self.renderer = Some(renderer);
             }
             Command::Unload => {
@@ -667,7 +673,7 @@ fn open_output(shared: &Arc<Shared>, mix_rate: u32) -> Result<Output, AudioError
     stream.play().map_err(|error| fail(error.to_string()))?;
     let resampler = (sample_rate != mix_rate).then(|| Linear::new(mix_rate, sample_rate));
     let heartbeat = (shared.callbacks.load(Ordering::Relaxed), Instant::now());
-    Ok(Output { _stream: stream, producer, capacity, sample_rate, resampler, heartbeat })
+    Ok(Output { _stream: stream, producer, capacity, sample_rate, mix_rate, resampler, heartbeat })
 }
 
 fn build<T>(
