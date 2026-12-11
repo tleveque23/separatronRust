@@ -4,7 +4,7 @@
 //! rewritten for each version from `docs/release-notes/`), opened by itself at the first launch of a newer
 //! version (`WhatsNewRules`) and with the hidden Ctrl+Alt+Shift+N. Help > About Separatron: the icon, the
 //! version and the Buy Me a Coffee link, which What's New shows on top too. Port of the Mac app's
-//! `HelpView.swift` and `AboutView.swift`.
+//! `HelpView.swift`.
 
 use crate::dialogs::buttons;
 use crate::i18n::t;
@@ -25,6 +25,9 @@ pub const COFFEE_PAGE: &str = "https://buymeacoffee.com/tleveque23";
 /// Buy Me a Coffee's cup.
 const COFFEE_ICON: &[u8] = include_bytes!("../icon/buy_me_a_coffee.svg");
 const APP_ICON: &[u8] = include_bytes!("../icon/separatron-256.png");
+/// FretBinder, the same developer's app, shown on a Mac only.
+const FRETBINDER_PAGE: &str = "https://apps.apple.com/app/fretbinder/id6800051428";
+const FRETBINDER_ICON: &[u8] = include_bytes!("../icon/fretbinder.png");
 
 /// The help's two pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,14 +151,18 @@ impl App {
         if page == HelpPage::WhatsNew {
             let content = column![
                 container(
-                    row![
-                        text(t("Enjoying Separatron? Buy the developer a coffee."))
-                            .size(size::CALLOUT)
-                            .width(Length::Fill),
-                        coffee_button(),
+                    column![
+                        row![
+                            text(t("Enjoying Separatron? Buy the developer a coffee."))
+                                .size(size::CALLOUT)
+                                .width(Length::Fill),
+                            coffee_button(),
+                        ]
+                        .spacing(space::MD)
+                        .align_y(Alignment::Center)
                     ]
+                    .push(fretbinder_link())
                     .spacing(space::MD)
-                    .align_y(Alignment::Center)
                 )
                 .padding([space::MD, space::XL]),
                 rule::horizontal(1),
@@ -249,6 +256,9 @@ fn about_sheet<'a>() -> Element<'a, Message> {
         .padding(iced::Padding::default().top(space::SM)),
         coffee_button(),
     ]
+    .push(fretbinder_link().map(|link| {
+        column![rule::horizontal(1), link].spacing(space::LG).padding(iced::Padding::default().top(space::MD))
+    }))
     .spacing(space::SM)
     .align_x(Alignment::Center);
     let content = column![
@@ -257,6 +267,26 @@ fn about_sheet<'a>() -> Element<'a, Message> {
         container(buttons(None, (t("Done"), Some(Message::CloseDialog)))).padding(space::LG),
     ];
     container(content).width(420).style(style::dialog).into()
+}
+
+/// FretBinder, the same developer's app for guitarists, on the Mac App Store: on a Mac only.
+fn fretbinder_link<'a>() -> Option<Element<'a, Message>> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let sentence = text(t("Try FretBinder, another app by the same developer: the ideal companion for guitarists."))
+        .size(size::CALLOUT);
+    let link: Vec<Span<'a, String>> =
+        vec![span(t("See FretBinder in the App Store")).link(FRETBINDER_PAGE.to_owned()).underline(true)];
+    let link = rich_text(link).size(size::CALLOUT).on_link_click(Message::OpenLink);
+    Some(
+        row![
+            image(image::Handle::from_bytes(FRETBINDER_ICON)).width(48).height(48),
+            column![sentence, link].spacing(space::XS).width(Length::Fill),
+        ]
+        .spacing(space::MD)
+        .into(),
+    )
 }
 
 fn text_page<'a>(blocks: Vec<HelpBlock>) -> Element<'a, Message> {

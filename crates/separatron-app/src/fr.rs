@@ -558,4 +558,9 @@ pub static FRENCH: &[(&str, &str)] = &[
         "Separates a song into its tracks, and finds its chords, lyrics, and tempo, so you can play along.",
         "Sépare un morceau en pistes et trouve ses accords, ses paroles et son tempo, pour jouer avec.",
     ),
+    (
+        ", another app by the same developer: the ideal companion for guitarists.",
+        ", une autre app du même développeur : le compagnon idéal des guitaristes.",
+    ),
+    ("See FretBinder in the App Store", "Voir FretBinder dans l’App Store"),
 ];
