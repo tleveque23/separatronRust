@@ -350,7 +350,14 @@ impl Mixer {
             MixerMessage::TogglePlayback => self.player.toggle_playback(),
             MixerMessage::ReturnToStart => self.player.return_to_start(),
             MixerMessage::Skip(seconds) => self.player.skip(seconds),
-            MixerMessage::ToggleLoop => self.player.set_looping(!self.player.is_looping()),
+            MixerMessage::ToggleLoop => {
+                let looping = !self.player.is_looping();
+                self.player.set_looping(looping);
+                // Turning the loop off takes the part chosen away too.
+                if !looping {
+                    self.player.set_loop_region(None);
+                }
+            }
             MixerMessage::PositionSlid(seconds) => self.scrub = Some(seconds),
             MixerMessage::PositionReleased => {
                 if let Some(seconds) = self.scrub.take() {

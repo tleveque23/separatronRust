@@ -24,7 +24,7 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 ## Tempo, boucle et métronome
 
 - Après une séparation, Separatron trouve les temps du morceau et son tempo, affiché en BPM dans la barre du haut. Cliquez dessus pour choisir un autre tempo : tapez-le, divisez-le ou doublez-le, ou cliquez sur **Taper** au rythme des temps. **Utiliser** revient au tempo trouvé. **Morceau > Trouver le tempo de nouveau** relance la recherche.
-- Glissez sur la règle du temps au-dessus des pistes pour choisir une partie à faire jouer en boucle : elle commence et finit sur les temps (maintenez Alt pour s’en détacher). Glissez ses bords pour les déplacer ; **Boucle** la fait jouer encore et encore. **I** et **O** placent son début et sa fin à la tête de lecture ; **Lecture > Effacer la boucle** fait de nouveau boucler tout le morceau.
+- Glissez sur la règle du temps au-dessus des pistes pour choisir une partie à faire jouer en boucle : elle commence et finit sur les temps (maintenez Alt pour s’en détacher). Glissez ses bords pour la redimensionner, ou saisissez-la sur la règle pour la déplacer ; **Boucle** la fait jouer encore et encore, et couper **Boucle** l’efface. **I** et **O** placent son début et sa fin à la tête de lecture ; **Lecture > Effacer la boucle** fait de nouveau boucler tout le morceau.
 - La piste **Métronome**, sous les autres, bat les temps : son interrupteur, son volume et son son (clic, bloc de bois ou bip), le premier temps de chaque mesure plus aigu. Avec le tempo trouvé, il suit les musiciens ; avec un tempo choisi, il garde ce tempo à partir du premier temps. Il reste en mesure à toutes les vitesses.
 
 ## Accords

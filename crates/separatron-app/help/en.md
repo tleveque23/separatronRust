@@ -24,7 +24,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 ## Tempo, loop, and metronome
 
 - After a separation, Separatron finds the beats of the song and its tempo, shown in BPM in the bar at the top. Click it to set another tempo: type it, halve or double it, or click **Tap** on the beats. **Use** goes back to the tempo found. **Song > Find Tempo Again** finds it again.
-- Drag on the time ruler over the tracks to choose a part to loop: it starts and ends on the beats (hold Alt to leave them). Drag its edges to move them; **Loop** plays it over and over. **I** and **O** set its start and end at the playhead; **Playback > Clear Loop** loops the whole song again.
+- Drag on the time ruler over the tracks to choose a part to loop: it starts and ends on the beats (hold Alt to leave them). Drag its edges to resize it, or grab it on the ruler to move it; **Loop** plays it over and over, and turning **Loop** off removes it. **I** and **O** set its start and end at the playhead; **Playback > Clear Loop** loops the whole song again.
 - The **Metronome** track under the others clicks on the beats: its switch, its volume, and its sound (click, wood block, or beep), the first beat of each bar higher. With the tempo found, it follows the band; with a tempo set, it keeps that tempo from the first beat. It keeps time at any speed.
 
 ## Chords
