@@ -68,7 +68,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   and `help/fr.md`, `# ` `## ` `- ` `**bold**` `[link](url)`; Help > Keyboard Shortcuts, Ctrl+/: the menus' own items
   and shortcuts; keep the help in step with the Mac app's `HelpView.swift`; Help > What’s New in Separatron: `whats_new/en.md` and `fr.md`,
   rewritten for each version from `docs/release-notes/`, opened by itself at the first launch of a newer version
-  (`core::WhatsNewRules`, `whats_new_seen` in the settings; never with `SEPARATRON_LIBRARY`) and with the hidden Ctrl+Alt+Shift+N), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
+  (`core::WhatsNewRules`, `whats_new_seen` in the settings; never with `SEPARATRON_LIBRARY`) and with the hidden Ctrl+Alt+Shift+N; Help > About Separatron: icon, version, and the Buy Me a Coffee button
+  (`help::coffee_button`, `icon/buy_me_a_coffee.svg`, `style::coffee`), also on top of What’s New), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the
   system trash), `style.rs` (4 pt grid, colors per track kind, widget styles), `settings.rs` (Settings, Ctrl+,:
   General, Engine, Appearance; saved in `settings.json` beside the library; light, dark or the system's, and the

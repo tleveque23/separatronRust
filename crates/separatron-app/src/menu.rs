@@ -394,7 +394,8 @@ impl App {
                 .item(t("Separatron Help"), "F1", Some(Message::OpenHelp(crate::help::HelpPage::Guide)))
                 .item(t("Keyboard Shortcuts"), "Ctrl+/", Some(Message::OpenHelp(crate::help::HelpPage::Shortcuts)))
                 .separator()
-                .item(t("What’s New in Separatron"), "", Some(Message::OpenHelp(crate::help::HelpPage::WhatsNew))),
+                .item(t("What’s New in Separatron"), "", Some(Message::OpenHelp(crate::help::HelpPage::WhatsNew)))
+                .item(t("About Separatron"), "", Some(Message::OpenHelp(crate::help::HelpPage::About))),
         };
         builder.entries
     }

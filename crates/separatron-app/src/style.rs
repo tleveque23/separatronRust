@@ -332,3 +332,18 @@ pub fn menu(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
         },
     }
 }
+
+/// Buy Me a Coffee's own button: its yellow, its dark ink, in light and dark mode alike.
+pub fn coffee(_theme: &Theme, status: button::Status) -> button::Style {
+    let yellow = match status {
+        button::Status::Hovered => Color::from_rgb8(0xFF, 0xE5, 0x33),
+        button::Status::Pressed => Color::from_rgb8(0xF2, 0xD0, 0x00),
+        _ => Color::from_rgb8(0xFF, 0xDD, 0x00),
+    };
+    button::Style {
+        background: Some(yellow.into()),
+        text_color: Color::from_rgb8(0x0D, 0x0C, 0x22),
+        border: Border { radius: radius::MEDIUM.into(), ..Default::default() },
+        ..Default::default()
+    }
+}

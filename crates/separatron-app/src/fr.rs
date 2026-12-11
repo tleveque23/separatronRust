@@ -550,4 +550,12 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Beep", "Bip"),
     ("What’s New in Separatron", "Nouveautés de la version"),
     ("Continue", "Continuer"),
+    ("Buy Me a Coffee", "Buy Me a Coffee"),
+    ("Enjoying Separatron? Buy the developer a coffee.", "Vous aimez Separatron ? Offrez un café au développeur."),
+    ("About Separatron", "À propos de Separatron"),
+    ("Version {version}", "Version {version}"),
+    (
+        "Separates a song into its tracks, and finds its chords, lyrics, and tempo, so you can play along.",
+        "Sépare un morceau en pistes et trouve ses accords, ses paroles et son tempo, pour jouer avec.",
+    ),
 ];

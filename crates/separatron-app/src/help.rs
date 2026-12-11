@@ -2,7 +2,9 @@
 //! and Help > Keyboard Shortcuts (Ctrl/⌘ /): the shortcuts of every menu, read from the menus
 //! themselves. Help > What's New in Separatron: what this version brings (`whats_new/en.md`, `fr.md`,
 //! rewritten for each version from `docs/release-notes/`), opened by itself at the first launch of a newer
-//! version (`WhatsNewRules`) and with the hidden Ctrl+Alt+Shift+N. Port of the Mac app's `HelpView.swift`.
+//! version (`WhatsNewRules`) and with the hidden Ctrl+Alt+Shift+N. Help > About Separatron: the icon, the
+//! version and the Buy Me a Coffee link, which What's New shows on top too. Port of the Mac app's
+//! `HelpView.swift` and `AboutView.swift`.
 
 use crate::dialogs::buttons;
 use crate::i18n::t;
@@ -11,13 +13,18 @@ use crate::style::{self, size, space};
 use crate::{App, Message};
 use iced::font::Weight;
 use iced::widget::text::Span;
-use iced::widget::{Column, button, column, container, rich_text, row, rule, scrollable, span, text};
+use iced::widget::{Column, button, column, container, image, rich_text, row, rule, scrollable, span, svg, text};
 use iced::{Alignment, Element, Font, Length};
 
 const ENGLISH: &str = include_str!("../help/en.md");
 const FRENCH: &str = include_str!("../help/fr.md");
 const WHATS_NEW_ENGLISH: &str = include_str!("../whats_new/en.md");
 const WHATS_NEW_FRENCH: &str = include_str!("../whats_new/fr.md");
+/// Where people buy the developer a coffee.
+pub const COFFEE_PAGE: &str = "https://buymeacoffee.com/tleveque23";
+/// Buy Me a Coffee's cup.
+const COFFEE_ICON: &[u8] = include_bytes!("../icon/buy_me_a_coffee.svg");
+const APP_ICON: &[u8] = include_bytes!("../icon/separatron-256.png");
 
 /// The help's two pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +32,7 @@ pub enum HelpPage {
     Guide,
     Shortcuts,
     WhatsNew,
+    About,
 }
 
 /// A piece of the help text.
@@ -134,8 +142,23 @@ fn line<'a>(source: &str, font_size: f32) -> Element<'a, Message> {
 
 impl App {
     pub(crate) fn help_sheet(&self, page: HelpPage) -> Element<'_, Message> {
+        if page == HelpPage::About {
+            return about_sheet();
+        }
         if page == HelpPage::WhatsNew {
             let content = column![
+                container(
+                    row![
+                        text(t("Enjoying Separatron? Buy the developer a coffee."))
+                            .size(size::CALLOUT)
+                            .width(Length::Fill),
+                        coffee_button(),
+                    ]
+                    .spacing(space::MD)
+                    .align_y(Alignment::Center)
+                )
+                .padding([space::MD, space::XL]),
+                rule::horizontal(1),
                 scrollable(
                     container(text_page(whats_new_blocks(crate::i18n::is_french()))).padding([space::LG, space::XL])
                 )
@@ -155,7 +178,7 @@ impl App {
             .spacing(space::XS);
         let body = match page {
             HelpPage::Guide => text_page(blocks(crate::i18n::is_french())),
-            HelpPage::Shortcuts | HelpPage::WhatsNew => self.shortcuts_table(),
+            HelpPage::Shortcuts | HelpPage::WhatsNew | HelpPage::About => self.shortcuts_table(),
         };
         let content = column![
             container(tabs).padding(space::LG).center_x(Length::Fill),
@@ -191,6 +214,49 @@ impl App {
         }
         list.into()
     }
+}
+
+/// Buy Me a Coffee: its cup and its name, opens the page.
+pub(crate) fn coffee_button<'a>() -> Element<'a, Message> {
+    button(
+        row![
+            svg(svg::Handle::from_memory(COFFEE_ICON)).width(18).height(18),
+            text(t("Buy Me a Coffee")).size(size::CALLOUT).font(bold())
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center),
+    )
+    .padding([space::XS + 2.0, space::MD])
+    .style(style::coffee)
+    .on_press(Message::OpenLink(COFFEE_PAGE.to_owned()))
+    .into()
+}
+
+/// Help > About Separatron.
+fn about_sheet<'a>() -> Element<'a, Message> {
+    let content = column![
+        image(image::Handle::from_bytes(APP_ICON)).width(96).height(96),
+        text("Separatron").size(24).font(bold()),
+        text(crate::tr!("Version {version}", version = env!("CARGO_PKG_VERSION")))
+            .size(size::CALLOUT)
+            .style(style::secondary_text),
+        text(t("Separates a song into its tracks, and finds its chords, lyrics, and tempo, so you can play along."))
+            .size(size::CALLOUT)
+            .align_x(Alignment::Center),
+        container(
+            text(t("Enjoying Separatron? Buy the developer a coffee.")).size(size::CALLOUT).align_x(Alignment::Center)
+        )
+        .padding(iced::Padding::default().top(space::SM)),
+        coffee_button(),
+    ]
+    .spacing(space::SM)
+    .align_x(Alignment::Center);
+    let content = column![
+        container(content).padding([space::XL, space::XL]).center_x(Length::Fill),
+        rule::horizontal(1),
+        container(buttons(None, (t("Done"), Some(Message::CloseDialog)))).padding(space::LG),
+    ];
+    container(content).width(420).style(style::dialog).into()
 }
 
 fn text_page<'a>(blocks: Vec<HelpBlock>) -> Element<'a, Message> {
