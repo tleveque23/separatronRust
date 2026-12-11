@@ -28,8 +28,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   audio thread reads), `render.rs` (`Renderer`: mixes the tracks, then the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
-  `player.rs` (`Player`: cpal output, an audio thread renders 100 ms ahead into an rtrb ring buffer, the
-  callback only copies and applies the master volume), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
+  `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
+  and four of the device's blocks or two and a half of its largest request, the callback only copies and applies
+  the master volume; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
+  path), ALSA without a server, both asked for 40 ms blocks: ALSA's default through PipeWire, two small blocks,
+  was choppy in a VM; `SEPARATRON_AUDIO_DEBUG=1` prints the output opened), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
   and AAC through the engine's FFmpeg), `resample.rs` (linear, only for a file or device at another rate).
   Linux builds need the ALSA headers (`libasound2-dev`). Sound on the real device:
   `cargo test -p separatron-audio --test player -- --ignored --nocapture`.
