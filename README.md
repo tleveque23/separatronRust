@@ -1,6 +1,6 @@
 # Separatron (Rust)
 
-[Version française plus bas](#français)
+[Version française plus bas](#français) · **Website: [tleveque23.github.io/separatron](https://tleveque23.github.io/separatron/)**
 
 > **On a Mac?** There is an optimized macOS-only version, in Swift and SwiftUI, with the AI models on the Apple Silicon GPU: [Separatron for the Mac](https://github.com/tleveque23/separatron).
 
@@ -282,7 +282,7 @@ are made up.
 
 # Separatron (Rust, français)
 
-[English version above](#separatron-rust)
+[English version above](#separatron-rust) · **Site web : [tleveque23.github.io/separatron](https://tleveque23.github.io/separatron/?lang=fr)**
 
 > **Sur Mac ?** Il existe une version optimisée pour macOS seulement, en Swift et SwiftUI, avec les modèles d'IA sur le processeur graphique Apple Silicon : [Separatron pour Mac](https://github.com/tleveque23/separatron).
 
