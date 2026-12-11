@@ -6,7 +6,7 @@
 use crate::i18n::t;
 use crate::icons;
 use crate::style::{self, size, space};
-use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Ruler, View};
+use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Overlay, Ruler, View};
 use iced::widget::{
     Space, button, canvas, column, container, mouse_area, pick_list, row, rule, scrollable, slider, text, text_input,
     toggler, tooltip,
@@ -38,6 +38,8 @@ pub const TRACK_CONTROLS_WIDTH: f32 = 360.0;
 const SPEEDS: [f64; 7] = [0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5];
 /// The metronome's lane, lower than a track's.
 const BEAT_LANE_HEIGHT: f32 = 32.0;
+/// The time ruler: tall enough to grab the loop on it.
+const RULER_HEIGHT: f32 = 28.0;
 /// The tempo panel's width.
 pub const TEMPO_PANEL_WIDTH: f32 = 256.0;
 /// The id of the tempo field, focused when the panel opens from the menu.
@@ -620,6 +622,19 @@ impl Mixer {
                     self.player.set_loop_region(Some(region));
                 }
             }
+            LaneEvent::LoopMoved { start, free } => {
+                let Some(region) = self.player.loop_region() else { return };
+                if !self.player.has_tracks() || duration <= 0.0 {
+                    return;
+                }
+                let length = region.length();
+                let wanted = self.timeline.time_at_fraction(start, duration);
+                let snapped = if free { wanted } else { TempoRules::snap(wanted, self.player.metronome_beats()) };
+                let from = snapped.clamp(0.0, (duration - length).max(0.0));
+                if let Some(moved) = LoopRegion::new(from, from + length, duration) {
+                    self.player.set_loop_region(Some(moved));
+                }
+            }
             LaneEvent::LoopEnded => {
                 if self.player.loop_region().is_some() {
                     self.player.set_looping(true);
@@ -1094,7 +1109,7 @@ impl Mixer {
             .spacing(space::SM)
             .align_y(Alignment::Center)
             .width(HEADER_WIDTH),
-            canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(20),
+            canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(RULER_HEIGHT),
         ]
         .spacing(space::MD)
         .align_y(Alignment::End);
@@ -1117,7 +1132,15 @@ impl Mixer {
         if self.player.has_tracks() {
             list = list.push(self.metronome_row(window));
         }
-        scrollable(container(list).padding([space::MD, space::LG])).height(Length::Fill).into()
+        // The loop and the playhead, drawn once over the ruler and every lane, without gaps between them.
+        let lanes_left = space::XS + HEADER_WIDTH + space::MD;
+        let overlay = container(canvas(Overlay { view: window }).width(Length::Fill).height(Length::Fill))
+            .padding(iced::Padding::default().left(lanes_left).right(space::XS))
+            .width(Length::Fill)
+            .height(Length::Fill);
+        scrollable(container(iced::widget::stack![list, overlay]).padding([space::MD, space::LG]))
+            .height(Length::Fill)
+            .into()
     }
 
     fn lane_view(&self, kinds: &[StemKind], window: View, dimmed: bool) -> Element<'_, MixerMessage> {
@@ -1126,7 +1149,7 @@ impl Mixer {
             .filter_map(|kind| self.peaks.get(kind).map(|peaks| (Arc::clone(peaks), style::stem_color(*kind))))
             .collect();
         let loading = kinds.iter().any(|kind| !self.peaks.contains_key(kind) && !self.unreadable.contains(kind));
-        canvas(Lane { layers, view: window, dimmed, loading, shows_loop: true, on_event: MixerMessage::Lane })
+        canvas(Lane { layers, view: window, dimmed, loading, on_event: MixerMessage::Lane })
             .width(Length::Fill)
             .height(LANE_HEIGHT)
             .into()
@@ -1273,7 +1296,7 @@ impl Mixer {
                 .iter()
                 .map(|beat| (((beat.time - window.start) / length) as f32, beat.is_downbeat))
                 .collect();
-            canvas(Beats { beats: shown, view: window, dimmed: !on, on_event: MixerMessage::Lane })
+            canvas(Beats { beats: shown, dimmed: !on, on_event: MixerMessage::Lane })
                 .width(Length::Fill)
                 .height(BEAT_LANE_HEIGHT)
                 .into()
