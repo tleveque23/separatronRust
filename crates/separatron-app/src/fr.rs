@@ -548,4 +548,6 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Click", "Clic"),
     ("Wood Block", "Bloc de bois"),
     ("Beep", "Bip"),
+    ("What’s New in Separatron", "Nouveautés de la version"),
+    ("Continue", "Continuer"),
 ];

@@ -169,6 +169,20 @@ pub(crate) fn write_atomically(path: &Path, data: &[u8]) -> std::io::Result<()> 
     })
 }
 
+/// When Help > What's New opens by itself: at the first launch of a version newer than the one last seen.
+/// Someone who never saw it (before the window existed) but has songs used an older version; a new
+/// install, without songs, has nothing to compare. Port of the Swift app's `WhatsNewRules`.
+pub struct WhatsNewRules;
+
+impl WhatsNewRules {
+    pub fn shows_at_launch(last_seen: Option<&str>, installed: &str, has_songs: bool) -> bool {
+        match last_seen {
+            Some(last_seen) => UpdateRules::is_newer(installed, last_seen),
+            None => has_songs,
+        }
+    }
+}
+
 /// The app's releases on GitHub: whether a newer one is out. Port of the Swift app's `UpdateRules`.
 pub struct UpdateRules;
 

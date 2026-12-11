@@ -392,7 +392,9 @@ impl App {
                 ),
             MenuId::Help => builder
                 .item(t("Separatron Help"), "F1", Some(Message::OpenHelp(crate::help::HelpPage::Guide)))
-                .item(t("Keyboard Shortcuts"), "Ctrl+/", Some(Message::OpenHelp(crate::help::HelpPage::Shortcuts))),
+                .item(t("Keyboard Shortcuts"), "Ctrl+/", Some(Message::OpenHelp(crate::help::HelpPage::Shortcuts)))
+                .separator()
+                .item(t("What’s New in Separatron"), "", Some(Message::OpenHelp(crate::help::HelpPage::WhatsNew))),
         };
         builder.entries
     }

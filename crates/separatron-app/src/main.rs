@@ -38,7 +38,7 @@ use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus};
 use pdf_sheet::PdfMessage;
-use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules};
+use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -452,8 +452,30 @@ impl App {
         );
         app.reload();
         app.read_models();
+        app.whats_new_at_launch();
         let mode = iced::system::theme().map(Message::SystemTheme);
         (app, Task::batch([check, mode, check_for_update()]))
+    }
+
+    /// At the first launch of a newer version, What's New opens; this version is remembered. Not with a
+    /// test library (`SEPARATRON_LIBRARY`), so screenshots and tests never show it: Ctrl+Alt+Shift+N does.
+    fn whats_new_at_launch(&mut self) {
+        if std::env::var_os("SEPARATRON_LIBRARY").is_some_and(|value| !value.is_empty()) {
+            return;
+        }
+        let installed = env!("CARGO_PKG_VERSION");
+        let shows =
+            WhatsNewRules::shows_at_launch(self.settings.whats_new_seen.as_deref(), installed, !self.songs.is_empty());
+        if self.settings.whats_new_seen.as_deref() != Some(installed) {
+            self.settings.whats_new_seen = Some(installed.to_owned());
+            let mut saved = self.saved_settings.clone();
+            saved.whats_new_seen = Some(installed.to_owned());
+            saved.save(&self.settings_file);
+            self.saved_settings = saved;
+        }
+        if shows && self.dialog.is_none() {
+            self.dialog = Some(Dialog::Help(help::HelpPage::WhatsNew));
+        }
     }
 
     /// What the queue does on its own, from the settings.
@@ -1192,6 +1214,10 @@ impl App {
         let help = match key.as_ref() {
             Key::Named(Named::F1) => Some(help::HelpPage::Guide),
             Key::Character("/" | "?") if modifiers.command() => Some(help::HelpPage::Shortcuts),
+            // Hidden: no menu shows it (to try the window).
+            Key::Character("n" | "N") if modifiers.command() && modifiers.alt() && modifiers.shift() => {
+                Some(help::HelpPage::WhatsNew)
+            }
             _ => None,
         };
         if let Some(page) = help

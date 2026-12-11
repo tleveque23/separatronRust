@@ -94,6 +94,8 @@ pub struct Settings {
     pub metronome_on: bool,
     pub metronome_volume: f64,
     pub metronome_sound: String,
+    /// The version whose What's New was last seen.
+    pub whats_new_seen: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +131,7 @@ impl Default for Settings {
             metronome_on: false,
             metronome_volume: 0.8,
             metronome_sound: "click".to_owned(),
+            whats_new_seen: None,
         }
     }
 }
