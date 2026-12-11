@@ -563,4 +563,8 @@ pub static FRENCH: &[(&str, &str)] = &[
         ", une autre app du même développeur : le compagnon idéal des guitaristes.",
     ),
     ("See FretBinder in the App Store", "Voir FretBinder dans l’App Store"),
+    (
+        "Try FretBinder, another app by the same developer: the ideal companion for guitarists.",
+        "Essayez FretBinder, une autre app du même développeur : le compagnon idéal des guitaristes.",
+    ),
 ];
