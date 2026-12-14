@@ -8,7 +8,7 @@ use crate::style::{self, size, space};
 use crate::{App, Dialog, Message, blocking};
 use iced::widget::{Column, Space, button, checkbox, column, container, pick_list, row, text};
 use iced::{Alignment, Color, Element, Length, Task, Theme, theme};
-use separatron_core::{CookieBrowser, ExportFormat, SeparationPreset};
+use separatron_core::{CookieBrowser, ExportFormat, SeparationPreset, SongSortField};
 use separatron_engine::EngineStatus;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -96,6 +96,9 @@ pub struct Settings {
     pub metronome_sound: String,
     /// The version whose What's New was last seen.
     pub whats_new_seen: Option<String>,
+    /// What the songs are sorted by, everywhere but Recent (View > Sort By).
+    pub song_sort: SongSortField,
+    pub song_sort_ascending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +135,8 @@ impl Default for Settings {
             metronome_volume: 0.8,
             metronome_sound: "click".to_owned(),
             whats_new_seen: None,
+            song_sort: SongSortField::DateAdded,
+            song_sort_ascending: false,
         }
     }
 }

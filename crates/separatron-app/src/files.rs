@@ -188,7 +188,7 @@ mod tests {
         std::fs::write(dir.path().join("broken.mp3"), b"not audio").unwrap();
         let (drafts, failures) = make_drafts(&[dir.path().join("01_My  Song.wav"), dir.path().join("broken.mp3")]);
         assert_eq!(drafts.len(), 1);
-        assert_eq!(drafts[0].title, "01 My Song");
+        assert_eq!(drafts[0].title, "My Song");
         assert_eq!(failures, ["broken.mp3"]);
     }
 

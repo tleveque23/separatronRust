@@ -39,7 +39,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `cargo test -p separatron-audio --test player -- --ignored --nocapture`.
 - `crates/separatron-app/` the iced app (binary `separatron`), port of the Swift app's `ContentView` and
   `AppModel`. `main.rs` (`App`: state, messages, update, keyboard shortcuts; the queue runs on its own tokio
-  runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states),
+  runtime, `runtime()`), `sidebar.rs` (All, Recent, playlists), `song_list.rs` (search, rows, empty states; the + menu, a file or a YouTube link, and the sort menu, also in View: `core::SongSortRules`, kept in the settings, Recent always the newest first),
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
   wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
   `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
@@ -58,7 +58,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
   `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL, which has no ♯ ♭: chords print as # and b; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
-  `youtube_sheet.rs` (File > Import from YouTube, Ctrl+Shift+O: one link field, prefilled from the clipboard,
+  `youtube_sheet.rs` (File > Import from YouTube, Ctrl+Shift+O: one link field, empty (never the clipboard),
   the preset, the download's progress; then the song is imported and separated; `core::download` reads the links
   and the events, `EngineRuntime::ensure_downloader` installs yt-dlp and Deno in the venv at the first download and
   updates them once a day (`<runtime>/downloader-updated`), and a failure YouTube may have caused is tried again once

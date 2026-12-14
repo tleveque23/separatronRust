@@ -1,5 +1,6 @@
 use crate::stem_kind::StemKind;
 use crate::text;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -17,14 +18,41 @@ impl LibraryRules {
             .is_some_and(|ext| Self::AUDIO_EXTENSIONS.contains(&ext.to_lowercase().as_str()))
     }
 
-    /// Title from a file name: no extension, underscores as spaces, single spaces.
-    /// "01_My  Song.mp3" gives "01 My Song". Empty gives "Untitled".
+    /// Title from a file name: no extension, no CD track number in front, underscores as spaces,
+    /// single spaces. "01_My  Song.mp3" gives "My Song". Empty gives "Untitled".
     pub fn title_from_file_name(name: &str) -> String {
         let base = match name.rfind('.') {
             Some(index) if index > 0 => &name[..index],
             _ => name,
         };
-        Self::clean_title(&base.replace('_', " "))
+        Self::clean_title(&Self::without_track_number(base).replace('_', " "))
+    }
+
+    /// The name without the track number a CD rip puts in front: "01 Song", "01 - Song", "1. Song",
+    /// "03_Song", "12 Song", and the disc's number too, "1-02 Song". A number that belongs to the
+    /// title stays: one digit and a space ("7 Seconds"), four digits ("1979"), a number in a number
+    /// ("2-4-6-8 Motorway", "1.5 Miles"), and a name that is only a number.
+    pub fn without_track_number(name: &str) -> &str {
+        let is_separator = |c: char| matches!(c, ' ' | '.' | '_' | '-' | ')');
+        let mut rest = name.trim_start();
+        // The disc's number: one digit and a dash right before the track's number.
+        let bytes = rest.as_bytes();
+        if bytes.len() > 2 && bytes[0].is_ascii_digit() && bytes[1] == b'-' && bytes[2].is_ascii_digit() {
+            rest = &rest[2..];
+        }
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=3).contains(&digits) {
+            return name;
+        }
+        let after_number = &rest[digits..];
+        let title = after_number.trim_start_matches(is_separator);
+        let separator = &after_number[..after_number.len() - title.len()];
+        let has_mark = separator.chars().any(|c| c != ' ');
+        let ok = !separator.is_empty()
+            && (digits > 1 || has_mark)
+            && (separator.contains(' ') || !title.starts_with(|c: char| c.is_ascii_digit()))
+            && title.chars().any(char::is_alphabetic);
+        if ok { title } else { name }
     }
 
     /// True when every word of the query is in the title or the artist,
@@ -88,6 +116,75 @@ impl LibraryRules {
     pub fn clean_title(value: &str) -> String {
         let cleaned = Self::clean_text(value);
         if cleaned.is_empty() { "Untitled".to_owned() } else { cleaned }
+    }
+}
+
+/// What a list of songs is sorted by (View > Sort By, and the sort menu over the list).
+/// Recent is always the newest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SongSortField {
+    #[default]
+    DateAdded,
+    Title,
+    Artist,
+    Duration,
+}
+
+impl SongSortField {
+    pub const ALL: [SongSortField; 4] = [Self::DateAdded, Self::Title, Self::Artist, Self::Duration];
+
+    /// The order a field starts in when it is chosen: the newest first, the others A to Z or
+    /// the shortest first.
+    pub fn starts_ascending(self) -> bool {
+        self != Self::DateAdded
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::DateAdded => "Date Added",
+            Self::Title => "Title",
+            Self::Artist => "Artist",
+            Self::Duration => "Duration",
+        }
+    }
+}
+
+/// What a song is sorted on; `created_at` in seconds since 1970.
+#[derive(Debug, Clone, Copy)]
+pub struct SongSortKey<'a> {
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub duration: f64,
+    pub created_at: f64,
+}
+
+pub struct SongSortRules;
+
+impl SongSortRules {
+    /// The songs in the order of `field`, ascending or not. Text is compared as people read it
+    /// (case and accents ignored, "Song 2" before "Song 10"); songs without an artist come last
+    /// either way; equal songs go by title, then the newest first.
+    pub fn sort<T>(items: &mut [T], field: SongSortField, ascending: bool, key: impl Fn(&T) -> SongSortKey<'_>) {
+        items.sort_by(|a, b| Self::compare(key(a), key(b), field, ascending));
+    }
+
+    /// Where `a` goes against `b`.
+    pub fn compare(a: SongSortKey, b: SongSortKey, field: SongSortField, ascending: bool) -> Ordering {
+        let first = match field {
+            SongSortField::DateAdded => a.created_at.total_cmp(&b.created_at),
+            SongSortField::Title => text::standard_compare(a.title, b.title),
+            SongSortField::Duration => a.duration.total_cmp(&b.duration),
+            SongSortField::Artist => {
+                let (a_empty, b_empty) = (a.artist.trim().is_empty(), b.artist.trim().is_empty());
+                if a_empty != b_empty {
+                    return if a_empty { Ordering::Greater } else { Ordering::Less };
+                }
+                text::standard_compare(a.artist, b.artist)
+            }
+        };
+        let first = if ascending { first } else { first.reverse() };
+        first.then_with(|| text::standard_compare(a.title, b.title)).then_with(|| b.created_at.total_cmp(&a.created_at))
     }
 }
 

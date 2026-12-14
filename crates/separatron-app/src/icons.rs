@@ -30,6 +30,7 @@ pub const VOLUME_OFF: char = '\u{e1ac}';
 pub const CHEVRON_RIGHT: char = '\u{e06f}';
 pub const CHEVRON_DOWN: char = '\u{e06d}';
 pub const PLUS: char = '\u{e13d}';
+pub const ARROW_UP_DOWN: char = '\u{e37d}';
 pub const LIST_MUSIC: char = '\u{e2e0}';
 pub const CLOCK: char = '\u{e087}';
 pub const STOP: char = '\u{e083}';

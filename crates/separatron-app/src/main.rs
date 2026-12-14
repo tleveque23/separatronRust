@@ -193,6 +193,11 @@ pub struct App {
     show_track_controls: bool,
     /// The library column on the left.
     show_sidebar: bool,
+    /// The menu open under a button over the song list.
+    list_menu: Option<song_list::ListMenu>,
+    /// What the songs are sorted by, everywhere but Recent (View > Sort By).
+    song_sort: separatron_core::SongSortField,
+    song_sort_ascending: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -270,6 +275,13 @@ pub enum Message {
     Menu(menu::MenuMessage),
     /// Opens a toolbar menu, or closes it with `None`.
     ToolbarMenu(Option<detail::ToolbarMenu>),
+    /// Opens a menu over the song list, or closes it with `None`.
+    ListMenu(Option<song_list::ListMenu>),
+    /// An item of the menu over the song list: it closes, then this happens.
+    ListChoose(Box<Message>),
+    /// Sorts the lists by this field, in the order it starts in; the same field keeps its order.
+    SortSongs(separatron_core::SongSortField),
+    SortAscending(bool),
     /// A toolbar menu's item: the menu closes, then this happens.
     ToolbarChoose(Box<Message>),
     ToggleTrackControls,
@@ -446,6 +458,9 @@ impl App {
             pdf_options: settings.pdf_options(),
             editing: None,
             show_sidebar: settings.show_sidebar,
+            list_menu: None,
+            song_sort: settings.song_sort,
+            song_sort_ascending: settings.song_sort_ascending,
             saved_settings: settings.clone(),
             settings,
             settings_file,
@@ -503,6 +518,8 @@ impl App {
         settings.export_format = self.export_format;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
+        settings.song_sort = self.song_sort;
+        settings.song_sort_ascending = self.song_sort_ascending;
         settings.set_pdf_options(&self.pdf_options);
         settings.metronome_on = self.mixer.metronome_on();
         settings.metronome_volume = self.mixer.metronome_volume();
@@ -571,10 +588,12 @@ impl App {
     }
 
     /// The songs of the page, matching the search.
+    /// The songs of the page that match the search, in the page's order: Recent the newest first,
+    /// the others as View > Sort By says.
     pub fn visible_songs(&self) -> Vec<&Song> {
         let now = separatron_library::now();
         let matches = |song: &&Song| LibraryRules::matches(&self.search, &song.title, &song.artist);
-        match self.page {
+        let mut songs: Vec<&Song> = match self.page {
             Page::All => self.songs.iter().filter(matches).collect(),
             Page::Recent => self.songs.iter().filter(|song| song.is_recent(now)).filter(matches).collect(),
             Page::Playlist(id) => self
@@ -582,7 +601,19 @@ impl App {
                 .get(&id)
                 .map(|ids| ids.iter().filter_map(|id| self.song(*id)).filter(matches).collect())
                 .unwrap_or_default(),
-        }
+        };
+        let (field, ascending) = if self.page == Page::Recent {
+            (separatron_core::SongSortField::DateAdded, false)
+        } else {
+            (self.song_sort, self.song_sort_ascending)
+        };
+        separatron_core::SongSortRules::sort(&mut songs, field, ascending, |song| separatron_core::SongSortKey {
+            title: &song.title,
+            artist: &song.artist,
+            duration: song.duration,
+            created_at: song.created_at,
+        });
+        songs
     }
 
     fn page_includes(&self, page: Page, id: Uuid) -> bool {
@@ -1012,6 +1043,20 @@ impl App {
                 self.toolbar_menu = None;
                 return self.handle(*message);
             }
+            Message::ListMenu(menu) => {
+                self.list_menu = if menu == self.list_menu { None } else { menu };
+            }
+            Message::ListChoose(message) => {
+                self.list_menu = None;
+                return self.handle(*message);
+            }
+            Message::SortSongs(field) => {
+                if field != self.song_sort {
+                    self.song_sort = field;
+                    self.song_sort_ascending = field.starts_ascending();
+                }
+            }
+            Message::SortAscending(ascending) => self.song_sort_ascending = ascending,
             Message::ToggleTrackControls => {
                 self.show_track_controls = !self.show_track_controls && self.mixer.has_tracks();
             }
@@ -1212,9 +1257,13 @@ impl App {
             }
         }
         if key == Key::Named(Named::Escape)
-            && (self.toolbar_menu.is_some() || self.show_track_controls || self.mixer.tempo_open)
+            && (self.toolbar_menu.is_some()
+                || self.list_menu.is_some()
+                || self.show_track_controls
+                || self.mixer.tempo_open)
         {
             self.toolbar_menu = None;
+            self.list_menu = None;
             self.show_track_controls = false;
             self.mixer.tempo_open = false;
             return Task::none();
@@ -1397,6 +1446,9 @@ impl App {
         let content = column![self.menu_bar(), rule::horizontal(1), content.push(columns)];
         let mut layers = stack![content];
         if let Some(menu) = self.menu_overlay() {
+            layers = layers.push(menu);
+        }
+        if let Some(menu) = self.list_menu_overlay() {
             layers = layers.push(menu);
         }
         if let Some(dialog) = &self.dialog {
