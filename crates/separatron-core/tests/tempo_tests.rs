@@ -48,6 +48,23 @@ fn bar_length_from_the_first_beats() {
 }
 
 #[test]
+fn found_beats_keep_one_pulse() {
+    // 120 BPM: a missed beat (2.5), a half-time stretch (4 to 6), a beat heard twice (3.12).
+    let beats = [0.5, 1.0, 1.5, 2.0, 3.0, 3.12, 3.5, 4.0, 5.0, 6.0, 6.5, 7.0];
+    let even: Vec<f64> = (1..=14).map(|index| index as f64 * 0.5).collect();
+    assert_eq!(TempoRules::steady(&beats, 0.5), even);
+    // A pulse that slows down a little stays where the band is.
+    assert_eq!(TempoRules::steady(&[0.0, 0.5, 1.0, 2.2, 2.8], 0.5), [0.0, 0.5, 1.0, 1.6, 2.2, 2.8]);
+
+    // In the grid, every bar is accented, also where the model missed its first beat (4.5).
+    let file = BeatsFile { beats: beats.to_vec(), downbeats: vec![0.5, 2.5, 6.5] };
+    let grid = TempoRules::grid(Some(&file), None, 7.0);
+    assert_eq!(grid.iter().map(|beat| beat.time).collect::<Vec<_>>(), even);
+    let accented: Vec<f64> = grid.iter().filter(|beat| beat.is_downbeat).map(|beat| beat.time).collect();
+    assert_eq!(accented, [0.5, 2.5, 4.5, 6.5]);
+}
+
+#[test]
 fn grid_follows_the_beats_found_or_the_tempo_set() {
     let file = BeatsFile { beats: vec![0.4, 0.9, 1.41, 1.9, 2.4, 2.9], downbeats: vec![0.9, 2.9] };
     let found = TempoRules::grid(Some(&file), None, 3.0);

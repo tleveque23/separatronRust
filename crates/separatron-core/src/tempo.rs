@@ -111,8 +111,8 @@ impl TempoRules {
         Some(Self::clamp(60.0 / ((last - first) / (recent.len() - 1) as f64)))
     }
 
-    /// The beats the metronome clicks on. With the tempo found (no `bpm` set), the beats found, so the
-    /// clicks follow the band. With a tempo set, even beats at that tempo, from the first beat of a bar
+    /// The beats the metronome clicks on. With the tempo found (no `bpm` set), the beats found at one
+    /// steady pulse (`steady`), so the clicks follow the band without holes. With a tempo set, even beats at that tempo, from the first beat of a bar
     /// found (or the start), with a bar as long as the one found.
     pub fn grid(file: Option<&BeatsFile>, bpm: Option<f64>, duration: f64) -> Vec<Beat> {
         if let Some(bpm) = bpm.filter(|bpm| *bpm > 0.0) {
@@ -136,18 +136,66 @@ impl TempoRules {
             return beats;
         }
         let Some(file) = file else { return Vec::new() };
+        let times = match Self::bpm(&file.beats) {
+            Some(bpm) => Self::steady(&file.beats, 60.0 / bpm),
+            None => file.beats.clone(),
+        };
         let downbeats = &file.downbeats;
         let mut next = 0;
-        file.beats
+        let found: Vec<bool> = times
             .iter()
             .map(|&time| {
                 while next < downbeats.len() && downbeats[next] < time - 0.05 {
                     next += 1;
                 }
-                let is_downbeat = next < downbeats.len() && (downbeats[next] - time).abs() <= 0.05;
-                Beat { time, is_downbeat }
+                next < downbeats.len() && (downbeats[next] - time).abs() <= 0.05
+            })
+            .collect();
+        let Some(first) = found.iter().position(|&is_found| is_found) else {
+            return times.into_iter().map(|time| Beat { time, is_downbeat: false }).collect();
+        };
+        // Every bar as long as the one found, from each first beat of a bar found: a bar the model missed
+        // is still accented.
+        let meter = Self::beats_per_bar(file);
+        let mut place = (meter - first % meter) % meter;
+        times
+            .into_iter()
+            .zip(found)
+            .map(|(time, is_found)| {
+                if is_found {
+                    place = 0;
+                }
+                let beat = Beat { time, is_downbeat: place == 0 };
+                place = (place + 1) % meter;
+                beat
             })
             .collect()
+    }
+
+    /// The beats found, at one steady pulse: a beat the model missed (a gap of two beats or more) is put
+    /// back between its neighbors, and a beat too close to the one before (under ¾ of a beat, as when the
+    /// model hears the song twice as fast for a while) is left out. The clicks still follow the band,
+    /// without holes.
+    pub fn steady(beats: &[f64], period: f64) -> Vec<f64> {
+        let Some(&first) = beats.first() else { return Vec::new() };
+        if !(period > 0.0) {
+            return beats.to_vec();
+        }
+        let mut last = first;
+        let mut result = vec![first];
+        for &time in &beats[1..] {
+            let gap = time - last;
+            if gap < period * 0.75 {
+                continue;
+            }
+            let count = ((gap / period).round() as usize).max(1);
+            for step in 1..count {
+                result.push(((last + gap * step as f64 / count as f64) * 1000.0).round() / 1000.0);
+            }
+            result.push(time);
+            last = time;
+        }
+        result
     }
 
     /// The index of the first beat at or after `time`, in beats sorted by time.
