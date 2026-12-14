@@ -163,6 +163,37 @@ impl App {
         items
     }
 
+    /// View > Sort by…: the fields, then the order; off on Recent, always the newest first.
+    fn sort_items(&self) -> Vec<Option<Item>> {
+        use separatron_core::SongSortField;
+        let sortable = self.page != Page::Recent;
+        let mut items: Vec<Option<Item>> = [
+            (SongSortField::DateAdded, t("Sort by Date Added")),
+            (SongSortField::Title, t("Sort by Title")),
+            (SongSortField::Artist, t("Sort by Artist")),
+            (SongSortField::Duration, t("Sort by Duration")),
+        ]
+        .into_iter()
+        .map(|(field, label)| {
+            Some(Item {
+                label: label.to_owned(),
+                shortcut: String::new(),
+                message: sortable.then_some(Message::SortSongs(field)),
+                checked: Some(sortable && self.song_sort == field),
+            })
+        })
+        .collect();
+        for (label, ascending) in [(t("Ascending"), true), (t("Descending"), false)] {
+            items.push(Some(Item {
+                label: label.to_owned(),
+                shortcut: String::new(),
+                message: sortable.then_some(Message::SortAscending(ascending)),
+                checked: Some(sortable && self.song_sort_ascending == ascending),
+            }));
+        }
+        items
+    }
+
     /// The items of a menu that have a shortcut, and the shortcut, for Help > Keyboard Shortcuts.
     pub(crate) fn shortcuts(&self, menu: MenuId) -> Vec<(String, String)> {
         self.entries(menu)
@@ -369,6 +400,8 @@ impl App {
                 )
                 .separator()
                 .toggle(t("Show Chords"), "Ctrl+Shift+K", self.show_chords, Some(Message::ToggleChords))
+                .separator()
+                .entries_from(self.sort_items())
                 .separator()
                 .item(t("Zoom In"), "Ctrl++", when(tracks, Message::Mixer(MixerMessage::ZoomIn)))
                 .item(t("Zoom Out"), "Ctrl+-", when(tracks, Message::Mixer(MixerMessage::ZoomOut)))

@@ -6,7 +6,19 @@ use uuid::Uuid;
 fn titles_from_file_names() {
     for (name, expected) in [
         ("Hotel California.mp3", "Hotel California"),
-        ("01_My  Song.flac", "01 My Song"),
+        ("01_My  Song.flac", "My Song"),
+        ("01 Hotel California.mp3", "Hotel California"),
+        ("02 - Hotel California.mp3", "Hotel California"),
+        ("3. Hotel California.mp3", "Hotel California"),
+        ("12 Long Road.mp3", "Long Road"),
+        ("1-04 Song.flac", "Song"),
+        ("05_my_song.wav", "my song"),
+        ("7 Seconds.mp3", "7 Seconds"),
+        ("1979.mp3", "1979"),
+        ("2-4-6-8 Motorway.mp3", "2-4-6-8 Motorway"),
+        ("1.5 Miles.mp3", "1.5 Miles"),
+        ("01.mp3", "01"),
+        ("99 Luftballons.mp3", "Luftballons"),
         ("  .wav", "Untitled"),
         ("No Extension", "No Extension"),
     ] {
@@ -104,4 +116,27 @@ fn whats_new_opens_at_the_first_launch_of_a_newer_version() {
     // Before the window existed: an older version was used when there are songs.
     assert!(WhatsNewRules::shows_at_launch(None, "0.9.0", true));
     assert!(!WhatsNewRules::shows_at_launch(None, "0.9.0", false));
+}
+
+#[test]
+fn sorts_songs() {
+    let day = 86_400.0;
+    let songs = [("Song 10", "Zoé", 200.0, 3.0 * day), ("song 2", "", 100.0, day), ("Été", "Ariane", 300.0, 2.0 * day)];
+    let titles = |field: SongSortField, ascending: bool| {
+        let mut sorted = songs.to_vec();
+        SongSortRules::sort(&mut sorted, field, ascending, |song| SongSortKey {
+            title: song.0,
+            artist: song.1,
+            duration: song.2,
+            created_at: song.3,
+        });
+        sorted.iter().map(|song| song.0).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(SongSortField::Title, true), ["Été", "song 2", "Song 10"]);
+    assert_eq!(titles(SongSortField::Title, false), ["Song 10", "song 2", "Été"]);
+    assert_eq!(titles(SongSortField::Artist, true), ["Été", "Song 10", "song 2"]);
+    assert_eq!(titles(SongSortField::Artist, false), ["Song 10", "Été", "song 2"]);
+    assert_eq!(titles(SongSortField::Duration, true), ["song 2", "Song 10", "Été"]);
+    assert_eq!(titles(SongSortField::DateAdded, false), ["Song 10", "Été", "song 2"]);
+    assert!(!SongSortField::DateAdded.starts_ascending() && SongSortField::Title.starts_ascending());
 }

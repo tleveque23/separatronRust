@@ -4,8 +4,9 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 
 ## Ajouter des morceaux
 
-- **Fichier > Importer…** ajoute des fichiers audio (MP3, WAV, AIFF, M4A, FLAC, CAF). Vous pouvez aussi glisser des fichiers sur la fenêtre. La fenêtre d’importation remplit le titre et l’artiste à partir du fichier ; modifiez-les au besoin et choisissez un préréglage.
-- **Fichier > Importer depuis YouTube…** télécharge un morceau à partir d’un lien YouTube ou YouTube Music, puis le sépare. Dans Réglages > Moteur, vous pouvez choisir le navigateur dont la session YouTube est utilisée, pour les morceaux qui demandent un compte.
+- **Fichier > Importer…** ajoute des fichiers audio (MP3, WAV, AIFF, M4A, FLAC, CAF). Vous pouvez aussi glisser des fichiers sur la fenêtre. La fenêtre d’importation remplit le titre et l’artiste à partir du fichier (sans le numéro de piste d’un CD au début) ; modifiez-les au besoin et choisissez un préréglage. Le bouton **+** au-dessus de la liste propose les deux sortes d’importation.
+- **Fichier > Importer depuis YouTube…** télécharge un morceau à partir d’un lien YouTube ou YouTube Music que vous collez, puis le sépare. Dans Réglages > Moteur, vous pouvez choisir le navigateur dont la session YouTube est utilisée, pour les morceaux qui demandent un compte.
+- **Présentation > Trier par…**, ou le bouton de tri au-dessus de la liste, trie les morceaux par date d’ajout, titre, artiste ou durée, en ordre croissant ou décroissant. Récents montre toujours les derniers morceaux en premier.
 - Le champ de recherche au-dessus de la liste trouve les morceaux par titre ou par artiste. L’inspecteur (**Présentation > Afficher l’inspecteur**) change le titre, l’artiste et les notes d’un morceau ; **Supprimer le morceau…** le retire, avec Annuler.
 
 ## Séparer un morceau

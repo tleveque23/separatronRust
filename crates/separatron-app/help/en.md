@@ -4,8 +4,9 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 
 ## Add songs
 
-- **File > Import…** adds audio files (MP3, WAV, AIFF, M4A, FLAC, CAF). You can also drag files onto the window. The import sheet fills in the title and the artist from the file; change them if needed and choose a preset.
-- **File > Import from YouTube…** downloads one song from a YouTube or YouTube Music link, then separates it. In Settings > Engine, you can choose the browser whose YouTube session is used, for songs that need an account.
+- **File > Import…** adds audio files (MP3, WAV, AIFF, M4A, FLAC, CAF). You can also drag files onto the window. The import sheet fills in the title and the artist from the file (without a CD's track number in front); change them if needed and choose a preset. The **+** button over the list offers both kinds of import.
+- **File > Import from YouTube…** downloads one song from a YouTube or YouTube Music link you paste, then separates it. In Settings > Engine, you can choose the browser whose YouTube session is used, for songs that need an account.
+- **View > Sort by…**, or the sort button over the list, sorts the songs by date added, title, artist or duration, ascending or descending. Recent always shows the newest songs first.
 - The search field over the list finds songs by title or artist. The inspector (**View > Show Inspector**) changes a song's title, artist, and notes; **Delete Song…** removes it, with Undo.
 
 ## Separate a song

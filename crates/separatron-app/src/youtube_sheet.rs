@@ -58,8 +58,6 @@ impl YouTubeState {
 #[derive(Debug, Clone)]
 pub enum YouTubeMessage {
     Open,
-    /// The clipboard's text, read when the sheet opens.
-    Clipboard(Option<String>),
     Link(String),
     Preset(SeparationPreset),
     Start,
@@ -84,6 +82,9 @@ pub enum Update {
     /// The reason, when the worker gave one, and the details.
     Failed(Option<DownloadFailure>, String),
 }
+
+/// The link field, focused when the sheet opens.
+const LINK_FIELD: &str = "youtube-link";
 
 fn preset_message(preset: SeparationPreset) -> Message {
     Message::YouTube(YouTubeMessage::Preset(preset))
@@ -115,19 +116,12 @@ impl App {
                 notice: None,
                 cancel: CancellationToken::new(),
             })));
-            return iced::clipboard::read().map(|text| Message::YouTube(YouTubeMessage::Clipboard(text)));
+            // The link starts empty: the person pastes or types it.
+            return iced::widget::operation::focus(LINK_FIELD);
         }
         let Some(Dialog::YouTube(state)) = &mut self.dialog else { return Task::none() };
         match message {
             YouTubeMessage::Open => {}
-            YouTubeMessage::Clipboard(text) => {
-                if let Some(text) = text
-                    && state.link.is_empty()
-                    && MediaLink::youtube(&text).is_some()
-                {
-                    state.link = text.trim().to_owned();
-                }
-            }
             YouTubeMessage::Link(link) => {
                 state.link = link;
                 if let Phase::Failed(_) = state.phase {
@@ -204,6 +198,7 @@ impl App {
     pub(crate) fn youtube_sheet<'a>(&'a self, state: &'a YouTubeState) -> Element<'a, Message> {
         let working = state.phase.is_working();
         let mut field = text_input("https://music.youtube.com/watch?v=…", &state.link)
+            .id(LINK_FIELD)
             .style(style::field)
             .padding([space::XS, space::SM])
             .width(Length::Fill);

@@ -1,11 +1,12 @@
 //! The songs of the page: a header with the page's actions, the search field, and the rows.
 
-use crate::i18n::t;
+use crate::i18n::{t, t_str};
+use crate::icons;
 use crate::style::{self, size, space};
 use crate::{App, Message, Page};
 use iced::widget::{Column, button, center, column, container, row, scrollable, space as gap, text, text_input};
 use iced::{Alignment, Element, Length};
-use separatron_core::SeparationState;
+use separatron_core::{SeparationState, SongSortField};
 use separatron_library::Song;
 
 /// About how many characters fit on the first line of a row.
@@ -35,6 +36,19 @@ pub fn shorten(title: &str, artist: &str, limit: usize) -> (String, String) {
 /// The search field, for Ctrl/⌘ F.
 pub const SEARCH_FIELD: &str = "search";
 
+/// A menu under a button over the song list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListMenu {
+    /// The + button: a file, or a YouTube link.
+    Import,
+    /// The sort button: by what, and which way.
+    Sort,
+}
+
+/// The menus' widths: the import menu's French item is long.
+const IMPORT_MENU_WIDTH: f32 = 300.0;
+const SORT_MENU_WIDTH: f32 = 200.0;
+
 impl App {
     pub(crate) fn song_list(&self) -> Element<'_, Message> {
         let title = match self.selected_playlist() {
@@ -51,7 +65,22 @@ impl App {
                 Some(Message::OpenAddSongs(playlist.id)),
             )
         } else {
-            crate::icons::button(crate::icons::PLUS, t("Import songs (Ctrl/⌘ O)"), Some(Message::ChooseFiles))
+            crate::icons::toggle(
+                crate::icons::PLUS,
+                t("Import songs from files or from YouTube"),
+                self.list_menu == Some(ListMenu::Import),
+                Some(Message::ListMenu(Some(ListMenu::Import))),
+            )
+        };
+        let sort: Element<'_, Message> = if self.page == Page::Recent {
+            gap().width(0).into()
+        } else {
+            crate::icons::toggle(
+                crate::icons::ARROW_UP_DOWN,
+                t("Sort the songs"),
+                self.list_menu == Some(ListMenu::Sort),
+                Some(Message::ListMenu(Some(ListMenu::Sort))),
+            )
         };
         let mut header = column![
             row![
@@ -66,6 +95,7 @@ impl App {
                     Some(Message::ToggleSidebar)
                 ),
                 text(title).size(size::HEADLINE).wrapping(text::Wrapping::None).width(Length::Fill),
+                sort,
                 action
             ]
             .spacing(space::SM)
@@ -119,6 +149,69 @@ impl App {
             body
         };
         content.push(body).into()
+    }
+
+    /// The open menu of the song list over the window, under its button; a click elsewhere closes it.
+    pub(crate) fn list_menu_overlay(&self) -> Option<Element<'_, Message>> {
+        let menu = self.list_menu?;
+        let choose = |message: Message| Message::ListChoose(Box::new(message));
+        let width = if menu == ListMenu::Import { IMPORT_MENU_WIDTH } else { SORT_MENU_WIDTH };
+        let mut items = Column::new().width(width).spacing(2);
+        let push = |items: Column<'static, Message>, label: String, checked: Option<bool>, message: Message| {
+            let mark = icons::icon(if checked == Some(true) { icons::CHECK } else { ' ' }, 14.0);
+            let mut line = row![].spacing(space::SM).align_y(Alignment::Center);
+            if checked.is_some() {
+                line = line.push(mark);
+            }
+            items.push(
+                button(line.push(text(label).size(size::CALLOUT)))
+                    .width(Length::Fill)
+                    .padding([space::XS, space::SM])
+                    .style(crate::menu::item_style)
+                    .on_press(choose(message)),
+            )
+        };
+        let mut right = space::MD;
+        match menu {
+            ListMenu::Import => {
+                items = push(items, t("Open File…").to_owned(), None, Message::ChooseFiles);
+                items = push(
+                    items,
+                    t("Import from YouTube or YouTube Music…").to_owned(),
+                    None,
+                    Message::YouTube(crate::youtube_sheet::YouTubeMessage::Open),
+                );
+            }
+            ListMenu::Sort => {
+                // The + button is to the right of the sort button.
+                right += icons::SIZE + 14.0 + space::SM;
+                for field in SongSortField::ALL {
+                    items = push(
+                        items,
+                        t_str(field.display_name()),
+                        Some(self.song_sort == field),
+                        Message::SortSongs(field),
+                    );
+                }
+                items = items.push(container(iced::widget::rule::horizontal(1)).padding([space::XS, space::SM]));
+                for (label, ascending) in [(t("Ascending"), true), (t("Descending"), false)] {
+                    items = push(
+                        items,
+                        label.to_owned(),
+                        Some(self.song_sort_ascending == ascending),
+                        Message::SortAscending(ascending),
+                    );
+                }
+            }
+        }
+        let sidebar = if self.show_sidebar { style::width::SIDEBAR + 1.0 } else { 0.0 };
+        let left = (sidebar + style::width::SONG_LIST - right - width - 2.0 * space::XS).max(space::XS);
+        let top = crate::menu::BAR_HEIGHT + 1.0 + space::SM + icons::SIZE + 14.0 + 2.0;
+        let close =
+            iced::widget::mouse_area(gap().width(Length::Fill).height(Length::Fill)).on_press(Message::ListMenu(None));
+        let placed = container(iced::widget::opaque(container(items).padding(space::XS).style(style::popover)))
+            .padding(iced::Padding::default().left(left).top(top));
+        Some(iced::widget::stack![iced::widget::opaque(close), placed].into())
     }
 
     fn song_row<'a>(&self, song: &'a Song) -> Element<'a, Message> {
