@@ -119,8 +119,8 @@ def load_model(stable_whisper, folder):
 
 
 def falls_back(model, error):
-    """True when a failure came from the GPU, so the CPU can do it: any failure on the Mac's GPU
-    (MPS lacks some operations), a CUDA failure on an NVIDIA card (out of memory)."""
+    """True when a failure came from the GPU, so the CPU can do it: on the Mac's GPU an operation
+    MPS lacks, on an NVIDIA card a CUDA failure (out of memory)."""
     where = str(getattr(model, "device", "cpu"))
     if where.startswith("mps"):
         # MPS's failures: an operation it lacks, a type it has not (float64).
@@ -238,27 +238,7 @@ def align_text(model, audio, text, language):
     return lines
 
 
-def align_line(model, clip, line, language):
-    """The words of one line in its clip of the vocals: stable-ts's align_words, one pass of the
-    model on the clip, without align's searches for words it missed (the clip is the line's own)."""
-    try:
-        result = model.align_words(
-            clip, [{"start": 0.0, "end": len(clip) / RATE, "text": line}], language, verbose=None, regroup=False
-        )
-    except (KeyError, IndexError, ValueError, ZeroDivisionError) as error:
-        # align_words trips on some short lines (one "Ooh": KeyError 'tokens'): align searches.
-        print(f"align_words failed on a line, using align: {error!r}", file=sys.stderr)
-        return align_line_searching(model, clip, line, language)
-    return [word for segment in result.segments for word in (segment.words or [])]
-
-
-def align_line_searching(model, clip, line, language):
-    """The words of one line with stable-ts's align, which searches again for words it missed."""
-    result = model.align(clip, line, language=language, verbose=None)
-    return [word for segment in (result.segments if result else []) for word in (segment.words or [])]
-
-
-def align_lines(model, audio, sung, times, language, aligner=align_line):
+def align_lines(model, audio, sung, times, language):
     """Each line aligned on the vocals between its start and the next line's, with a second
     of margin. A line that can't be heard there keeps its words spread over that time."""
     length = audio.shape[-1] / RATE
@@ -272,14 +252,17 @@ def align_lines(model, audio, sung, times, language, aligner=align_line):
         words = []
         if finish - begin > 0.2:
             try:
-                timed = aligner(model, audio[int(begin * RATE) : int(finish * RATE)], line, language)
+                result = model.align(
+                    audio[int(begin * RATE) : int(finish * RATE)], line, language=language, verbose=None
+                )
                 words = [
                     {
                         "text": word.word.strip(),
                         "start": round(float(word.start) + begin, 3),
                         "end": round(float(word.end) + begin, 3),
                     }
-                    for word in timed
+                    for segment in (result.segments if result else [])
+                    for word in (segment.words or [])
                     if word.word.strip()
                 ]
             except Exception as error:  # noqa: BLE001 - the line keeps LRCLIB's time
