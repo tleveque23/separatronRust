@@ -14,3 +14,4 @@
 
 - Un double-clic sur le curseur de panoramique d’une piste la recentre.
 - Sur Mac, les paroles sont synchronisées par le processeur graphique : environ 5 fois plus vite.
+- La progression de la séparation va une seule fois de 0 à 100 % (avec Rapide, elle repartait de zéro à mi-chemin).
