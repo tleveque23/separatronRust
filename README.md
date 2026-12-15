@@ -17,7 +17,10 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 
 - **Library**: import audio files (MP3, WAV, AIFF, FLAC, CAF, M4A) with File > Import or by dropping them on the window. A
   sheet asks for the title, the artist (the library's artists are suggested as you type) and the separation preset.
-  Edit a song's title, artist and notes in the inspector, search, and delete (with undo).
+  Edit a song's title, artist and notes in the inspector, search, sort, and delete (with undo). The + button over the
+  list offers a file or a YouTube link; the sort menu (or View) sorts the songs by date added, title, artist or
+  duration, and Recent always shows the newest first. On import, a CD track number in front of the file name
+  ("01 Song") is left out.
 - **Import from YouTube** (File > Import from YouTube, Ctrl+Shift+O): paste the link of a song on YouTube Music or
   YouTube, and Separatron downloads the best audio YouTube offers with [yt-dlp](https://github.com/yt-dlp/yt-dlp), then
   imports and separates it. AAC is kept as it is; Opus becomes a FLAC file, with no quality lost. For Premium quality and
@@ -29,7 +32,9 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 - **Separation** with three presets, one song at a time, with the progress of each step and cancel. Separate a song
   again with another preset from the toolbar.
 - **Multitrack player**: volume, pan, an on/off switch (M) and a solo button (S) for each track, all tracks on or
-  off in one click, a master volume, loop, and speed from 50 % to 150 % with the same pitch
+  off in one click, a master volume up to 200 % for a song recorded too softly (a limiter keeps it from crackling,
+  a double-click puts it back at 100 %), a level meter at the right of the tracks (green, yellow near the top, red
+  when it is too loud, with a light that stays red two seconds), loop, and speed from 50 % to 150 % with the same pitch
   ([Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/)). Click or drag in the ruler or a waveform to
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
@@ -40,6 +45,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
 - **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E).
+- **What’s New** opens by itself the first time a newer version starts (Help > What’s New in Separatron), and the app
+  tells you at launch when a new version is out, with a Download button.
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
   sound output, the engine and its models.
 
@@ -62,8 +69,8 @@ Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View 
 [LRCLIB](https://lrclib.net), a free lyrics database, with the song's title and artist (nothing else is sent; turn it
 off in Settings > General), then times each word on the vocals with [stable-ts](https://github.com/jianfch/stable-ts).
 When LRCLIB doesn't have the song, Whisper hears the words in the vocals, on your computer. The first time downloads
-the Whisper model (about 1.6 GB). With an NVIDIA card it runs on CUDA and takes well under a minute; without one, a
-few minutes. Song > Find Lyrics Again (Ctrl+Alt+L) starts over.
+the Whisper model (about 1.6 GB). With an NVIDIA card it runs on CUDA, and on a Mac on its GPU: about 6 s for a
+4-minute song on an M2 Max. On the processor alone, a few minutes. Song > Find Lyrics Again (Ctrl+Alt+L) starts over.
 
 **Capo.** The Capo button in the toolbar puts one on fret 1 to 11, and Song > Raise Capo and Lower Capo
 (Ctrl+Alt+↑ and Ctrl+Alt+↓) move it a fret at a time (Ctrl+Alt+0: no capo). Every chord you see, over the lyrics, in
@@ -181,6 +188,9 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Play / pause | Space |
 | Go to start / back 5 s / forward 5 s | Ctrl+← / ← / → |
 | Loop | Ctrl+L |
+| Loop start / end / clear | I / O / Ctrl+Shift+L |
+| Metronome | Ctrl+B |
+| Set tempo / find the tempo again | Ctrl+Shift+B / Ctrl+Alt+B |
 | Slower / faster / normal speed | Ctrl+[ / Ctrl+] / Ctrl+0 |
 | Louder / softer | Ctrl+↑ / Ctrl+↓ |
 | Previous / next track | Alt+↑ / Alt+↓ |
@@ -300,8 +310,10 @@ langue du système, ou celle choisie dans Réglages > Général.
 
 - **Bibliothèque** : importez des fichiers audio (MP3, WAV, AIFF, FLAC, CAF, M4A) avec Fichier > Importer ou en les
   glissant sur la fenêtre. Une feuille demande le titre, l'artiste (les artistes de la bibliothèque sont proposés) et
-  le préréglage de séparation. On modifie le titre, l'artiste et les notes dans l'inspecteur, on cherche, et on
-  supprime (avec annulation).
+  le préréglage de séparation. On modifie le titre, l'artiste et les notes dans l'inspecteur, on cherche, on trie, et
+  on supprime (avec annulation). Le bouton + au-dessus de la liste propose un fichier ou un lien YouTube ; le menu de
+  tri (ou Présentation) trie les morceaux par date d'ajout, titre, artiste ou durée, et Récents montre toujours les
+  derniers en premier. À l'importation, le numéro de piste d'un CD au début du nom du fichier (« 01 Titre ») est retiré.
 - **Importer depuis YouTube** (Fichier > Importer depuis YouTube, Ctrl+Maj+O) : collez le lien d'un morceau sur
   YouTube Music ou YouTube, et Separatron télécharge le meilleur son proposé par YouTube avec
   [yt-dlp](https://github.com/yt-dlp/yt-dlp), puis l'importe et le sépare. L'AAC est gardé tel quel ; l'Opus devient un
@@ -313,7 +325,9 @@ langue du système, ou celle choisie dans Réglages > Général.
   bibliothèque se masque (Ctrl+Alt+S).
 - **Séparation** avec trois préréglages, un morceau à la fois, avec la progression de chaque étape et l'annulation.
 - **Lecteur multipiste** : volume, panoramique, interrupteur (M) et solo (S) pour chaque piste, tout activer ou tout
-  désactiver, volume général, boucle, et vitesse de 50 % à 150 % sans changer la hauteur. Un clic ou un glissement
+  désactiver, volume général jusqu'à 200 % pour un morceau enregistré trop bas (un limiteur l'empêche de grésiller, un
+  double-clic le remet à 100 %), un vumètre à droite des pistes (vert, jaune près du haut, rouge quand c'est trop fort,
+  avec un voyant qui reste rouge deux secondes), boucle, et vitesse de 50 % à 150 % sans changer la hauteur. Un clic ou un glissement
   dans la règle ou une forme d'onde déplace la tête de lecture ; Maj+molette fait défiler, Ctrl+molette zoome. Les
   parties de batterie se replient dans une rangée Batterie.
 - **Accords** sous les pistes (Présentation > Afficher les accords, Ctrl+Maj+K), trouvés sur votre ordinateur par
@@ -323,6 +337,8 @@ langue du système, ou celle choisie dans Réglages > Général.
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
   autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
 - **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E).
+- **Nouveautés** s'ouvre de lui-même au premier lancement d'une version plus récente (Aide > Nouveautés de la
+  version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
   sortie audio, moteur et modèles.
 
@@ -345,7 +361,8 @@ Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 [LRCLIB](https://lrclib.net) avec le titre et l'artiste (rien d'autre n'est envoyé ; on peut couper cette recherche dans
 Réglages > Général), puis cale chaque mot sur la voix avec stable-ts. Quand LRCLIB n'a pas le morceau, Whisper
 reconnaît les mots dans la voix, sur votre ordinateur. La première fois, l'app télécharge le modèle Whisper (environ
-1,6 Go). Avec une carte NVIDIA, il tourne sur CUDA en bien moins d'une minute ; sans elle, en quelques minutes.
+1,6 Go). Il tourne sur CUDA avec une carte NVIDIA, et sur le processeur graphique d'un Mac : environ 6 s pour un morceau de
+4 minutes sur un M2 Max. Sur le processeur seul, quelques minutes.
 
 **Capo.** Le bouton Capo de la barre d'outils en met un sur la case 1 à 11, et Morceau > Monter le capo et Descendre le
 capo (Ctrl+Alt+↑ et Ctrl+Alt+↓) le déplacent d'une case (Ctrl+Alt+0 : sans capo). Chaque accord affiché, sur les
