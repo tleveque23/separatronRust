@@ -88,8 +88,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.
   Or the Swift app's sample songs (made-up tracks, chords and lyrics, a playlist; `-- 3` puts a capo on the 12-track
   song): `SEPARATRON_LIBRARY=/tmp/seed/Separatron.sqlite cargo run -p separatron-library --example seed_library -- 3`.
-  The README screenshots (`docs/screenshots/`, `fr/` in French with `"language": "french"` in the library's
-  `settings.json`) come from it on Xvfb at 1360x1000 with `WINIT_X11_SCALE_FACTOR=2`. On Linux without a screen:
+  The README screenshots (`docs/screenshots/`, `fr/` in French) show a real song, Fast Car, from the Mac bundle on
+  Thierry's library, window 1360x1000 points (2720x2000 px), `screencapture -o -l <window>`; only `lyrics-pdf.png`
+  still comes from the sample songs. The sample library on Xvfb works too, at 1360x1000 with
+  `WINIT_X11_SCALE_FACTOR=2` (French: `"language": "french"` in its `settings.json`). On Linux without a screen:
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
   `import -window root shot.png` to look at it. Install `mesa-vulkan-drivers` first: without a GPU iced falls
   back to its tiny-skia renderer, which draws sheets under the dimmed window and text past its clip (not seen with wgpu).
