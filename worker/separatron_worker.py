@@ -44,25 +44,49 @@ def emit(**fields):
 
 
 def report_progress():
-    """Turns audio-separator's tqdm bars into progress events, at most 4 a second."""
+    """Turns audio-separator's tqdm bars into progress events, at most 4 a second.
+
+    Until `passes` is set (the model's download), each bar is reported as it is.
+    After it, the step's bars add up to one 0 to 1: Demucs runs the song once per
+    shift (2) and per model of a bag, each pass with its own bar, which made the
+    progress start again from zero."""
+    state = {"passes": None, "bars": []}
     try:
         import tqdm
     except ImportError:
-        return
+        return state
     original = tqdm.tqdm.update
     last = [0.0]
 
     def update(self, n=1):
         result = original(self, n)
         if self.total:
-            fraction = min(self.n / self.total, 1.0)
+            bar = min(self.n / self.total, 1.0)
+            fraction = bar
+            passes = state["passes"]
+            if passes:
+                bars = state["bars"]
+                if not any(seen is self for seen in bars):
+                    bars.append(self)
+                fraction = min((len(bars) - 1 + bar) / passes, 1.0)
             now = time.monotonic()
-            if now - last[0] > 0.25 or fraction >= 1:
+            if now - last[0] > 0.25 or bar >= 1:
                 last[0] = now
                 emit(event="progress", fraction=round(fraction, 4))
         return result
 
     tqdm.tqdm.update = update
+    return state
+
+
+def model_passes(separator):
+    """How many times the loaded model goes over the song, each with its own bar."""
+    model = getattr(separator, "model_instance", None)
+    demucs = getattr(model, "demucs_model_instance", None)
+    if demucs is None:
+        return 1
+    bag = len(getattr(demucs, "models", None) or [demucs])
+    return bag * max(getattr(model, "shifts", 1) or 1, 1)
 
 
 def stem_kind(path, stems):
@@ -92,7 +116,7 @@ def separate_step(spec):
         hide_cuda()
         emit(event="gpu", usable=False)
     watch_parent()
-    report_progress()
+    progress = report_progress()
     from audio_separator.separator import Separator
 
     out = spec["out"]
@@ -108,6 +132,7 @@ def separate_step(spec):
         normalization_threshold=1.0,
     )
     separator.load_model(model_filename=spec["model"])
+    progress["passes"] = model_passes(separator)
     tracks = {}
     for written in separator.separate(spec["source"]):
         path = written if os.path.isabs(written) else os.path.join(out, written)
