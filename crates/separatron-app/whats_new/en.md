@@ -14,3 +14,4 @@
 
 - A double-click on a track’s pan slider centers it again.
 - On a Mac, lyrics are timed on the graphics processor: about 5 times faster.
+- The separation’s progress goes once from 0 to 100% (with Fast, it started again from zero halfway).
