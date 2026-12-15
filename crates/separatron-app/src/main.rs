@@ -21,6 +21,7 @@ mod lyrics_view;
 mod menu;
 mod mixer;
 mod pdf_sheet;
+mod reset_slider;
 mod settings;
 mod sidebar;
 mod song_list;

@@ -596,6 +596,11 @@ pub fn slider(theme: &Theme, status: slider_widget::Status) -> slider_widget::St
     }
 }
 
+/// The mark beside a slider at its usual value (the master volume's 100 %).
+pub fn slider_mark(theme: &Theme) -> Color {
+    theme.extended_palette().background.base.text.scale_alpha(0.45)
+}
+
 /// Buy Me a Coffee's own button: its yellow, its dark ink, in light and dark mode alike.
 pub fn coffee(_theme: &Theme, status: button::Status) -> button::Style {
     let yellow = match status {

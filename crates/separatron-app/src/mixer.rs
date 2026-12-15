@@ -7,6 +7,7 @@
 use crate::i18n::t;
 use crate::icons;
 use crate::level_meter::{self, LevelMeter};
+use crate::reset_slider::reset_slider;
 use crate::style::{self, size, space};
 use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Overlay, Ruler, View};
 use iced::widget::{
@@ -1051,13 +1052,15 @@ impl Mixer {
             icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
                 .style(style::secondary_text),
             tooltip(
-                mouse_area(
+                // A double-click puts it back at 100 %, marked above and below the rail.
+                reset_slider(
                     slider(0.0..=MixRules::MAX_MASTER_VOLUME, volume, MixerMessage::MasterVolume)
                         .style(style::slider)
                         .step(0.01)
                         .width(96),
+                    MixerMessage::MasterVolume(1.0),
                 )
-                .on_double_click(MixerMessage::MasterVolume(1.0)),
+                .mark((1.0 / MixRules::MAX_MASTER_VOLUME) as f32),
                 container(
                     text(t("Master volume, up to 200% (double-click for 100%). Above 100% it amplifies: keep the meter out of the red."))
                         .size(size::CALLOUT)
@@ -1069,7 +1072,9 @@ impl Mixer {
             ),
             text(crate::tr!("{percent}%", percent = format!("{:.0}", volume * 100.0)))
                 .size(size::CALLOUT)
-                .width(36)
+                // Always one line, "200 %" in French included.
+                .wrapping(text::Wrapping::None)
+                .width(44)
                 .style(style::secondary_text),
         ]
         .spacing(space::SM)
@@ -1257,14 +1262,14 @@ impl Mixer {
                 .on_release(MixerMessage::SaveTrack(kind))
                 .width(96),
             tooltip(
-                mouse_area(
+                reset_slider(
                     slider(-1.0..=1.0, stem.pan, move |pan| MixerMessage::Pan(kind, pan))
                         .style(style::slider)
                         .step(0.01)
                         .on_release(MixerMessage::SaveTrack(kind))
-                        .width(48)
-                )
-                .on_double_click(MixerMessage::CenterPan(kind)),
+                        .width(48),
+                    MixerMessage::CenterPan(kind),
+                ),
                 container(
                     text(crate::tr!(
                         "Pan: {pan} (double-click to center)",
