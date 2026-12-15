@@ -68,22 +68,63 @@ def lines_of(result):
 
 
 def device():
-    """CUDA when PyTorch sees an NVIDIA card it can run on (Windows and Linux), else the CPU.
-
-    Whisper on the CPU takes minutes for a song; on MPS it fails, so a Mac keeps the CPU.
-    An old card (no code for it in this PyTorch) or one with little memory: the CPU.
+    """Where Whisper runs: CUDA when PyTorch sees an NVIDIA card it can run on (Windows and
+    Linux), the Mac's GPU (MPS) on a Mac, else the CPU. An old NVIDIA card (no code for it in
+    this PyTorch) or one with little memory: the CPU.
     """
-    return "cuda" if use_cuda() else "cpu"
+    if use_cuda():
+        return "cuda"
+    try:
+        import torch
+
+        if torch.backends.mps.is_available():
+            return "mps"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cpu"
+
+
+def load_model_on(stable_whisper, folder, chosen):
+    """Whisper on a device. On MPS, two things of openai-whisper don't run there: the alignment
+    heads are a sparse tensor (MPS has no sparse tensors), kept on the CPU, and the DTW turns the
+    attention into float64 (MPS has none), given a CPU copy first."""
+    if chosen != "mps":
+        return stable_whisper.load_model(MODEL, download_root=folder, device=chosen)
+    import stable_whisper.timing as timing
+
+    model = stable_whisper.load_model(MODEL, download_root=folder, device="cpu")
+    heads = model._buffers.pop("alignment_heads", None)
+    model = model.to("mps")
+    if heads is not None:
+        model.alignment_heads = heads
+    if not getattr(timing.dtw, "separatron_cpu", False):
+        on_gpu = timing.dtw
+
+        def dtw(x):
+            return on_gpu(x.float().cpu())
+
+        dtw.separatron_cpu = True
+        timing.dtw = dtw
+    return model
 
 
 def load_model(stable_whisper, folder):
     chosen = device()
     if chosen != "cpu":
         try:
-            return stable_whisper.load_model(MODEL, download_root=folder, device=chosen)
+            return load_model_on(stable_whisper, folder, chosen)
         except Exception as error:  # noqa: BLE001 - not enough GPU memory: the CPU
             print(f"whisper on {chosen} failed, using the CPU: {error}", file=sys.stderr)
     return stable_whisper.load_model(MODEL, download_root=folder, device="cpu")
+
+
+def falls_back(model, error):
+    """True when a failure came from the GPU, so the CPU can do it: any failure on the Mac's GPU
+    (MPS lacks some operations), a CUDA failure on an NVIDIA card (out of memory)."""
+    where = str(getattr(model, "device", "cpu"))
+    if where.startswith("mps"):
+        return True
+    return where != "cpu" and is_cuda_failure(f"{type(error).__name__}: {error}")
 
 
 def main():
@@ -102,9 +143,10 @@ def main():
         try:
             lyrics = find_lyrics(model, job)
         except Exception as error:  # noqa: BLE001
-            if str(getattr(model, "device", "cpu")) == "cpu" or not is_cuda_failure(f"{type(error).__name__}: {error}"):
+            if not falls_back(model, error):
                 raise
-            # The card failed on the way (out of memory): the processor, from the start.
+            # The GPU failed on the way (out of memory, an operation MPS lacks): the processor,
+            # from the start.
             print(f"whisper on the GPU failed, using the CPU: {error}", file=sys.stderr)
             del model
             model = stable_whisper.load_model(MODEL, download_root=folder, device="cpu")
@@ -181,6 +223,8 @@ def align_text(model, audio, text, language):
             audio, text, language=language, original_split=True, verbose=None, progress_callback=Progress()
         )
     except Exception as error:  # noqa: BLE001 - a text that does not fit the vocals: hear the words instead
+        if falls_back(model, error):
+            raise
         print(f"alignment failed, transcribing: {error}", file=sys.stderr)
         return []
     if result is None:
@@ -193,7 +237,22 @@ def align_text(model, audio, text, language):
     return lines
 
 
-def align_lines(model, audio, sung, times, language):
+def align_line(model, clip, line, language):
+    """The words of one line in its clip of the vocals: stable-ts's align_words, one pass of the
+    model on the clip, without align's searches for words it missed (the clip is the line's own)."""
+    result = model.align_words(
+        clip, [{"start": 0.0, "end": len(clip) / RATE, "text": line}], language, verbose=None, regroup=False
+    )
+    return [word for segment in result.segments for word in (segment.words or [])]
+
+
+def align_line_searching(model, clip, line, language):
+    """The words of one line with stable-ts's align, which searches again for words it missed."""
+    result = model.align(clip, line, language=language, verbose=None)
+    return [word for segment in (result.segments if result else []) for word in (segment.words or [])]
+
+
+def align_lines(model, audio, sung, times, language, aligner=align_line):
     """Each line aligned on the vocals between its start and the next line's, with a second
     of margin. A line that can't be heard there keeps its words spread over that time."""
     length = audio.shape[-1] / RATE
@@ -207,20 +266,19 @@ def align_lines(model, audio, sung, times, language):
         words = []
         if finish - begin > 0.2:
             try:
-                result = model.align(
-                    audio[int(begin * RATE) : int(finish * RATE)], line, language=language, verbose=None
-                )
+                timed = aligner(model, audio[int(begin * RATE) : int(finish * RATE)], line, language)
                 words = [
                     {
                         "text": word.word.strip(),
                         "start": round(float(word.start) + begin, 3),
                         "end": round(float(word.end) + begin, 3),
                     }
-                    for segment in (result.segments if result else [])
-                    for word in (segment.words or [])
+                    for word in timed
                     if word.word.strip()
                 ]
             except Exception as error:  # noqa: BLE001 - the line keeps LRCLIB's time
+                if falls_back(model, error):
+                    raise
                 print(f"alignment of a line failed: {error}", file=sys.stderr)
         if not words or sum(1 for word in words if is_instant(word)) * 2 > len(words):
             words = spread(line, start, min(end, start + 0.4 * len(line.split()) + 0.6))

@@ -28,7 +28,7 @@ import sys
 import threading
 import time
 
-from separatron_gpu import hide_cuda, is_cuda_failure, use_cuda
+from separatron_gpu import cuda_refused, hide_cuda, is_cuda_failure
 
 # Keep the real stdout for events, and send everything else to stderr.
 EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
@@ -85,8 +85,10 @@ def separate_step(spec):
         import torch
         torch.backends.mps.is_available = lambda: False
         hide_cuda()
-    elif not use_cuda():
-        # An NVIDIA card PyTorch can't use: the processor, and the worker says so.
+    elif cuda_refused():
+        # An NVIDIA card PyTorch can't use: the processor, and the worker says so. Without
+        # an NVIDIA card nothing is said: a Mac runs the models on its GPU (MPS), and a PC
+        # without a card was never offered one.
         hide_cuda()
         emit(event="gpu", usable=False)
     watch_parent()
