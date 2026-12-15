@@ -123,7 +123,8 @@ def falls_back(model, error):
     (MPS lacks some operations), a CUDA failure on an NVIDIA card (out of memory)."""
     where = str(getattr(model, "device", "cpu"))
     if where.startswith("mps"):
-        return True
+        # MPS's failures: an operation it lacks, a type it has not (float64).
+        return isinstance(error, (RuntimeError, NotImplementedError, TypeError))
     return where != "cpu" and is_cuda_failure(f"{type(error).__name__}: {error}")
 
 
@@ -240,9 +241,14 @@ def align_text(model, audio, text, language):
 def align_line(model, clip, line, language):
     """The words of one line in its clip of the vocals: stable-ts's align_words, one pass of the
     model on the clip, without align's searches for words it missed (the clip is the line's own)."""
-    result = model.align_words(
-        clip, [{"start": 0.0, "end": len(clip) / RATE, "text": line}], language, verbose=None, regroup=False
-    )
+    try:
+        result = model.align_words(
+            clip, [{"start": 0.0, "end": len(clip) / RATE, "text": line}], language, verbose=None, regroup=False
+        )
+    except (KeyError, IndexError, ValueError, ZeroDivisionError) as error:
+        # align_words trips on some short lines (one "Ooh": KeyError 'tokens'): align searches.
+        print(f"align_words failed on a line, using align: {error!r}", file=sys.stderr)
+        return align_line_searching(model, clip, line, language)
     return [word for segment in result.segments for word in (segment.words or [])]
 
 
@@ -290,6 +296,8 @@ def align_lines(model, audio, sung, times, language, aligner=align_line):
 def spread(line, start, end):
     """The words of a line evenly over a time."""
     texts = line.split()
+    if not texts:
+        return [{"text": line.strip(), "start": round(start, 3), "end": round(end, 3)}]
     step = (end - start) / len(texts)
     return [
         {"text": text, "start": round(start + index * step, 3), "end": round(start + (index + 1) * step, 3)}

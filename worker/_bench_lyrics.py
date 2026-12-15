@@ -22,13 +22,13 @@ for lyrics in sorted(glob.glob(os.path.join(data, "songs", "*", "lyrics.json")),
     folder = os.path.dirname(lyrics)
     vocals = (glob.glob(os.path.join(folder, "stems", "leadVocals.*")) + glob.glob(os.path.join(folder, "stems", "vocals.*")))
     content = json.load(open(lyrics, encoding="utf-8"))
-    if vocals and len(content.get("lines", [])) >= count:
+    if vocals and sum(1 for line in content.get("lines", []) if line.get("words")) >= count:
         song = (vocals[0], content)
         break
 if not song:
     sys.exit("no song with lyrics and vocals")
 vocals, content = song
-lines = content["lines"][:count]
+lines = [line for line in content["lines"] if line.get("words")][:count]
 sung = [" ".join(w["text"] for w in line["words"]) for line in lines]
 times = [{"start": line["start"], "end": line["end"]} for line in lines]
 language = content.get("language") or "en"
@@ -57,7 +57,10 @@ def run(label, device):
             result = worker.align_lines(model, audio, sung, times, language, aligner)
             print(f"{label} {name}: {time.monotonic() - begun:.1f} s (load {loaded - started:.1f} s)", first_words(result), flush=True)
         except Exception as error:  # noqa: BLE001
+            import traceback
+
             print(f"{label} {name}: FAILED {type(error).__name__}: {error}", flush=True)
+            traceback.print_exc()
     del model
 
 
