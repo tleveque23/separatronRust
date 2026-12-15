@@ -752,7 +752,7 @@ async fn find_chords<E: Engine>(
 }
 
 /// Looks the lyrics up on LRCLIB and times each word on the vocals; without them,
-/// hears the words in the vocals (stable-ts and Whisper, on the CPU).
+/// hears the words in the vocals (stable-ts and Whisper, on the GPU when there is one).
 async fn find_lyrics<E: Engine>(
     engine: &E,
     song: &SongInfo,

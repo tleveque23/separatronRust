@@ -61,11 +61,19 @@ def hide_cuda():
         pass
 
 
-def use_cuda():
-    """True when the models should run on CUDA. Says on stderr why not, when there is a card."""
+def cuda_refused():
+    """True when there is an NVIDIA card PyTorch can't use: the models run on the processor, and
+    stderr says why. False without one (a Mac runs the models on its own GPU, Metal) or when it works."""
     problem = cuda_problem()
     if problem:
         print(f"NVIDIA card not used, the processor runs the models: {problem}", file=sys.stderr)
+        return True
+    return False
+
+
+def use_cuda():
+    """True when the models should run on CUDA. Says on stderr why not, when there is a card."""
+    if cuda_refused():
         return False
     try:
         import torch
