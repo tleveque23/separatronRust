@@ -5,6 +5,7 @@
 pub mod analysis;
 pub mod decode;
 pub mod export;
+pub mod level;
 pub mod mix;
 pub mod player;
 pub mod render;
@@ -14,6 +15,7 @@ pub mod stretch;
 pub use analysis::{AudioInfo, audio_info, build_peaks, load_or_build_peaks};
 pub use decode::TrackReader;
 pub use export::Exporter;
+pub use level::{LevelTap, Limiter};
 pub use player::{Player, PlayerState, output_devices};
 pub use render::{Renderer, TrackSource};
 

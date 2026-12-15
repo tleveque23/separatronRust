@@ -52,8 +52,13 @@ fn speed_and_volume_stay_in_range() {
     assert_eq!(player.rate(), 0.5);
     player.set_rate(1.234);
     assert_eq!(player.rate(), 1.25);
-    player.set_master_volume(2.0);
-    assert_eq!(player.master_volume(), 1.0);
+    player.set_master_volume(1.5);
+    assert_eq!(player.master_volume(), 1.5);
+    player.set_master_volume(3.0);
+    assert_eq!(player.master_volume(), 2.0);
+    player.set_master_volume(-1.0);
+    assert_eq!(player.master_volume(), 0.0);
+    assert_eq!(player.take_levels(), (0.0, 0.0));
     player.set_looping(true);
     assert!(player.is_looping());
 }

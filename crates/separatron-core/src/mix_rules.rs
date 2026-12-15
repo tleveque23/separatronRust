@@ -12,6 +12,16 @@ impl MixRules {
         clamped * clamped
     }
 
+    /// How far the master volume goes: 200 %, four times the gain (+12 dB), for a song recorded too softly.
+    pub const MAX_MASTER_VOLUME: f64 = 2.0;
+
+    /// Gain for the whole mix, 0...4: the master volume, 0...2, squared like a track's. Above 100 % it
+    /// amplifies; the level meter shows when that goes too far.
+    pub fn master_gain(volume: f64) -> f64 {
+        let clamped = if volume.is_finite() { volume.clamp(0.0, Self::MAX_MASTER_VOLUME) } else { 1.0 };
+        clamped * clamped
+    }
+
     /// A playback position kept inside the song.
     pub fn clamp(seconds: f64, duration: f64) -> f64 {
         if !(duration > 0.0) || !seconds.is_finite() {

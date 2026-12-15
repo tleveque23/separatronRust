@@ -345,6 +345,18 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("“{title}” was deleted.", "« {title} » a été supprimé."),
     ("Undo", "Annuler"),
     ("Separating {percent} %", "Séparation {percent} %"),
+    ("{percent}%", "{percent} %"),
+    // The letters under the level meter's bars: left and right.
+    ("L", "G"),
+    ("R", "D"),
+    (
+        "Master volume, up to 200% (double-click for 100%). Above 100% it amplifies: keep the meter out of the red.",
+        "Volume général, jusqu’à 200 % (double-clic pour 100 %). Au-dessus de 100 %, il amplifie : gardez le vumètre hors du rouge.",
+    ),
+    (
+        "Level of what you hear. Red is too loud: the sound is squeezed, lower the volume. Click the red light to turn it off.",
+        "Niveau de ce que vous entendez. Le rouge est trop fort : le son est écrasé, baissez le volume. Cliquez sur le voyant rouge pour l’éteindre.",
+    ),
     ("⚠ Failed", "⚠ Échec"),
     ("Not separated", "Non séparé"),
     ("No Results", "Aucun résultat"),
