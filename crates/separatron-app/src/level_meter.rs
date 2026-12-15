@@ -4,6 +4,7 @@
 //! click turns it off). The red zone is tinted even in silence, so people see where not to go. Drawn on
 //! a canvas from the levels the player measured; nothing is kept between frames.
 
+use crate::i18n::t;
 use crate::style::{size, space};
 use iced::mouse;
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program};
@@ -123,7 +124,7 @@ impl<M: Clone> Program<M> for LevelMeter<M> {
                 let color = zone_color(LevelMeterRules::zone(channel.hold), dark);
                 frame.fill_rectangle(Point::new(x, (y - 1.0).max(layout.top)), Size::new(BAR, 2.0), color);
             }
-            let letter = if index == 0 { "L" } else { "R" };
+            let letter = if index == 0 { t("L") } else { t("R") };
             frame.fill_text(canvas::Text {
                 content: letter.to_owned(),
                 position: Point::new(x + BAR / 2.0, layout.bottom + space::XS),

@@ -346,6 +346,9 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Undo", "Annuler"),
     ("Separating {percent} %", "Séparation {percent} %"),
     ("{percent}%", "{percent} %"),
+    // The letters under the level meter's bars: left and right.
+    ("L", "G"),
+    ("R", "D"),
     (
         "Master volume, up to 200% (double-click for 100%). Above 100% it amplifies: keep the meter out of the red.",
         "Volume général, jusqu’à 200 % (double-clic pour 100 %). Au-dessus de 100 %, il amplifie : gardez le vumètre hors du rouge.",
