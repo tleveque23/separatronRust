@@ -46,11 +46,12 @@ def emit(**fields):
 def report_progress():
     """Turns audio-separator's tqdm bars into progress events, at most 4 a second.
 
-    Until `passes` is set (the model's download), each bar is reported as it is.
+    Until `separator` is set (the model's download), each bar is reported as it is.
     After it, the step's bars add up to one 0 to 1: Demucs runs the song once per
     shift (2) and per model of a bag, each pass with its own bar, which made the
-    progress start again from zero."""
-    state = {"passes": None, "bars": []}
+    progress start again from zero. The passes are counted at each new bar: newer
+    audio-separators load the Demucs weights only when the separation starts."""
+    state = {"separator": None, "passes": 1, "bars": []}
     try:
         import tqdm
     except ImportError:
@@ -63,12 +64,12 @@ def report_progress():
         if self.total:
             bar = min(self.n / self.total, 1.0)
             fraction = bar
-            passes = state["passes"]
-            if passes:
+            if state["separator"] is not None:
                 bars = state["bars"]
                 if not any(seen is self for seen in bars):
                     bars.append(self)
-                fraction = min((len(bars) - 1 + bar) / passes, 1.0)
+                    state["passes"] = model_passes(state["separator"])
+                fraction = min((len(bars) - 1 + bar) / state["passes"], 1.0)
             now = time.monotonic()
             if now - last[0] > 0.25 or bar >= 1:
                 last[0] = now
@@ -132,7 +133,7 @@ def separate_step(spec):
         normalization_threshold=1.0,
     )
     separator.load_model(model_filename=spec["model"])
-    progress["passes"] = model_passes(separator)
+    progress["separator"] = separator
     tracks = {}
     for written in separator.separate(spec["source"]):
         path = written if os.path.isabs(written) else os.path.join(out, written)
