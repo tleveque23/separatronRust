@@ -11,7 +11,7 @@ lyrics with their chords. Everything runs on your computer, with no online servi
 This is the port of [Separatron for the Mac](https://github.com/tleveque23/separatron) to Rust, with a native UI
 ([iced](https://iced.rs)), for **Windows and Linux** (and macOS). The app is in English and French.
 
-![A song split into 12 tracks, on Linux: the play bar on top, then each track with its switch, solo button, volume, pan and waveform, the drum parts under an open Drums group, and the chord lane at the bottom, with a capo on 3](docs/screenshots/tracks.png)
+![Fast Car by Tracy Chapman split into 6 tracks: the play bar on top with the tempo (104 BPM), then each track with its switch, solo button, volume, pan and waveform, the Metronome track under them, the level meter at the right, and the chord lane at the bottom](docs/screenshots/tracks.png)
 
 ## What it does
 
@@ -54,7 +54,7 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
 
-![Lyrics mode with a capo on fret 3: each line with the chord shapes above its words, the line being sung lit word by word, the player on top, and at the bottom the Tracks button beside the chord lane](docs/screenshots/lyrics.png)
+![Lyrics mode on Fast Car: each line with its chords above its words, the line being sung lit word by word, the player on top, and at the bottom the Tracks button beside the chord lane](docs/screenshots/lyrics.png)
 
 - **The lyrics take the whole view**, with each chord above the word sung when it starts. The line being sung lights
   up word by word and the view follows it. A click on a line plays from it.
@@ -63,7 +63,7 @@ Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View 
 - **At the bottom**, the Tracks button sits beside the chord lane. It (Ctrl+T) opens every track with its switch, solo
   button and volume over the lyrics.
 
-![The track controls over the lyrics: each track with its switch, solo button and volume, the drum parts under their group, and All Off and All On](docs/screenshots/lyrics-tracks.png)
+![The track controls over the lyrics: each track with its switch, solo button and volume, and All Off and All On](docs/screenshots/lyrics-tracks.png)
 
 **Where the lyrics come from.** The first time you open the lyrics of a song, the app looks for the text on
 [LRCLIB](https://lrclib.net), a free lyrics database, with the song's title and artist (nothing else is sent; turn it
@@ -304,7 +304,7 @@ C'est le portage de [Separatron pour Mac](https://github.com/tleveque23/separatr
 ([iced](https://iced.rs)), pour **Windows et Linux** (et macOS). L'app est en français et en anglais : elle suit la
 langue du système, ou celle choisie dans Réglages > Général.
 
-![Un morceau séparé en 12 pistes, sous Linux : la barre de lecture en haut, puis chaque piste avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde, les parties de batterie dans le groupe Batterie ouvert, et la bande d'accords en bas, avec un capo en case 3](docs/screenshots/fr/tracks.png)
+![Fast Car de Tracy Chapman séparé en 6 pistes : la barre de lecture en haut avec le tempo (104 BPM), puis chaque piste avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde, la piste Métronome dessous, le vumètre à droite, et la bande d'accords en bas](docs/screenshots/fr/tracks.png)
 
 ## Ce que fait l'app
 
@@ -346,7 +346,7 @@ langue du système, ou celle choisie dans Réglages > Général.
 
 Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 
-![Le mode paroles avec un capo en case 3 : chaque ligne avec les formes d'accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, le lecteur en haut, et en bas le bouton Pistes à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
+![Le mode paroles sur Fast Car : chaque ligne avec ses accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, le lecteur en haut, et en bas le bouton Pistes à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
 
 - **Les paroles prennent toute la vue**, avec chaque accord au-dessus du mot chanté quand il commence. La ligne chantée
   s'allume mot par mot et la vue la suit. Un clic sur une ligne lance la lecture à cet endroit.
@@ -355,7 +355,7 @@ Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 - **En bas**, le bouton Pistes est à côté de la bande d'accords. Il (Ctrl+T) ouvre chaque piste avec son interrupteur,
   son bouton solo et son volume par-dessus les paroles.
 
-![Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, les parties de batterie dans leur groupe, et Tout désactiver et Tout activer](docs/screenshots/fr/lyrics-tracks.png)
+![Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, et Tout désactiver et Tout activer](docs/screenshots/fr/lyrics-tracks.png)
 
 **D'où viennent les paroles.** La première fois qu'on ouvre les paroles d'un morceau, l'app cherche le texte sur
 [LRCLIB](https://lrclib.net) avec le titre et l'artiste (rien d'autre n'est envoyé ; on peut couper cette recherche dans
