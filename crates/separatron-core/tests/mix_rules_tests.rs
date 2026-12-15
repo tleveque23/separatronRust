@@ -44,3 +44,11 @@ fn drum_parts_are_the_kit_pieces() {
     assert_eq!(parts, [Kick, Snare, Toms, Hihat, Ride, Crash]);
     assert!(!Drums.is_drum_part());
 }
+
+#[test]
+fn master_gain_goes_to_four_times() {
+    for (volume, expected) in [(0.0, 0.0), (0.5, 0.25), (1.0, 1.0), (1.5, 2.25), (2.0, 4.0), (3.0, 4.0), (-1.0, 0.0)] {
+        assert_eq!(MixRules::master_gain(volume), expected);
+    }
+    assert_eq!(MixRules::master_gain(f64::NAN), 1.0);
+}

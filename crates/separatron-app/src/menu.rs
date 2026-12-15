@@ -10,7 +10,7 @@ use crate::style::{self, radius, size, space};
 use crate::{App, Message, Page};
 use iced::widget::{Column, Row, Space, button, column, container, mouse_area, opaque, row, rule, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
-use separatron_core::{SeparationPreset, SeparationState};
+use separatron_core::{MixRules, SeparationPreset, SeparationState};
 
 /// The bar's height.
 pub const BAR_HEIGHT: f32 = 28.0;
@@ -348,8 +348,12 @@ impl App {
                     .item(t("Back 5 Seconds"), "←", on(MixerMessage::Skip(-SKIP_SECONDS)))
                     .item(t("Forward 5 Seconds"), "→", on(MixerMessage::Skip(SKIP_SECONDS)))
                     .separator()
-                    .item(t("Louder"), "Ctrl+↑", when(tracks, Message::Louder))
-                    .item(t("Softer"), "Ctrl+↓", when(tracks, Message::Softer))
+                    .item(
+                        t("Louder"),
+                        "Ctrl+↑",
+                        when(tracks && self.mixer.master_volume() < MixRules::MAX_MASTER_VOLUME, Message::Louder),
+                    )
+                    .item(t("Softer"), "Ctrl+↓", when(tracks && self.mixer.master_volume() > 0.0, Message::Softer))
                     .separator()
                     .item(t("Slower"), "Ctrl+[", on(MixerMessage::Slower))
                     .item(t("Faster"), "Ctrl+]", on(MixerMessage::Faster))

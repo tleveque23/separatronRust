@@ -18,6 +18,7 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 ## Écouter et mixer les pistes
 
 - La barre du haut fait jouer le morceau : retour au début, lecture ou pause, boucle, la tête de lecture, le volume et la vitesse (plus lent ou plus rapide sans changer la hauteur). Elle reste en haut, au-dessus des pistes comme des paroles.
+- Le volume va jusqu’à 200 % : au-dessus de 100 %, il amplifie un morceau enregistré trop bas. Le **vumètre**, à droite des pistes, montre ce que vous entendez : vert, jaune près du haut, rouge quand c’est trop fort. Dans le rouge, un limiteur écrase les moments les plus forts pour qu’ils ne grésillent pas, mais le son perd de sa vigueur : baissez le volume. Le voyant du haut reste rouge deux secondes ; cliquez dessus pour l’éteindre.
 - Chaque piste a son interrupteur (active ou non), **S** (solo : seulement cette piste), son volume et son panoramique. Les parties de la batterie sont regroupées sous Batterie et peuvent être affichées une à une.
 - Cliquez ou glissez sur une forme d’onde pour déplacer la tête de lecture. Zoomez pour voir une partie du morceau de près.
 - Les menus **Lecture** et **Piste** font tout cela au clavier.

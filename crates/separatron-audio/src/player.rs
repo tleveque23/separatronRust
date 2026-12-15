@@ -2,9 +2,10 @@
 //! on Linux, Core Audio on macOS). Port of the Swift app's `MultitrackPlayer`.
 //!
 //! The audio thread decodes, mixes and stretches a little ahead into a ring buffer; the device callback
-//! only copies from it, applies the master volume, and never waits.
+//! only copies from it, applies the master volume, measures the level for the meter, limits, and never waits.
 
 use crate::AudioError;
+use crate::level::{LevelTap, Limiter};
 use crate::mix::{AtomicF32, TrackControl};
 use crate::render::{MetronomeControl, OpenedTracks, Renderer, TrackSource};
 use crate::resample::Linear;
@@ -51,7 +52,10 @@ struct Shared {
     looping: AtomicBool,
     /// Seconds, as f64 bits.
     position: AtomicU64,
+    /// 0...4, from `MixRules::master_gain`.
     master_gain: AtomicF32,
+    /// The level after the master volume, before the limiter, for the meter.
+    levels: LevelTap,
     /// Asked for by the audio thread, done by the callback: empty the ring buffer.
     flush_asked: AtomicU64,
     flush_done: AtomicU64,
@@ -129,6 +133,7 @@ impl Player {
             looping: AtomicBool::new(false),
             position: AtomicU64::new(0f64.to_bits()),
             master_gain: AtomicF32::new(1.0),
+            levels: LevelTap::default(),
             flush_asked: AtomicU64::new(0),
             flush_done: AtomicU64::new(0),
             device_lost: AtomicBool::new(false),
@@ -367,14 +372,21 @@ impl Player {
         self.send(Command::Rate(self.rate));
     }
 
-    /// The volume of the whole mix, 0...1, squared like a track's.
+    /// The volume of the whole mix, 0...2 (`MixRules::MAX_MASTER_VOLUME`), squared like a track's: above 1 it
+    /// amplifies, and the limiter keeps the loudest moments under full scale.
     pub fn master_volume(&self) -> f64 {
         self.master_volume
     }
 
     pub fn set_master_volume(&mut self, volume: f64) {
-        self.master_volume = volume.clamp(0.0, 1.0);
-        self.shared.master_gain.set(MixRules::gain(self.master_volume, false) as f32);
+        self.master_volume = if volume.is_finite() { volume.clamp(0.0, MixRules::MAX_MASTER_VOLUME) } else { 1.0 };
+        self.shared.master_gain.set(MixRules::master_gain(self.master_volume) as f32);
+    }
+
+    /// The highest sample of each channel heard since the last call (1 is full scale; above 1, the limiter
+    /// squeezes the sound), for the level meter. Silence while paused.
+    pub fn take_levels(&self) -> (f32, f32) {
+        self.shared.levels.take()
     }
 
     /// The mixer settings of the track at `index` in the list given to `load`.
@@ -758,6 +770,7 @@ where
     T: SizedSample + FromSample<f32>,
 {
     let channels = usize::from(config.channels).max(1);
+    let mut limiter = Limiter::new(config.sample_rate);
     let data_shared = Arc::clone(shared);
     let error_shared = Arc::clone(shared);
     device.build_output_stream(
@@ -766,7 +779,7 @@ where
             let timestamp = info.timestamp();
             let latency = timestamp.playback.duration_since(timestamp.callback).min(MAX_DEVICE_LATENCY);
             data_shared.device_latency.store(latency.as_micros() as u64, Ordering::Relaxed);
-            write_output(data, channels, &mut consumer, &data_shared);
+            write_output(data, channels, &mut consumer, &mut limiter, &data_shared);
         },
         move |error: cpal::Error| match error.kind() {
             cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => {}
@@ -776,9 +789,14 @@ where
     )
 }
 
-/// The device callback: copies from the ring buffer, never waits.
-fn write_output<T>(data: &mut [T], channels: usize, consumer: &mut rtrb::Consumer<f32>, shared: &Shared)
-where
+/// The device callback: copies from the ring buffer, applies the master volume, measures, limits, never waits.
+fn write_output<T>(
+    data: &mut [T],
+    channels: usize,
+    consumer: &mut rtrb::Consumer<f32>,
+    limiter: &mut Limiter,
+    shared: &Shared,
+) where
     T: SizedSample + FromSample<f32>,
 {
     shared.callbacks.fetch_add(1, Ordering::Relaxed);
@@ -792,12 +810,16 @@ where
     }
     let playing = shared.playing.load(Ordering::Relaxed);
     let gain = shared.master_gain.get();
+    let (mut highest_left, mut highest_right) = (0f32, 0f32);
     for frame in data.chunks_mut(channels) {
         let (left, right) = if playing && consumer.slots() >= 2 {
             (consumer.pop().unwrap_or(0.0) * gain, consumer.pop().unwrap_or(0.0) * gain)
         } else {
             (0.0, 0.0)
         };
+        highest_left = highest_left.max(left.abs());
+        highest_right = highest_right.max(right.abs());
+        let (left, right) = limiter.process(left, right);
         if channels == 1 {
             frame[0] = T::from_sample(0.5 * (left + right));
             continue;
@@ -810,6 +832,7 @@ where
             });
         }
     }
+    shared.levels.record(highest_left, highest_right);
 }
 
 #[cfg(test)]

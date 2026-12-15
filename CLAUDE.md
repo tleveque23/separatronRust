@@ -29,7 +29,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   the time stretch, so they stay sharp at any speed; the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
-  `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
+  `level.rs` (`LevelTap`: the highest sample per channel since the screen looked, atomics; `Limiter`: keeps the output under full scale, the master volume goes to 200 %), `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
   and four of the device's blocks or two and a half of its largest request, the callback only copies and applies
   the master volume; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
   path), ALSA without a server, both asked for 40 ms blocks: ALSA's default through PipeWire, two small blocks,
@@ -44,7 +44,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
   `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
   `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop),
-  `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
+  `level_meter.rs` (the level meter in its column at the right of the lanes, canvas; `core::level_meter` has the scale and the bars' fall, hold and red light, the same as the Swift app's `LevelMeter.swift`; measured in the device callback after the master volume, before the limiter), `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
   unless Alt; the metronome's `Beats` lane; Shift-scroll
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the

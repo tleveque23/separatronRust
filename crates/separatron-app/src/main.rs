@@ -14,6 +14,7 @@ mod fr;
 mod help;
 mod i18n;
 mod icons;
+mod level_meter;
 mod lyrics_editor;
 mod lyrics_pdf;
 mod lyrics_view;

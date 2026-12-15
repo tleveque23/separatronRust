@@ -1,10 +1,12 @@
 //! The song's player: the transport bar (start, play, loop, position, volume, speed, zoom) and the
 //! track lanes (on/off, solo, volume, pan, waveform), with the drum parts under a Drums group.
-//! Under them, the metronome as a track; in the bar, the song's tempo, which opens the tempo panel.
+//! Under them, the metronome as a track; in the bar, the song's tempo, which opens the tempo panel. At the
+//! right of the lanes, the level meter (`level_meter.rs`), fed from the player about 30 times a second.
 //! Port of the Mac app's `TransportBar`, `StemList`, `StemRow`, `DrumGroupRow`, `MetronomeRow` and `TempoPopover`.
 
 use crate::i18n::t;
 use crate::icons;
+use crate::level_meter::{self, LevelMeter};
 use crate::style::{self, size, space};
 use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Overlay, Ruler, View};
 use iced::widget::{
@@ -14,8 +16,8 @@ use iced::widget::{
 use iced::{Alignment, Element, Length, Subscription, Task};
 use separatron_audio::{Player, PlayerState, TrackSource};
 use separatron_core::{
-    BeatsFile, LoopRegion, MetronomeSound, MixRules, Peaks, PlaybackSpeed, SeparationState, SongFolder, StemKind,
-    TempoRules, TimelineWindow,
+    BeatsFile, LoopRegion, MeterChannel, MetronomeSound, MixRules, Peaks, PlaybackSpeed, SeparationState, SongFolder,
+    StemKind, TempoRules, TimelineWindow,
 };
 use separatron_library::{Library, Song, Stem};
 use std::collections::{HashMap, HashSet};
@@ -78,6 +80,8 @@ pub enum MixerMessage {
     /// Move the playhead to a time (a chord, a line of the lyrics).
     SeekTo(f64),
     Tick,
+    /// A click on the meter's red light: off.
+    ClearOver,
     MetronomeOn(bool),
     ToggleMetronome,
     MetronomeVolume(f64),
@@ -189,6 +193,9 @@ pub struct Mixer {
     epoch: Instant,
     /// The Loop button's tip, which names the part looped.
     loop_tip: String,
+    /// The level meter's two channels, and when they were last updated, in seconds since `epoch`.
+    meter: [MeterChannel; 2],
+    meter_time: f64,
 }
 
 impl Mixer {
@@ -216,11 +223,15 @@ impl Mixer {
             taps: Vec::new(),
             epoch: Instant::now(),
             loop_tip: String::new(),
+            meter: [MeterChannel::default(); 2],
+            meter_time: 0.0,
         }
     }
 
     pub fn subscription(&self) -> Subscription<MixerMessage> {
-        if self.state.is_playing {
+        // After a pause, the meter keeps falling to silence.
+        let meter_moving = self.meter.iter().any(|channel| !channel.is_quiet(self.meter_time));
+        if self.state.is_playing || meter_moving {
             iced::time::every(Duration::from_millis(33)).map(|_| MixerMessage::Tick)
         } else {
             Subscription::none()
@@ -411,7 +422,14 @@ impl Mixer {
                 }
             }
             MixerMessage::SeekTo(seconds) => self.player.seek(seconds),
-            MixerMessage::Tick => {}
+            MixerMessage::Tick => {
+                let now = self.epoch.elapsed().as_secs_f64();
+                let (left, right) = self.player.take_levels();
+                self.meter[0].update(f64::from(left), now);
+                self.meter[1].update(f64::from(right), now);
+                self.meter_time = now;
+            }
+            MixerMessage::ClearOver => self.meter.iter_mut().for_each(MeterChannel::clear_over),
             MixerMessage::MetronomeOn(on) => self.player.set_metronome_on(on),
             MixerMessage::ToggleMetronome => self.player.set_metronome_on(!self.player.metronome_on()),
             MixerMessage::MetronomeVolume(volume) => self.player.set_metronome_volume(volume),
@@ -761,9 +779,15 @@ impl Mixer {
             .is_some_and(|stem| !stem.is_muted)
     }
 
-    /// Master volume up or down by a tenth.
+    /// Master volume up or down by a tenth, up to 200 %.
     pub fn nudge_volume(&mut self, delta: f64) {
-        self.player.set_master_volume((self.player.master_volume() + delta).clamp(0.0, 1.0));
+        let volume = ((self.player.master_volume() + delta) * 10.0).round() / 10.0;
+        self.player.set_master_volume(volume.clamp(0.0, MixRules::MAX_MASTER_VOLUME));
+    }
+
+    /// The master volume, 0...2.
+    pub fn master_volume(&self) -> f64 {
+        self.player.master_volume()
     }
 
     fn view_window(&self) -> View {
@@ -1026,7 +1050,27 @@ impl Mixer {
         row![
             icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
                 .style(style::secondary_text),
-            slider(0.0..=1.0, volume, MixerMessage::MasterVolume).style(style::slider).step(0.01).width(80),
+            tooltip(
+                mouse_area(
+                    slider(0.0..=MixRules::MAX_MASTER_VOLUME, volume, MixerMessage::MasterVolume)
+                        .style(style::slider)
+                        .step(0.01)
+                        .width(96),
+                )
+                .on_double_click(MixerMessage::MasterVolume(1.0)),
+                container(
+                    text(t("Master volume, up to 200% (double-click for 100%). Above 100% it amplifies: keep the meter out of the red."))
+                        .size(size::CALLOUT)
+                )
+                .padding(space::SM)
+                .max_width(280)
+                .style(style::tooltip),
+                tooltip::Position::Bottom,
+            ),
+            text(crate::tr!("{percent}%", percent = format!("{:.0}", volume * 100.0)))
+                .size(size::CALLOUT)
+                .width(36)
+                .style(style::secondary_text),
         ]
         .spacing(space::SM)
         .align_y(Alignment::Center)
@@ -1147,10 +1191,31 @@ impl Mixer {
             .padding(iced::Padding::default().left(lanes_left).right(space::XS))
             .width(Length::Fill)
             .height(Length::Fill);
-        scrollable(container(iced::widget::stack![list, overlay]).padding([space::MD, space::LG]))
+        let lanes = scrollable(container(iced::widget::stack![list, overlay]).padding([space::MD, space::LG]))
             .style(style::scrollbar)
             .height(Length::Fill)
-            .into()
+            .width(Length::Fill);
+        row![lanes, rule::vertical(1), self.level_meter()].into()
+    }
+
+    /// The level meter's column, at the right of the lanes: it stays there while the lanes scroll.
+    fn level_meter(&self) -> Element<'_, MixerMessage> {
+        let meter =
+            canvas(LevelMeter { channels: self.meter, now: self.meter_time, on_clear: MixerMessage::ClearOver })
+                .width(level_meter::WIDTH)
+                .height(Length::Fill);
+        tooltip(
+            container(meter).padding(iced::Padding::from([space::MD, space::SM]).top(space::MD + RULER_HEIGHT - 8.0)),
+            container(
+                text(t("Level of what you hear. Red is too loud: the sound is squeezed, lower the volume. Click the red light to turn it off."))
+                    .size(size::CALLOUT),
+            )
+            .padding(space::SM)
+            .max_width(260)
+            .style(style::tooltip),
+            tooltip::Position::Left,
+        )
+        .into()
     }
 
     fn lane_view(&self, kinds: &[StemKind], window: View, dimmed: bool) -> Element<'_, MixerMessage> {
