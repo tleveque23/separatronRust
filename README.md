@@ -11,7 +11,10 @@ lyrics with their chords. Everything runs on your computer, with no online servi
 This is the port of [Separatron for the Mac](https://github.com/tleveque23/separatron) to Rust, with a native UI
 ([iced](https://iced.rs)), for **Windows and Linux** (and macOS). The app is in English and French.
 
-![Fast Car by Tracy Chapman split into 6 tracks: the play bar on top with the tempo (104 BPM), then each track with its switch, solo button, volume, pan and waveform, the Metronome track under them, the level meter at the right, and the chord lane at the bottom](docs/screenshots/tracks.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tracks-dark.png">
+  <img alt="Fast Car by Tracy Chapman split into 6 tracks: the play bar on top with the tempo (104 BPM), then each track with its switch, solo button, volume, pan and waveform, the Metronome track under them, the level meter at the right, and the chord lane at the bottom" src="docs/screenshots/tracks.png">
+</picture>
 
 ## What it does
 
@@ -54,7 +57,10 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
 
-![Lyrics mode on Fast Car: each line with its chords above its words, the line being sung lit word by word, the player on top, and at the bottom the Tracks button beside the chord lane](docs/screenshots/lyrics.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/lyrics-dark.png">
+  <img alt="Lyrics mode on Fast Car: each line with its chords above its words, the line being sung lit word by word, the player on top, and at the bottom the Tracks button beside the chord lane" src="docs/screenshots/lyrics.png">
+</picture>
 
 - **The lyrics take the whole view**, with each chord above the word sung when it starts. The line being sung lights
   up word by word and the view follows it. A click on a line plays from it.
@@ -63,7 +69,10 @@ Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View 
 - **At the bottom**, the Tracks button sits beside the chord lane. It (Ctrl+T) opens every track with its switch, solo
   button and volume over the lyrics.
 
-![The track controls over the lyrics: each track with its switch, solo button and volume, and All Off and All On](docs/screenshots/lyrics-tracks.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/lyrics-tracks-dark.png">
+  <img alt="The track controls over the lyrics: each track with its switch, solo button and volume, and All Off and All On" src="docs/screenshots/lyrics-tracks.png">
+</picture>
 
 **Where the lyrics come from.** The first time you open the lyrics of a song, the app looks for the text on
 [LRCLIB](https://lrclib.net), a free lyrics database, with the song's title and artist (nothing else is sent; turn it
@@ -85,7 +94,10 @@ start joins it to the line above, and the chords go with their words. Save (Ctrl
 leaving with changes asks first. Revert to Original (Ctrl+Alt+Shift+E) puts back the words, the chord positions, or
 both, as they were found.
 
-![The lyrics being edited: a hint on clicking and dragging, each chord in a small button above its letter, + after each line, and Cancel and Save in the toolbar](docs/screenshots/lyrics-edit.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/lyrics-edit-dark.png">
+  <img alt="The lyrics being edited: a hint on clicking and dragging, each chord in a small button above its letter, + after each line, and Cancel and Save in the toolbar" src="docs/screenshots/lyrics-edit.png">
+</picture>
 
 **Lyrics and chords as a PDF or a Word document.** File > Export Lyrics as PDF or Word (Ctrl+Shift+E, or PDF in the
 toolbar) shows the pages beside their options: PDF or Word, one or two columns, the font size, bold chords, the top and bottom margins, and Letter or A4
@@ -304,7 +316,10 @@ C'est le portage de [Separatron pour Mac](https://github.com/tleveque23/separatr
 ([iced](https://iced.rs)), pour **Windows et Linux** (et macOS). L'app est en français et en anglais : elle suit la
 langue du système, ou celle choisie dans Réglages > Général.
 
-![Fast Car de Tracy Chapman séparé en 6 pistes : la barre de lecture en haut avec le tempo (104 BPM), puis chaque piste avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde, la piste Métronome dessous, le vumètre à droite, et la bande d'accords en bas](docs/screenshots/fr/tracks.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fr/tracks-dark.png">
+  <img alt="Fast Car de Tracy Chapman séparé en 6 pistes : la barre de lecture en haut avec le tempo (104 BPM), puis chaque piste avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde, la piste Métronome dessous, le vumètre à droite, et la bande d'accords en bas" src="docs/screenshots/fr/tracks.png">
+</picture>
 
 ## Ce que fait l'app
 
@@ -346,7 +361,10 @@ langue du système, ou celle choisie dans Réglages > Général.
 
 Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 
-![Le mode paroles sur Fast Car : chaque ligne avec ses accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, le lecteur en haut, et en bas le bouton Pistes à côté de la bande d'accords](docs/screenshots/fr/lyrics.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fr/lyrics-dark.png">
+  <img alt="Le mode paroles sur Fast Car : chaque ligne avec ses accords au-dessus de ses mots, la ligne chantée qui s'allume mot par mot, le lecteur en haut, et en bas le bouton Pistes à côté de la bande d'accords" src="docs/screenshots/fr/lyrics.png">
+</picture>
 
 - **Les paroles prennent toute la vue**, avec chaque accord au-dessus du mot chanté quand il commence. La ligne chantée
   s'allume mot par mot et la vue la suit. Un clic sur une ligne lance la lecture à cet endroit.
@@ -355,7 +373,10 @@ Ctrl+1 et Ctrl+2 passent des pistes aux paroles.
 - **En bas**, le bouton Pistes est à côté de la bande d'accords. Il (Ctrl+T) ouvre chaque piste avec son interrupteur,
   son bouton solo et son volume par-dessus les paroles.
 
-![Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, et Tout désactiver et Tout activer](docs/screenshots/fr/lyrics-tracks.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fr/lyrics-tracks-dark.png">
+  <img alt="Les pistes par-dessus les paroles : chaque piste avec son interrupteur, son bouton solo et son volume, et Tout désactiver et Tout activer" src="docs/screenshots/fr/lyrics-tracks.png">
+</picture>
 
 **D'où viennent les paroles.** La première fois qu'on ouvre les paroles d'un morceau, l'app cherche le texte sur
 [LRCLIB](https://lrclib.net) avec le titre et l'artiste (rien d'autre n'est envoyé ; on peut couper cette recherche dans
@@ -376,7 +397,10 @@ d'y taper : Retour la coupe en deux, Retour arrière à son début la joint à l
 leurs mots. Enregistrer (Ctrl+S) ; quitter avec des modifications demande d'abord. Revenir à l'original
 (Ctrl+Alt+Maj+E) remet les mots, la position des accords, ou les deux.
 
-![Les paroles en cours de modification : une aide sur les clics et le glisser, chaque accord dans un petit bouton au-dessus de sa lettre, un + après chaque ligne, et Annuler et Enregistrer dans la barre d'outils](docs/screenshots/fr/lyrics-edit.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fr/lyrics-edit-dark.png">
+  <img alt="Les paroles en cours de modification : une aide sur les clics et le glisser, chaque accord dans un petit bouton au-dessus de sa lettre, un + après chaque ligne, et Annuler et Enregistrer dans la barre d'outils" src="docs/screenshots/fr/lyrics-edit.png">
+</picture>
 
 **Les paroles et les accords en PDF ou en document Word.** Fichier > Exporter les paroles en PDF ou Word (Ctrl+Maj+E,
 ou PDF dans la barre d'outils) montre les pages à côté de leurs options : PDF ou Word, une ou deux colonnes, taille de la police, accords en gras, marges du haut
