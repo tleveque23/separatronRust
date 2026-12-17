@@ -79,7 +79,7 @@ fn main() -> iced::Result {
         .font(style::FONT_FACES[2])
         .font(style::FONT_FACES[3])
         .window(window::Settings {
-            size: Size::new(1440.0, 880.0),
+            size: screenshot_window().unwrap_or(Size::new(1440.0, 880.0)),
             icon: window_icon(),
             platform_specific: platform_window(),
             ..Default::default()
@@ -89,6 +89,14 @@ fn main() -> iced::Result {
     separatron_engine::process::terminate_all();
     files::empty_deleted(&root);
     result
+}
+
+/// With a test library, `SEPARATRON_WINDOW=1360x1000` sets the window's size, for the README's screenshots.
+fn screenshot_window() -> Option<Size> {
+    std::env::var_os("SEPARATRON_LIBRARY").filter(|value| !value.is_empty())?;
+    let size = std::env::var("SEPARATRON_WINDOW").ok()?;
+    let (width, height) = size.split_once('x')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
 }
 
 /// On Linux, the window's app id matches `separatron.desktop`, so the dock shows its icon and name.
@@ -492,8 +500,26 @@ impl App {
         app.reload();
         app.read_models();
         app.whats_new_at_launch();
+        let shown = app.screenshot_song();
         let mode = iced::system::theme().map(Message::SystemTheme);
-        (app, Task::batch([check, mode, check_for_update()]))
+        (app, Task::batch([check, mode, check_for_update(), shown]))
+    }
+
+    /// With a test library, `SEPARATRON_SELECT=<title>` chooses that song and `SEPARATRON_POSITION=<seconds>`
+    /// moves the playhead there, so a copy of a real library is shot without touching the screen.
+    fn screenshot_song(&mut self) -> Task<Message> {
+        if std::env::var_os("SEPARATRON_LIBRARY").is_none_or(|value| value.is_empty()) {
+            return Task::none();
+        }
+        let Ok(title) = std::env::var("SEPARATRON_SELECT") else { return Task::none() };
+        let Some(id) = self.songs.iter().find(|song| song.title == title).map(|song| song.id) else {
+            return Task::none();
+        };
+        let task = self.select(Some(id));
+        if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
+            let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
+        }
+        task
     }
 
     /// At the first launch of a newer version, What's New opens; this version is remembered. Not with a

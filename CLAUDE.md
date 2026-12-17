@@ -92,6 +92,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.
   Or the Swift app's sample songs (made-up tracks, chords and lyrics, a playlist; `-- 3` puts a capo on the 12-track
   song): `SEPARATRON_LIBRARY=/tmp/seed/Separatron.sqlite cargo run -p separatron-library --example seed_library -- 3`.
+  On a Mac, a copy of a real library is shot as is: `SEPARATRON_LIBRARY=<copy> SEPARATRON_SELECT="Fast Car" SEPARATRON_POSITION=80
+  SEPARATRON_WINDOW=1360x968` (only with a test library), `"appearance": "dark"` in its `settings.json`, then `screencapture -o -l <window id>`.
   The README screenshots (`docs/screenshots/`, `fr/` in French) show a real song, Fast Car, from the Mac bundle on
   Thierry's library, window 1360x1000 points (2720x2000 px), `screencapture -o -l <window>`; only `lyrics-pdf.png`
   still comes from the sample songs. The sample library on Xvfb works too, at 1360x1000 with
