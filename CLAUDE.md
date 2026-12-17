@@ -45,7 +45,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
   `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop),
   `chord_diagrams.rs` (View > Show Chord Diagrams, Ctrl+Shift+G, or its checkbox: the guitar chord
-  diagrams under the lanes, the chord playing in the middle, the others fading; the top edge dragged sets the height,
+  diagrams under the lanes, only with the chords shown, the chord playing in the middle, the others fading; the top edge dragged sets the height,
   both in the settings; `core::guitar_chords` has the shapes, `guitar_chords.txt` from chords-db (MIT,
   `licenses/chords-db.txt`), made by the Swift repo's `tools/make_guitar_chords.py`, the same table as the Mac app's,
   and the row's rules, `ChordDiagramStrip`), `level_meter.rs` (the level meter in its column at the right of the lanes, canvas; `core::level_meter` has the scale and the bars' fall, hold and red light, the same as the Swift app's `LevelMeter.swift`; measured in the device callback after the master volume, before the limiter), `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats

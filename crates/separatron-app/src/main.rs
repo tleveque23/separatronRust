@@ -163,7 +163,7 @@ pub struct App {
     detail_mode: DetailMode,
     /// The chord lane under the tracks and under the lyrics.
     show_chords: bool,
-    /// The guitar chord diagrams under the tracks, and their height.
+    /// The guitar chord diagrams under the tracks, only with the chords shown, and their height.
     show_chord_diagrams: bool,
     chord_diagrams_height: f32,
     /// The chords and lyrics of the selected song.
@@ -411,7 +411,7 @@ impl App {
         let queue = {
             let _guard = runtime().enter();
             let options = QueueOptions {
-                finds_chords_after_separating: settings.show_chords || settings.show_chord_diagrams,
+                finds_chords_after_separating: settings.show_chords,
                 searches_lyrics_online: settings.lyrics_online,
             };
             queue::start(Arc::clone(&engine), Arc::clone(&library), options)
@@ -520,7 +520,7 @@ impl App {
     /// What the queue does on its own, from the settings.
     pub(crate) fn send_queue_options(&self) {
         self.queue.set_options(QueueOptions {
-            finds_chords_after_separating: self.show_chords || self.show_chord_diagrams,
+            finds_chords_after_separating: self.show_chords,
             searches_lyrics_online: self.settings.lyrics_online,
         });
     }
@@ -713,7 +713,7 @@ impl App {
         let id = song.id;
         let folder = self.library.folder(id);
         let wants_lyrics = self.detail_mode == DetailMode::Lyrics;
-        if (self.show_chords || self.show_chord_diagrams || wants_lyrics) && !folder.chords().exists() {
+        if (self.show_chords || wants_lyrics) && !folder.chords().exists() {
             self.ask(Analysis::Chords, id);
         }
         if wants_lyrics && !folder.lyrics().exists() {
@@ -1119,10 +1119,9 @@ impl App {
                 self.show_chords = !self.show_chords;
                 self.send_queue_options();
             }
-            Message::ToggleChordDiagrams => {
-                self.show_chord_diagrams = !self.show_chord_diagrams;
-                self.send_queue_options();
-            }
+            // Only with the chords shown, under which they go.
+            Message::ToggleChordDiagrams if self.show_chords => self.show_chord_diagrams = !self.show_chord_diagrams,
+            Message::ToggleChordDiagrams => {}
             Message::ResizeChordDiagrams(height) => self.chord_diagrams_height = height,
             // Saved once the drag ends, not at every move.
             Message::ChordDiagramsResized => self.settings.chord_diagrams_height = self.chord_diagrams_height,

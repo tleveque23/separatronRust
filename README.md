@@ -42,7 +42,7 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
   [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
-- **Chord diagrams** under the tracks (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
+- **Chord diagrams** under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
   chord on the guitar, live, the chord playing in the middle and the ones before and after fading on each side. Drag
   the top edge to make them bigger; with a capo, the shapes you play.
 - **Tempo, loop and metronome**: the song's tempo in BPM in the player bar, found on your computer by
@@ -352,7 +352,7 @@ langue du système, ou celle choisie dans Réglages > Général.
   parties de batterie se replient dans une rangée Batterie.
 - **Accords** sous les pistes (Présentation > Afficher les accords, Ctrl+Maj+K), trouvés sur votre ordinateur par
   lv-chordia après chaque séparation. Un clic sur un accord y amène la lecture.
-- **Diagrammes d'accords** sous les pistes (Présentation > Afficher les diagrammes d'accords, Ctrl+Maj+G, ou leur case
+- **Diagrammes d'accords** sous les pistes, avec les accords affichés (Présentation > Afficher les diagrammes d'accords, Ctrl+Maj+G, ou leur case
   à cocher) : comment jouer chaque accord à la guitare, en direct, l'accord joué au milieu, les précédents et les
   suivants qui s'estompent de chaque côté. Tirez le bord du haut pour les agrandir ; avec un capo, les formes à jouer.
 - **Tempo, boucle et métronome** : le tempo du morceau en BPM dans la barre du lecteur, trouvé sur votre ordinateur par

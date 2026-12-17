@@ -408,7 +408,7 @@ impl App {
                     t("Show Chord Diagrams"),
                     "Ctrl+Shift+G",
                     self.show_chord_diagrams,
-                    Some(Message::ToggleChordDiagrams),
+                    self.show_chords.then_some(Message::ToggleChordDiagrams),
                 )
                 .separator()
                 .entries_from(self.sort_items())

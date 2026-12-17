@@ -1,4 +1,4 @@
-//! The guitar chord diagrams under the tracks (View > Show Chord Diagrams, Ctrl+Shift+G): the chord playing
+//! The guitar chord diagrams under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G): the chord playing
 //! in the middle, the ones before and after fading away on each side, sliding along as the song plays
 //! (`core::ChordDiagramStrip`). Its own checkbox turns it on and off; its top edge, dragged, sets its height.
 //! With a capo, the shapes played, as in the chord lane. Port of the Mac app's `ChordDiagrams.swift`.
