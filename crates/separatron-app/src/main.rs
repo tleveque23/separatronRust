@@ -4,6 +4,7 @@
 // No console window behind the app on Windows (release builds; the workers run without one too).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod chord_diagrams;
 mod chord_lane;
 mod detail;
 mod dialogs;
@@ -78,7 +79,7 @@ fn main() -> iced::Result {
         .font(style::FONT_FACES[2])
         .font(style::FONT_FACES[3])
         .window(window::Settings {
-            size: Size::new(1440.0, 880.0),
+            size: screenshot_window().unwrap_or(Size::new(1440.0, 880.0)),
             icon: window_icon(),
             platform_specific: platform_window(),
             ..Default::default()
@@ -88,6 +89,14 @@ fn main() -> iced::Result {
     separatron_engine::process::terminate_all();
     files::empty_deleted(&root);
     result
+}
+
+/// With a test library, `SEPARATRON_WINDOW=1360x1000` sets the window's size, for the README's screenshots.
+fn screenshot_window() -> Option<Size> {
+    std::env::var_os("SEPARATRON_LIBRARY").filter(|value| !value.is_empty())?;
+    let size = std::env::var("SEPARATRON_WINDOW").ok()?;
+    let (width, height) = size.split_once('x')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
 }
 
 /// On Linux, the window's app id matches `separatron.desktop`, so the dock shows its icon and name.
@@ -162,6 +171,9 @@ pub struct App {
     detail_mode: DetailMode,
     /// The chord lane under the tracks and under the lyrics.
     show_chords: bool,
+    /// The guitar chord diagrams under the tracks, only with the chords shown, and their height.
+    show_chord_diagrams: bool,
+    chord_diagrams_height: f32,
     /// The chords and lyrics of the selected song.
     texts: SongTexts,
     /// The lyrics' visible height and content height, once scrolled.
@@ -258,6 +270,11 @@ pub enum Message {
     DismissError,
     ShowDetail(DetailMode),
     ToggleChords,
+    ToggleChordDiagrams,
+    /// The top edge of the chord diagrams dragged: their new height.
+    ResizeChordDiagrams(f32),
+    /// The drag ended: the height is kept.
+    ChordDiagramsResized,
     /// Puts the capo of a song on a fret (0 takes it off).
     SetCapo(Uuid, i32),
     /// Song > Raise Capo (+1), Lower Capo (-1).
@@ -450,6 +467,10 @@ impl App {
             error: None,
             detail_mode: settings.detail_mode(),
             show_chords: settings.show_chords,
+            show_chord_diagrams: settings.show_chord_diagrams,
+            chord_diagrams_height: settings
+                .chord_diagrams_height
+                .clamp(chord_diagrams::MIN_HEIGHT, chord_diagrams::MAX_HEIGHT),
             texts: SongTexts::default(),
             lyrics_viewport: None,
             followed_row: None,
@@ -479,8 +500,26 @@ impl App {
         app.reload();
         app.read_models();
         app.whats_new_at_launch();
+        let shown = app.screenshot_song();
         let mode = iced::system::theme().map(Message::SystemTheme);
-        (app, Task::batch([check, mode, check_for_update()]))
+        (app, Task::batch([check, mode, check_for_update(), shown]))
+    }
+
+    /// With a test library, `SEPARATRON_SELECT=<title>` chooses that song and `SEPARATRON_POSITION=<seconds>`
+    /// moves the playhead there, so a copy of a real library is shot without touching the screen.
+    fn screenshot_song(&mut self) -> Task<Message> {
+        if std::env::var_os("SEPARATRON_LIBRARY").is_none_or(|value| value.is_empty()) {
+            return Task::none();
+        }
+        let Ok(title) = std::env::var("SEPARATRON_SELECT") else { return Task::none() };
+        let Some(id) = self.songs.iter().find(|song| song.title == title).map(|song| song.id) else {
+            return Task::none();
+        };
+        let task = self.select(Some(id));
+        if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
+            let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
+        }
+        task
     }
 
     /// At the first launch of a newer version, What's New opens; this version is remembered. Not with a
@@ -517,6 +556,7 @@ impl App {
         let mut settings = self.settings.clone();
         settings.default_preset = self.default_preset;
         settings.show_chords = self.show_chords;
+        settings.show_chord_diagrams = self.show_chord_diagrams;
         settings.export_format = self.export_format;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
@@ -1105,6 +1145,12 @@ impl App {
                 self.show_chords = !self.show_chords;
                 self.send_queue_options();
             }
+            // Only with the chords shown, under which they go.
+            Message::ToggleChordDiagrams if self.show_chords => self.show_chord_diagrams = !self.show_chord_diagrams,
+            Message::ToggleChordDiagrams => {}
+            Message::ResizeChordDiagrams(height) => self.chord_diagrams_height = height,
+            // Saved once the drag ends, not at every move.
+            Message::ChordDiagramsResized => self.settings.chord_diagrams_height = self.chord_diagrams_height,
             Message::SetCapo(id, fret) => self.set_capo(id, fret),
             Message::MoveCapo(frets) => self.move_capo(frets),
             Message::FindChords(id) => {
@@ -1413,6 +1459,7 @@ impl App {
                 "1" => Some(Message::ShowDetail(DetailMode::Tracks)),
                 "2" => Some(Message::ShowDetail(DetailMode::Lyrics)),
                 "k" | "K" if modifiers.shift() => Some(Message::ToggleChords),
+                "g" | "G" if modifiers.shift() => Some(Message::ToggleChordDiagrams),
                 _ => None,
             },
             Key::Character("m") => Some(Message::ToggleTrack),

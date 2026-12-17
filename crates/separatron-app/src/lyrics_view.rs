@@ -15,7 +15,9 @@ use iced::widget::{
     scrollable, stack, text,
 };
 use iced::{Alignment, Element, Font, Length};
-use separatron_core::{ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, SongFolder, text as letters};
+use separatron_core::{
+    ChordDiagramStrip, ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, SongFolder, text as letters,
+};
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
 use std::sync::Arc;
@@ -45,6 +47,8 @@ pub struct SongTexts {
     /// `None` when the song has no chords file. With a capo, the shapes played.
     pub chords: Option<Arc<Vec<ChordSpan>>>,
     pub label_widths: Arc<Vec<f64>>,
+    /// The chords with a name, for the chord diagrams.
+    pub diagram_chords: Arc<Vec<ChordSpan>>,
     pub lyrics: Option<LyricsFile>,
     pub rows: Vec<LyricRow>,
     /// Where each row starts, estimated, in points from the top of the lyrics.
@@ -82,6 +86,7 @@ impl SongTexts {
             self.lyrics.as_ref().map_or(&[][..], |file| &file.lines),
             chords.as_deref().filter(|_| !finding_chords).unwrap_or(&[]),
         );
+        self.diagram_chords = Arc::new(chords.as_deref().map(ChordDiagramStrip::chords).unwrap_or_default());
         self.chords = chords.map(Arc::new);
         self.estimate();
         true

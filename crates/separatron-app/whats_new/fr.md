@@ -1,17 +1,7 @@
 # Nouveautés de Separatron {version}
 
-## Vumètre
+## Diagrammes d’accords
 
-- Un **vumètre** à droite des pistes montre à quel niveau le morceau joue : vert, jaune près du haut, rouge quand c’est trop fort.
-- Un repère garde le niveau le plus haut un moment, et le voyant du haut reste rouge deux secondes après que le son a dépassé. Cliquez dessus pour l’éteindre.
-
-## Plus fort
-
-- Le volume général va maintenant jusqu’à **200 %**, pour un morceau enregistré trop bas. Un repère marque 100 %, et un double-clic sur le curseur y revient.
-- Un limiteur empêche les moments les plus forts de grésiller. Gardez le vumètre hors du rouge : dans le rouge, le son perd de sa vigueur.
-
-## Mieux
-
-- Un double-clic sur le curseur de panoramique d’une piste la recentre.
-- Sur Mac, les paroles sont synchronisées par le processeur graphique : environ 5 fois plus vite.
-- La progression de la séparation va une seule fois de 0 à 100 % (avec Rapide, elle repartait de zéro à mi-chemin).
+- Avec les accords affichés, **Diagrammes d’accords** sous les pistes montre comment jouer chaque accord à la guitare, en direct : l’accord joué au milieu, les précédents et les suivants qui s’estompent de chaque côté.
+- Activez-les avec leur case à cocher ou **Présentation > Afficher les diagrammes d’accords** (Ctrl+Maj+G). Tirez le bord du haut pour les agrandir, et cliquez sur un diagramme pour aller à cet accord.
+- Avec un capo, ils montrent les formes à jouer.

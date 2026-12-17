@@ -404,6 +404,12 @@ impl App {
                 )
                 .separator()
                 .toggle(t("Show Chords"), "Ctrl+Shift+K", self.show_chords, Some(Message::ToggleChords))
+                .toggle(
+                    t("Show Chord Diagrams"),
+                    "Ctrl+Shift+G",
+                    self.show_chord_diagrams,
+                    self.show_chords.then_some(Message::ToggleChordDiagrams),
+                )
                 .separator()
                 .entries_from(self.sort_items())
                 .separator()

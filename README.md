@@ -42,6 +42,9 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
   [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
+- **Chord diagrams** under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
+  chord on the guitar, live, the chord playing in the middle and the ones before and after fading on each side. Drag
+  the top edge to make them bigger; with a capo, the shapes you play.
 - **Tempo, loop and metronome**: the song's tempo in BPM in the player bar, found on your computer by
   [Beat This!](https://github.com/CPJKU/beat_this) after each separation; click it to set another one (typed, halved,
   doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
@@ -52,6 +55,15 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   tells you at launch when a new version is out, with a Download button.
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
   sound output, the engine and its models.
+
+## Chord diagrams
+
+Show the chords (Ctrl+Shift+K), then tick **Chord Diagrams** under the tracks (or View > Show Chord Diagrams,
+Ctrl+Shift+G): each chord's guitar diagram, live. The chord playing is in the middle; the ones before and after fade on
+each side, and the row slides to the next chord as it starts. Drag the top edge to make the diagrams bigger, and click
+one to go to that chord. With a capo, they show the shapes you play.
+
+<img alt="Chord diagrams on Fast Car, in dark mode: under the tracks, the Chord Diagrams checkbox, then the guitar diagrams of the chords, the one playing in the middle and the others fading on each side, above the chord lane" src="docs/screenshots/chord-diagrams-dark.png">
 
 ## Lyrics and chords
 
@@ -212,6 +224,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Zoom in / out | Ctrl++ / Ctrl+- |
 | Tracks / lyrics / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+T |
 | Show the chords | Ctrl+Shift+K |
+| Show the chord diagrams | Ctrl+Shift+G |
 | Find the chords / the lyrics again | Ctrl+Alt+K / Ctrl+Alt+L |
 | Raise / lower / remove the capo | Ctrl+Alt+↑ / Ctrl+Alt+↓ / Ctrl+Alt+0 |
 | Edit the lyrics and chords / save / cancel | Ctrl+Alt+E / Ctrl+S / Ctrl+Alt+. |
@@ -293,7 +306,8 @@ other than personal. Lyrics from LRCLIB belong to their authors and are for pers
 not part of the app, and downloads songs with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
 [Deno](https://deno.com) (MIT), installed from PyPI. The app bundles [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
 (MIT), the [Inter](https://rsms.me/inter/) and [Liberation Mono](https://github.com/liberationfonts/liberation-fonts) fonts (OFL) and
-[Lucide](https://lucide.dev) icons (ISC).
+[Lucide](https://lucide.dev) icons (ISC), and guitar chord shapes from [chords-db](https://github.com/tombatossals/chords-db)
+(MIT, `licenses/chords-db.txt`).
 
 The screenshots were taken on Linux with the seed library: the songs' titles are real, their tracks, chords and lyrics
 are made up.
@@ -347,6 +361,9 @@ langue du système, ou celle choisie dans Réglages > Général.
   parties de batterie se replient dans une rangée Batterie.
 - **Accords** sous les pistes (Présentation > Afficher les accords, Ctrl+Maj+K), trouvés sur votre ordinateur par
   lv-chordia après chaque séparation. Un clic sur un accord y amène la lecture.
+- **Diagrammes d'accords** sous les pistes, avec les accords affichés (Présentation > Afficher les diagrammes d'accords, Ctrl+Maj+G, ou leur case
+  à cocher) : comment jouer chaque accord à la guitare, en direct, l'accord joué au milieu, les précédents et les
+  suivants qui s'estompent de chaque côté. Tirez le bord du haut pour les agrandir ; avec un capo, les formes à jouer.
 - **Tempo, boucle et métronome** : le tempo du morceau en BPM dans la barre du lecteur, trouvé sur votre ordinateur par
   Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
@@ -356,6 +373,16 @@ langue du système, ou celle choisie dans Réglages > Général.
   version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
   sortie audio, moteur et modèles.
+
+## Diagrammes d'accords
+
+Affichez les accords (Ctrl+Maj+K), puis cochez **Diagrammes d'accords** sous les pistes (ou Présentation > Afficher les
+diagrammes d'accords, Ctrl+Maj+G) : le diagramme de guitare de chaque accord, en direct. L'accord joué est au milieu ;
+les précédents et les suivants s'estompent de chaque côté, et la rangée glisse vers l'accord suivant quand il commence.
+Tirez le bord du haut pour agrandir les diagrammes, et cliquez sur l'un d'eux pour aller à cet accord. Avec un capo, ils
+montrent les formes à jouer.
+
+<img alt="Les diagrammes d'accords sur Fast Car, en mode sombre : sous les pistes, la case Diagrammes d'accords, puis les diagrammes de guitare des accords, celui qui joue au milieu et les autres qui s'estompent de chaque côté, au-dessus de la bande d'accords" src="docs/screenshots/fr/chord-diagrams-dark.png">
 
 ## Paroles et accords
 

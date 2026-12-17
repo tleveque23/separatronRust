@@ -32,6 +32,7 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 ## Accords
 
 - Après une séparation, Separatron trouve les accords dans les pistes sans voix ni batterie. **Accords** dans la barre d’outils les affiche sous les pistes ; cliquez sur un accord pour y aller.
+- Avec les accords affichés, **Diagrammes d’accords**, la case sous les pistes (ou **Présentation > Afficher les diagrammes d’accords**), montre comment jouer chaque accord à la guitare pendant la lecture : l’accord joué au milieu, les précédents et les suivants qui s’estompent de chaque côté. Tirez son bord du haut pour l’agrandir ou la réduire ; cliquez sur un diagramme pour aller à cet accord.
 - **Capo** met un capodastre sur le morceau : les accords sont affichés comme les formes à jouer avec le capo sur cette case, et le morceau garde sa hauteur.
 - **Morceau > Trouver les accords de nouveau** relance la recherche.
 

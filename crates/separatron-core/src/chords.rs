@@ -246,6 +246,19 @@ impl ChordRules {
         Some(harte)
     }
 
+    /// The root (0...11), the Harte quality, and the bass in semitones above the root (0 without one):
+    /// "G:maj/3" → (7, "maj", 4). `None` for "N", "X", and what can't be read.
+    pub fn parts(harte: &str) -> Option<(i32, &str, i32)> {
+        let text = harte.trim_matches([' ', '\t']);
+        if text.is_empty() || text == "N" || text == "X" {
+            return None;
+        }
+        let (main, bass) = split_once_char(text, '/');
+        let (root_text, quality) = split_once_char(main, ':');
+        let root = pitch(root_text)?;
+        Some((root, quality.unwrap_or("maj"), bass.and_then(semitones).unwrap_or(0)))
+    }
+
     // Cleaning
 
     /// In order, no flicker: chords shorter than `shortest` join their

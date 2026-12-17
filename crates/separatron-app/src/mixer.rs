@@ -1155,7 +1155,9 @@ impl Mixer {
     }
 
     /// The lanes under a time ruler.
-    pub fn lanes(&self) -> Element<'_, MixerMessage> {
+    /// The ruler and the tracks' lanes, scrolling. The level meter goes at their right, and the chord
+    /// diagrams under them (`detail.rs`).
+    pub fn lane_list(&self) -> Element<'_, MixerMessage> {
         let window = self.view_window();
         let any_on = self.stems.iter().any(|stem| !stem.is_muted);
         let any_off = self.stems.iter().any(|stem| stem.is_muted);
@@ -1200,11 +1202,11 @@ impl Mixer {
             .style(style::scrollbar)
             .height(Length::Fill)
             .width(Length::Fill);
-        row![lanes, rule::vertical(1), self.level_meter()].into()
+        lanes.into()
     }
 
     /// The level meter's column, at the right of the lanes: it stays there while the lanes scroll.
-    fn level_meter(&self) -> Element<'_, MixerMessage> {
+    pub fn level_meter(&self) -> Element<'_, MixerMessage> {
         let meter =
             canvas(LevelMeter { channels: self.meter, now: self.meter_time, on_clear: MixerMessage::ClearOver })
                 .width(level_meter::WIDTH)
