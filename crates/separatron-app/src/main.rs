@@ -4,6 +4,7 @@
 // No console window behind the app on Windows (release builds; the workers run without one too).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod chord_diagrams;
 mod chord_lane;
 mod detail;
 mod dialogs;
@@ -162,6 +163,9 @@ pub struct App {
     detail_mode: DetailMode,
     /// The chord lane under the tracks and under the lyrics.
     show_chords: bool,
+    /// The guitar chord diagrams under the tracks, and their height.
+    show_chord_diagrams: bool,
+    chord_diagrams_height: f32,
     /// The chords and lyrics of the selected song.
     texts: SongTexts,
     /// The lyrics' visible height and content height, once scrolled.
@@ -258,6 +262,11 @@ pub enum Message {
     DismissError,
     ShowDetail(DetailMode),
     ToggleChords,
+    ToggleChordDiagrams,
+    /// The top edge of the chord diagrams dragged: their new height.
+    ResizeChordDiagrams(f32),
+    /// The drag ended: the height is kept.
+    ChordDiagramsResized,
     /// Puts the capo of a song on a fret (0 takes it off).
     SetCapo(Uuid, i32),
     /// Song > Raise Capo (+1), Lower Capo (-1).
@@ -402,7 +411,7 @@ impl App {
         let queue = {
             let _guard = runtime().enter();
             let options = QueueOptions {
-                finds_chords_after_separating: settings.show_chords,
+                finds_chords_after_separating: settings.show_chords || settings.show_chord_diagrams,
                 searches_lyrics_online: settings.lyrics_online,
             };
             queue::start(Arc::clone(&engine), Arc::clone(&library), options)
@@ -450,6 +459,10 @@ impl App {
             error: None,
             detail_mode: settings.detail_mode(),
             show_chords: settings.show_chords,
+            show_chord_diagrams: settings.show_chord_diagrams,
+            chord_diagrams_height: settings
+                .chord_diagrams_height
+                .clamp(chord_diagrams::MIN_HEIGHT, chord_diagrams::MAX_HEIGHT),
             texts: SongTexts::default(),
             lyrics_viewport: None,
             followed_row: None,
@@ -507,7 +520,7 @@ impl App {
     /// What the queue does on its own, from the settings.
     pub(crate) fn send_queue_options(&self) {
         self.queue.set_options(QueueOptions {
-            finds_chords_after_separating: self.show_chords,
+            finds_chords_after_separating: self.show_chords || self.show_chord_diagrams,
             searches_lyrics_online: self.settings.lyrics_online,
         });
     }
@@ -517,6 +530,7 @@ impl App {
         let mut settings = self.settings.clone();
         settings.default_preset = self.default_preset;
         settings.show_chords = self.show_chords;
+        settings.show_chord_diagrams = self.show_chord_diagrams;
         settings.export_format = self.export_format;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
@@ -699,7 +713,7 @@ impl App {
         let id = song.id;
         let folder = self.library.folder(id);
         let wants_lyrics = self.detail_mode == DetailMode::Lyrics;
-        if (self.show_chords || wants_lyrics) && !folder.chords().exists() {
+        if (self.show_chords || self.show_chord_diagrams || wants_lyrics) && !folder.chords().exists() {
             self.ask(Analysis::Chords, id);
         }
         if wants_lyrics && !folder.lyrics().exists() {
@@ -1105,6 +1119,13 @@ impl App {
                 self.show_chords = !self.show_chords;
                 self.send_queue_options();
             }
+            Message::ToggleChordDiagrams => {
+                self.show_chord_diagrams = !self.show_chord_diagrams;
+                self.send_queue_options();
+            }
+            Message::ResizeChordDiagrams(height) => self.chord_diagrams_height = height,
+            // Saved once the drag ends, not at every move.
+            Message::ChordDiagramsResized => self.settings.chord_diagrams_height = self.chord_diagrams_height,
             Message::SetCapo(id, fret) => self.set_capo(id, fret),
             Message::MoveCapo(frets) => self.move_capo(frets),
             Message::FindChords(id) => {
@@ -1413,6 +1434,7 @@ impl App {
                 "1" => Some(Message::ShowDetail(DetailMode::Tracks)),
                 "2" => Some(Message::ShowDetail(DetailMode::Lyrics)),
                 "k" | "K" if modifiers.shift() => Some(Message::ToggleChords),
+                "g" | "G" if modifiers.shift() => Some(Message::ToggleChordDiagrams),
                 _ => None,
             },
             Key::Character("m") => Some(Message::ToggleTrack),

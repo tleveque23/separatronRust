@@ -227,6 +227,8 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Turn All Tracks On", "Activer toutes les pistes"),
     ("Lyrics", "Paroles"),
     ("Show Chords", "Afficher les accords"),
+    ("Show Chord Diagrams", "Afficher les diagrammes d’accords"),
+    ("Chord Diagrams", "Diagrammes d’accords"),
     ("Zoom In", "Zoom avant"),
     ("Zoom Out", "Zoom arrière"),
     ("Track Controls", "Contrôle des pistes"),

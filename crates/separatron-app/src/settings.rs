@@ -73,6 +73,9 @@ pub struct Settings {
     pub confirm_delete: bool,
     pub default_preset: SeparationPreset,
     pub show_chords: bool,
+    /// The guitar chord diagrams under the tracks, and their height in points.
+    pub show_chord_diagrams: bool,
+    pub chord_diagrams_height: f32,
     pub lyrics_online: bool,
     pub export_format: ExportFormat,
     pub lyrics_mode: bool,
@@ -118,6 +121,8 @@ impl Default for Settings {
             confirm_delete: true,
             default_preset: SeparationPreset::Standard,
             show_chords: false,
+            show_chord_diagrams: false,
+            chord_diagrams_height: crate::chord_diagrams::DEFAULT_HEIGHT,
             lyrics_online: true,
             export_format: ExportFormat::Wav,
             lyrics_mode: false,

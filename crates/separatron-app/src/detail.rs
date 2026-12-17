@@ -88,11 +88,13 @@ impl App {
         let body: Element<'_, Message> = match song.state {
             SeparationState::Separated if !busy && self.detail_mode == DetailMode::Lyrics => self.lyrics_page(song),
             SeparationState::Separated if !busy => {
-                let mut page = column![
-                    self.mixer.transport().map(Message::Mixer),
-                    rule::horizontal(1),
-                    self.mixer.lanes().map(Message::Mixer),
+                // The chord diagrams under the lanes, the level meter at the right of both.
+                let lanes = row![
+                    column![self.mixer.lane_list().map(Message::Mixer), self.chord_diagrams(song)],
+                    rule::vertical(1),
+                    self.mixer.level_meter().map(Message::Mixer),
                 ];
+                let mut page = column![self.mixer.transport().map(Message::Mixer), rule::horizontal(1), lanes];
                 if self.show_chords {
                     page = page.push(rule::horizontal(1)).push(self.chord_bar(song));
                 }
