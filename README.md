@@ -56,6 +56,15 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
   sound output, the engine and its models.
 
+## Chord diagrams
+
+Show the chords (Ctrl+Shift+K), then tick **Chord Diagrams** under the tracks (or View > Show Chord Diagrams,
+Ctrl+Shift+G): each chord's guitar diagram, live. The chord playing is in the middle; the ones before and after fade on
+each side, and the row slides to the next chord as it starts. Drag the top edge to make the diagrams bigger, and click
+one to go to that chord. With a capo, they show the shapes you play.
+
+<img alt="Chord diagrams on Fast Car, in dark mode: under the tracks, the Chord Diagrams checkbox, then the guitar diagrams of the chords, the one playing in the middle and the others fading on each side, above the chord lane" src="docs/screenshots/chord-diagrams-dark.png">
+
 ## Lyrics and chords
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
@@ -364,6 +373,16 @@ langue du système, ou celle choisie dans Réglages > Général.
   version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
   sortie audio, moteur et modèles.
+
+## Diagrammes d'accords
+
+Affichez les accords (Ctrl+Maj+K), puis cochez **Diagrammes d'accords** sous les pistes (ou Présentation > Afficher les
+diagrammes d'accords, Ctrl+Maj+G) : le diagramme de guitare de chaque accord, en direct. L'accord joué est au milieu ;
+les précédents et les suivants s'estompent de chaque côté, et la rangée glisse vers l'accord suivant quand il commence.
+Tirez le bord du haut pour agrandir les diagrammes, et cliquez sur l'un d'eux pour aller à cet accord. Avec un capo, ils
+montrent les formes à jouer.
+
+<img alt="Les diagrammes d'accords sur Fast Car, en mode sombre : sous les pistes, la case Diagrammes d'accords, puis les diagrammes de guitare des accords, celui qui joue au milieu et les autres qui s'estompent de chaque côté, au-dessus de la bande d'accords" src="docs/screenshots/fr/chord-diagrams-dark.png">
 
 ## Paroles et accords
 
