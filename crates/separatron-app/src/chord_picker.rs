@@ -23,6 +23,8 @@ use uuid::Uuid;
 
 /// The height of the big diagram.
 const DIAGRAM_HEIGHT: f32 = 220.0;
+/// Between the arrows: room for the longest chord name.
+const DIAGRAM_WIDTH: f32 = 280.0;
 /// The picker's width.
 const WIDTH: f32 = 600.0;
 /// The most search results shown.
@@ -217,10 +219,7 @@ impl App {
         }
         let Some(song) = self.selected_song() else { return };
         let chords = &self.texts.diagram_chords;
-        let index = index.unwrap_or_else(|| {
-            let focus = separatron_core::ChordDiagramStrip::focus(self.mixer.position(), chords);
-            focus.round().max(0.0) as usize
-        });
+        let index = index.unwrap_or_else(|| separatron_core::ChordDiagramStrip::playing(self.mixer.position(), chords));
         let Some(span) = chords.get(index) else { return };
         let spans = self.texts.chords.as_deref().map_or(&[][..], |spans| spans.as_slice());
         let mut state = PickerState {
@@ -416,7 +415,7 @@ impl App {
             shape: state.position().map(|position| position.shape.clone()),
             editable: false,
         })
-        .width(Length::Fill)
+        .width(DIAGRAM_WIDTH)
         .height(DIAGRAM_HEIGHT);
         let mut caption = if count == 0 {
             t("No position yet for this chord.").to_owned()
@@ -459,7 +458,8 @@ impl App {
             _ => {}
         }
         column![
-            row![step("←", -1), diagram, step("→", 1)].spacing(space::MD).align_y(Alignment::Center),
+            container(row![step("←", -1), diagram, step("→", 1)].spacing(space::MD).align_y(Alignment::Center))
+                .center_x(Length::Fill),
             column![text(caption).size(size::CALLOUT), text(notes).size(size::CALLOUT).style(style::secondary_text),]
                 .spacing(space::XS)
                 .align_x(Alignment::Center)

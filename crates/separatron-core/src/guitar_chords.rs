@@ -138,6 +138,12 @@ impl ChordDiagramStrip {
         (index - 1) as f64 + progress * progress * (3.0 - 2.0 * progress)
     }
 
+    /// The chord playing at `time`, the one the chord lane lights: at its very start too,
+    /// while the row still shows the one before. The first one before any starts.
+    pub fn playing(time: f64, chords: &[ChordSpan]) -> usize {
+        chords.iter().rposition(|chord| chord.start <= time).unwrap_or(0)
+    }
+
     /// The opacity of a diagram `distance` chords from the middle: 0 past the last one shown.
     pub fn opacity(distance: f64) -> f64 {
         let distance = distance.abs();

@@ -133,6 +133,11 @@ fn the_middle_of_the_row_follows_the_chords_and_slides_to_the_next_one() {
     assert!((ChordDiagramStrip::focus(3.0 + ChordDiagramStrip::SLIDE / 2.0, &chords) - 0.5).abs() < 0.0001);
     assert_eq!(ChordDiagramStrip::focus(4.0, &chords), 1.0);
     assert_eq!(ChordDiagramStrip::focus(20.0, &chords), 2.0);
+    // The chord playing: from its very start, before the row slides.
+    assert_eq!(ChordDiagramStrip::playing(-1.0, &chords), 0);
+    assert_eq!(ChordDiagramStrip::playing(2.5, &chords), 0);
+    assert_eq!(ChordDiagramStrip::playing(3.0, &chords), 1);
+    assert_eq!(ChordDiagramStrip::playing(20.0, &chords), 2);
 }
 
 #[test]
