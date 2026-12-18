@@ -45,6 +45,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
 - **Chord diagrams** under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
   chord on the guitar, live, the chord playing in the middle and the ones before and after fading on each side. Drag
   the top edge to make them bigger; with a capo, the shapes you play.
+- **Change a chord**: double-click it to pick the right one, go through its positions on the neck, or draw your own,
+  barre included (see below).
 - **Tempo, loop and metronome**: the song's tempo in BPM in the player bar, found on your computer by
   [Beat This!](https://github.com/CPJKU/beat_this) after each separation; click it to set another one (typed, halved,
   doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
@@ -64,6 +66,22 @@ each side, and the row slides to the next chord as it starts. Drag the top edge 
 one to go to that chord. With a capo, they show the shapes you play.
 
 <img alt="Chord diagrams on Fast Car, in dark mode: under the tracks, the Chord Diagrams checkbox, then the guitar diagrams of the chords, the one playing in the middle and the others fading on each side, above the chord lane" src="docs/screenshots/chord-diagrams-dark.png">
+
+### Change a chord
+
+Not the right chord, or another way to play it? **Double-click a chord** in the lane at the bottom (or Song > Change
+Chord…, Ctrl+Alt+G). Search for it (Am7, F#m, D/F#) or choose its root, its kind and its bass, then go through its
+positions on the neck with ← and →. Save changes the chord there, or every one like it in the song, and keeps the
+position you chose.
+
+<img alt="Change Chord open on F♯m in Fast Car: the search, the root notes, the kinds of chord, the bass, and the chord's guitar diagram with a barre, position 1 of 3, between two arrows" src="docs/screenshots/change-chord-dark.png">
+
+**New Position** and **Edit Position** draw your own: click a string at a fret to put a finger there, click again to
+number it, click over the nut to open or mute a string, and tick **Barre** to hold the strings of a fret with one
+finger. Your positions are kept for every song. Song > Revert to Original Lyrics and Chords… puts back the chords as
+they were found, and Find Chords Again (Ctrl+Alt+K) asks before it replaces the ones you changed.
+
+<img alt="A new position for F♯m being drawn: a barre on fret 2 with the Barre checkbox ticked, fingers 3 and 4 on fret 4, the first fret and the notes of the six strings" src="docs/screenshots/new-position-dark.png">
 
 ## Lyrics and chords
 
@@ -225,6 +243,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Tracks / lyrics / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+T |
 | Show the chords | Ctrl+Shift+K |
 | Show the chord diagrams | Ctrl+Shift+G |
+| Change the chord | Ctrl+Alt+G |
 | Find the chords / the lyrics again | Ctrl+Alt+K / Ctrl+Alt+L |
 | Raise / lower / remove the capo | Ctrl+Alt+↑ / Ctrl+Alt+↓ / Ctrl+Alt+0 |
 | Edit the lyrics and chords / save / cancel | Ctrl+Alt+E / Ctrl+S / Ctrl+Alt+. |
@@ -309,8 +328,8 @@ not part of the app, and downloads songs with [yt-dlp](https://github.com/yt-dlp
 [Lucide](https://lucide.dev) icons (ISC), and guitar chord shapes from [chords-db](https://github.com/tombatossals/chords-db)
 (MIT, `licenses/chords-db.txt`).
 
-The screenshots were taken on Linux with the seed library: the songs' titles are real, their tracks, chords and lyrics
-are made up.
+Most screenshots show a real song, Fast Car by Tracy Chapman, separated in the app on a Mac. The others come from the seed
+library: its tracks, chords and lyrics are made up.
 
 ---
 
@@ -364,6 +383,8 @@ langue du système, ou celle choisie dans Réglages > Général.
 - **Diagrammes d'accords** sous les pistes, avec les accords affichés (Présentation > Afficher les diagrammes d'accords, Ctrl+Maj+G, ou leur case
   à cocher) : comment jouer chaque accord à la guitare, en direct, l'accord joué au milieu, les précédents et les
   suivants qui s'estompent de chaque côté. Tirez le bord du haut pour les agrandir ; avec un capo, les formes à jouer.
+- **Changer un accord** : double-cliquez dessus pour choisir le bon, parcourir ses positions sur le manche, ou dessiner
+  les vôtres, barré compris (voir plus bas).
 - **Tempo, boucle et métronome** : le tempo du morceau en BPM dans la barre du lecteur, trouvé sur votre ordinateur par
   Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
@@ -383,6 +404,23 @@ Tirez le bord du haut pour agrandir les diagrammes, et cliquez sur l'un d'eux po
 montrent les formes à jouer.
 
 <img alt="Les diagrammes d'accords sur Fast Car, en mode sombre : sous les pistes, la case Diagrammes d'accords, puis les diagrammes de guitare des accords, celui qui joue au milieu et les autres qui s'estompent de chaque côté, au-dessus de la bande d'accords" src="docs/screenshots/fr/chord-diagrams-dark.png">
+
+### Changer un accord
+
+Ce n'est pas le bon accord, ou vous le jouez autrement ? **Double-cliquez sur un accord** dans la bande du bas (ou
+Morceau > Changer l'accord…, Ctrl+Alt+G). Cherchez-le (Am7, F#m, D/F#) ou choisissez sa note, sa sorte et sa basse,
+puis parcourez ses positions sur le manche avec ← et →. Enregistrer change l'accord à cet endroit, ou tous les mêmes
+accords du morceau, et garde la position choisie.
+
+<img alt="Changer l'accord ouvert sur le F♯m de Fast Car : la recherche, les notes, les sortes d'accords, la basse, et le diagramme de guitare de l'accord avec un barré, position 1 sur 3, entre deux flèches" src="docs/screenshots/fr/change-chord-dark.png">
+
+**Nouvelle position** et **Modifier la position** permettent de dessiner les vôtres : cliquez sur une corde à une case
+pour y poser un doigt, cliquez encore pour le numéroter, cliquez au-dessus du sillet pour laisser une corde à vide ou
+la rendre muette, et cochez **Barré** pour tenir les cordes d'une case avec un seul doigt. Vos positions sont gardées
+pour tous les morceaux. Morceau > Revenir aux paroles et accords d'origine… remet les accords trouvés, et Trouver les
+accords de nouveau (Ctrl+Alt+K) demande avant de remplacer ceux que vous avez changés.
+
+<img alt="Une nouvelle position de F♯m en cours de dessin : un barré à la case 2 avec la case Barré cochée, les doigts 3 et 4 à la case 4, la première case et les notes des six cordes" src="docs/screenshots/fr/new-position-dark.png">
 
 ## Paroles et accords
 

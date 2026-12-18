@@ -1,7 +1,12 @@
 # Nouveautés de Separatron {version}
 
-## Diagrammes d’accords
+## Changer un accord
 
-- Avec les accords affichés, **Diagrammes d’accords** sous les pistes montre comment jouer chaque accord à la guitare, en direct : l’accord joué au milieu, les précédents et les suivants qui s’estompent de chaque côté.
-- Activez-les avec leur case à cocher ou **Présentation > Afficher les diagrammes d’accords** (Ctrl+Maj+G). Tirez le bord du haut pour les agrandir, et cliquez sur un diagramme pour aller à cet accord.
-- Avec un capo, ils montrent les formes à jouer.
+- **Double-cliquez sur un accord** dans la bande du bas (ou **Morceau > Changer l’accord…**, Ctrl+Alt+G) pour le changer : cherchez-le, ou choisissez sa note, sa sorte et sa basse.
+- Parcourez ses **positions sur le manche** avec ← et →. Enregistrer change l’accord à cet endroit, ou tous les mêmes accords du morceau, et garde la position.
+- **Nouvelle position** et **Modifier la position** permettent de dessiner les vôtres sur le diagramme, avec une case **Barré**. Elles sont gardées pour tous les morceaux.
+- **Trouver les accords de nouveau** demande avant de remplacer les accords que vous avez changés.
+
+## Mieux
+
+- Un clic sur un accord dans la bande amène tout de suite son diagramme au milieu, même en pause.

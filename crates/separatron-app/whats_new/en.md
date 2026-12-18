@@ -1,7 +1,12 @@
 # What’s New in Separatron {version}
 
-## Chord diagrams
+## Change a chord
 
-- With the chords shown, **Chord Diagrams** under the tracks shows how to play each chord on the guitar, live: the chord playing in the middle, the ones before and after fading on each side.
-- Turn them on with their checkbox or **View > Show Chord Diagrams** (Ctrl+Shift+G). Drag the top edge to make them bigger, and click a diagram to go to that chord.
-- With a capo, they show the shapes you play.
+- **Double-click a chord** in the lane at the bottom (or **Song > Change Chord…**, Ctrl+Alt+G) to change it: search for it, or choose its root, its kind and its bass.
+- Go through its **positions on the neck** with ← and →. Save changes the chord there, or every one like it in the song, and keeps the position.
+- **New Position** and **Edit Position** draw your own on the diagram, with a **Barre** checkbox. They are kept for every song.
+- **Find Chords Again** asks before it replaces the chords you changed.
+
+## Better
+
+- A click on a chord in the lane brings its diagram to the middle at once, even when the song is paused.
