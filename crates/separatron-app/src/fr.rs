@@ -485,6 +485,7 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Hi-Hat", "Charleston"),
     ("Ride", "Ride"),
     ("Crash", "Crash"),
+    ("Barre", "Barré"),
     ("Bass", "Basse"),
     ("Guitar", "Guitare"),
     ("Piano", "Piano"),
@@ -608,8 +609,8 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Restore Original", "Rétablir l’originale"),
     ("First fret", "Première case"),
     (
-        "Click a string at a fret to put a finger there, again to number it. Click over the nut to open or mute a string.",
-        "Cliquez sur une corde à une case pour y poser un doigt, encore pour le numéroter. Cliquez au-dessus du sillet pour laisser une corde à vide ou la rendre muette.",
+        "Click a string at a fret to put a finger there, again to number it. Click over the nut to open or mute a string. Check Barre to hold the strings of a fret with one finger.",
+        "Cliquez sur une corde à une case pour y poser un doigt, encore pour le numéroter. Cliquez au-dessus du sillet pour laisser une corde à vide ou la rendre muette. Cochez Barré pour tenir les cordes d’une case avec un seul doigt.",
     ),
     ("Your chord positions couldn’t be saved", "Vos positions d’accords n’ont pas pu être enregistrées"),
     ("Find the chords again?", "Trouver les accords de nouveau ?"),

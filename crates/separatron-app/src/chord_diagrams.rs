@@ -5,7 +5,6 @@
 
 use crate::App;
 use crate::Message;
-use crate::chord_picker::PickerMessage;
 use crate::i18n::t;
 use crate::mixer::MixerMessage;
 use crate::style::{self, size, space};
@@ -16,7 +15,6 @@ use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, 
 use separatron_core::{ChordDiagramStrip, ChordSpan, GuitarChord};
 use separatron_library::Song;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 pub const DEFAULT_HEIGHT: f32 = 168.0;
 pub const MIN_HEIGHT: f32 = 96.0;
@@ -131,7 +129,7 @@ impl Program<Message> for ResizeHandle {
     }
 }
 
-/// The row of diagrams.
+/// The row of diagrams. A click goes to a chord, as a click on it in the chord lane.
 pub struct ChordDiagrams {
     pub chords: Arc<Vec<ChordSpan>>,
     /// The position each chord's diagram shows: the one chosen in the song, else the first one.
@@ -139,39 +137,18 @@ pub struct ChordDiagrams {
     pub position: f64,
 }
 
-/// Two clicks on the same diagram closer than this are a double click.
-const DOUBLE_CLICK: Duration = Duration::from_millis(400);
-/// …and closer than this, in points.
-const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
-
 impl Program<Message> for ChordDiagrams {
-    /// The last click: when, where, and on which chord. The row may slide under the mouse after it.
-    type State = Option<(Instant, Point, usize)>;
+    type State = ();
 
-    fn update(
-        &self,
-        last: &mut Self::State,
-        event: &Event,
-        bounds: Rectangle,
-        cursor: mouse::Cursor,
-    ) -> Option<Action<Message>> {
+    fn update(&self, _: &mut (), event: &Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Action<Message>> {
         let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event else { return None };
         let position = cursor.position_in(bounds)?;
-        // A double click opens the chord first clicked to change it, even if the row slid since.
-        let now = Instant::now();
-        if let Some((at, first, index)) = last.take()
-            && now.duration_since(at) < DOUBLE_CLICK
-            && first.distance(position) < DOUBLE_CLICK_DISTANCE
-        {
-            return Some(Action::publish(Message::Picker(PickerMessage::Open(Some(index)))).and_capture());
-        }
         // A click starts its chord playing.
         let layout = Layout::new(bounds.height);
         let focus = ChordDiagramStrip::focus(self.position, &self.chords);
         let index = (focus + f64::from((position.x - bounds.width / 2.0) / layout.pitch())).round();
         let index = usize::try_from(index as i64).ok()?;
         let chord = self.chords.get(index)?;
-        *last = Some((now, position, index));
         Some(Action::publish(Message::Mixer(MixerMessage::SeekTo(chord.start))).and_capture())
     }
 

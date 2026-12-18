@@ -140,40 +140,101 @@ fn new_positions_come_after_the_databases_and_chords_without_any_get_one() {
 #[test]
 fn the_editor_puts_a_dot_then_fingers_then_takes_it_away() {
     let blank = GuitarChordEditor::blank();
-    let dot = GuitarChordEditor::tap(&blank, 1, 3);
+    let dot = GuitarChordEditor::tap(&blank, 1, 3, false);
     assert_eq!(dot.frets, [0, 3, 0, 0, 0, 0]);
     assert_eq!(dot.fingers[1], 0);
     let mut shape = dot.clone();
     for finger in 1..=4 {
-        shape = GuitarChordEditor::tap(&shape, 1, 3);
+        shape = GuitarChordEditor::tap(&shape, 1, 3, false);
         assert_eq!(shape.fingers[1], finger);
     }
-    shape = GuitarChordEditor::tap(&shape, 1, 3);
+    shape = GuitarChordEditor::tap(&shape, 1, 3, false);
     assert_eq!(shape, blank);
     // Another row moves the dot.
-    let moved = GuitarChordEditor::tap(&dot, 1, 2);
+    let moved = GuitarChordEditor::tap(&dot, 1, 2, false);
     assert_eq!(moved.frets[1], 2);
     // Over the nut: open, muted, open.
-    let muted = GuitarChordEditor::tap_nut(&blank, 0);
+    let muted = GuitarChordEditor::tap_nut(&blank, 0, false);
     assert_eq!(muted.frets[0], -1);
-    assert_eq!(GuitarChordEditor::tap_nut(&muted, 0).frets[0], 0);
-    assert_eq!(GuitarChordEditor::tap_nut(&dot, 1).frets[1], 0);
+    assert_eq!(GuitarChordEditor::tap_nut(&muted, 0, false).frets[0], 0);
+    assert_eq!(GuitarChordEditor::tap_nut(&dot, 1, false).frets[1], 0);
     assert_eq!(GuitarChordEditor::move_first_fret(&blank, -1).first_fret, 1);
     assert_eq!(GuitarChordEditor::move_first_fret(&blank, 4).first_fret, 5);
     assert!(!GuitarChordEditor::is_playable(&GuitarChord { frets: [-1, -1, -1, -1, -1, 0], ..blank.clone() }));
 }
 
 #[test]
-fn one_finger_on_two_strings_of_a_row_is_a_barre() {
-    let mut shape = GuitarChordEditor::blank();
-    for string in 0..6 {
-        shape = GuitarChordEditor::tap(&shape, string, 1);
-        shape = GuitarChordEditor::tap(&shape, string, 1);
+fn with_barre_checked_the_dots_of_a_row_are_a_barre() {
+    let tap = |shape: &GuitarChord, string: usize, row: i32| GuitarChordEditor::tap(shape, string, row, true);
+    // F: two clicks for the barre, the strings between them held too, then the other fingers.
+    let mut f = tap(&GuitarChordEditor::blank(), 0, 1);
+    assert!(f.barres.is_empty());
+    f = tap(&f, 5, 1);
+    assert_eq!((f.frets, f.fingers), ([1; 6], [1; 6]));
+    assert_eq!(f.barres, [1]);
+    assert_eq!(f.barre_strings(1), Some(0..=5));
+    assert_eq!(GuitarChordEditor::note_names(&f, false), ["F", "A♯", "D♯", "G♯", "C", "F"]);
+    for (string, row) in [(3, 2), (1, 3), (2, 3)] {
+        f = tap(&f, string, row);
     }
-    assert_eq!(shape.barres, vec![1]);
-    assert_eq!(shape.barre_strings(1), Some(0..=5));
-    let names = GuitarChordEditor::note_names(&GuitarChord { first_fret: 1, ..shape }, false);
-    assert_eq!(names, vec!["F", "A♯", "D♯", "G♯", "C", "F"]);
+    assert_eq!((f.frets, f.fingers), ([1, 3, 3, 2, 1, 1], [1, 0, 0, 0, 1, 1]));
+    assert_eq!(f.barres, [1]);
+    // The other fingers skip the barre's.
+    assert_eq!(tap(&f, 3, 2).fingers[3], 2);
+    // Another finger on two strings is a second barre.
+    for string in [1, 1, 2, 2] {
+        f = tap(&f, string, 3);
+    }
+    assert_eq!(f.fingers, [1, 3, 3, 0, 1, 1]);
+    assert_eq!(f.barres, [1, 3]);
+
+    // Dots first, then the checkbox, and back.
+    let dots = shape(1, [1, 3, 3, 2, 1, 1]);
+    let barred = GuitarChordEditor::set_barre(&dots, true);
+    assert_eq!((barred.frets, barred.fingers), (dots.frets, [1, 0, 0, 0, 1, 1]));
+    assert_eq!(barred.barres, [1]);
+    assert_eq!(GuitarChordEditor::set_barre(&barred, false), dots);
+    // Without the checkbox, no barre, whatever the fingers.
+    let mut same = GuitarChordEditor::blank();
+    for string in [1, 1, 2, 2] {
+        same = GuitarChordEditor::tap(&same, string, 2, false);
+    }
+    assert_eq!(same.fingers, [0, 1, 1, 0, 0, 0]);
+    assert!(same.barres.is_empty());
+    // Dots each with their own finger: still a barre when nothing else can be one.
+    let own = GuitarChord { fingers: [0, 0, 0, 1, 3, 2], ..shape(1, [-1, -1, 0, 2, 3, 2]) };
+    assert_eq!(GuitarChordEditor::set_barre(&own, true).barres, [2]);
+
+    // A click on the barre numbers all of it, round again inside it.
+    let mut barre = GuitarChordEditor::set_barre(&shape(1, [1; 6]), true);
+    for finger in [2, 3, 4, 1] {
+        barre = tap(&barre, 2, 1);
+        assert_eq!(barre.fingers, [finger; 6]);
+    }
+    // Over the nut: muted inside it and back, open at its end.
+    let muted = GuitarChordEditor::tap_nut(&barre, 2, true);
+    assert_eq!(muted.frets, [1, 1, -1, 1, 1, 1]);
+    assert_eq!(muted.barres, [1]);
+    assert_eq!(GuitarChordEditor::tap_nut(&muted, 2, true), barre);
+    assert_eq!(GuitarChordEditor::tap_nut(&barre, 0, true).frets, [0, 1, 1, 1, 1, 1]);
+}
+
+#[test]
+fn a_positions_barre_added_later_shows_in_the_songs_that_chose_it() {
+    let mut library = GuitarChordLibrary::default();
+    let plain = shape(9, [-1, -1, 3, 1, 1, -1]);
+    library.save_position("A:maj", plain.clone(), None);
+    let mut song = SongGuitarChords::default();
+    song.choose("A:maj", plain.clone());
+    let barred = GuitarChordEditor::set_barre(&plain, true);
+    assert_eq!(barred.barres, [1]);
+    let mine = library.positions("A:maj").pop();
+    library.save_position("A:maj", barred.clone(), mine.as_ref());
+    assert_eq!(library.shape("A:maj", &song), Some(barred));
+    // Drawn again as a new one, without its barre: the same position, changed.
+    library.save_position("A:maj", plain.clone(), None);
+    assert_eq!(library.shape("A:maj", &song), Some(plain));
+    assert_eq!(library.chords.len(), 1);
 }
 
 #[test]
@@ -191,4 +252,18 @@ fn a_chord_changed_here_or_everywhere_in_the_song() {
     let all = ChordEdit::replace(&spans, 4.0, "E:min", true);
     assert_eq!(all.iter().map(|s| s.chord.as_str()).collect::<Vec<_>>(), ["E:min", "C:maj", "E:min", "N"]);
     assert_eq!(ChordEdit::replace(&spans, 9.0, "E:min", true), spans);
+}
+
+#[test]
+fn a_barre_goes_where_the_databases_positions_have_it() {
+    for quality in ChordPicker::QUALITIES {
+        for root in 0..12 {
+            for shape in GuitarChords::positions(&ChordPicker::harte(root, quality, 0, "C:maj")) {
+                if !shape.barres.is_empty() {
+                    let barred = GuitarChordEditor::set_barre(shape, true);
+                    assert!(shape.barres.iter().all(|row| barred.barres.contains(row)), "{shape:?} {barred:?}");
+                }
+            }
+        }
+    }
 }

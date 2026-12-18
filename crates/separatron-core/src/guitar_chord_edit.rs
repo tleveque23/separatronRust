@@ -132,21 +132,30 @@ impl GuitarChordLibrary {
         positions
     }
 
-    /// The position a diagram shows for a chord: the one chosen in the song, else the first one.
+    /// The position a diagram shows for a chord: the one chosen in the song, with the barre
+    /// and the fingers it has now, else the first one.
     pub fn shape(&self, harte: &str, song: &SongGuitarChords) -> Option<GuitarChord> {
-        song.chosen(harte).cloned().or_else(|| self.positions(harte).into_iter().next().map(|position| position.shape))
+        let mut positions = self.positions(harte).into_iter().map(|position| position.shape);
+        let Some(chosen) = song.chosen(harte) else { return positions.next() };
+        Some(positions.find(|shape| shape.same_position(chosen)).unwrap_or_else(|| chosen.clone()))
     }
 
     /// Saves a position made in the editor: a new one, or `edited` changed. A database
     /// position changed becomes a correction, shown in its place in every song.
-    /// A position the chord already has, or one left as it was, changes nothing.
+    /// A position the chord already has, or one left as it was, changes nothing; a new one
+    /// that only adds or takes away its barre changes the one it has.
     pub fn save_position(&mut self, harte: &str, shape: GuitarChord, edited: Option<&GuitarPosition>) {
         let known = self
             .positions(harte)
-            .iter()
-            .any(|p| p.shape.same_position(&shape) && edited.is_none_or(|e| !e.shape.same_position(&p.shape)));
-        let unchanged = edited.is_some_and(|e| e.shape == shape);
-        if known || unchanged {
+            .into_iter()
+            .find(|p| p.shape.same_position(&shape) && edited.is_none_or(|e| !e.shape.same_position(&p.shape)));
+        if let Some(known) = known {
+            if edited.is_none() && known.shape.barres != shape.barres {
+                self.save_position(harte, shape, Some(&known));
+            }
+            return;
+        }
+        if edited.is_some_and(|e| e.shape == shape) {
             return;
         }
         match edited {
@@ -281,36 +290,121 @@ impl GuitarChordEditor {
     }
 
     /// A click on a string at a row of the diagram (1 to `GuitarChord::FRETS_SHOWN`): a dot
-    /// there, then each click a finger, 1 to 4, then the string open again.
-    pub fn tap(shape: &GuitarChord, string: usize, row: i32) -> GuitarChord {
+    /// there, then each click a finger, 1 to 4, then the string open again. With `barre`
+    /// (the editor's checkbox), the dots of one row are held by one finger (`with_barre`),
+    /// numbered together.
+    pub fn tap(shape: &GuitarChord, string: usize, row: i32, barre: bool) -> GuitarChord {
         let mut shape = shape.clone();
         if string >= 6 || !(1..=GuitarChord::FRETS_SHOWN).contains(&row) {
             return shape;
         }
-        if shape.frets[string] == row {
-            if shape.fingers[string] < 4 {
-                shape.fingers[string] += 1;
+        let held = if barre { Self::barre(&shape) } else { None };
+        if shape.frets[string] != row {
+            shape.frets[string] = row;
+            shape.fingers[string] = 0;
+        } else if let Some((_, first, last)) = held.filter(|(barre_row, ..)| *barre_row == row) {
+            let inside = string > first && string < last;
+            if shape.fingers[string] < 4 || inside {
+                let finger = shape.fingers[string] % 4 + 1;
+                for other in (first..=last).filter(|&other| shape.frets[other] == row).collect::<Vec<_>>() {
+                    shape.fingers[other] = finger;
+                }
             } else {
                 shape.frets[string] = 0;
                 shape.fingers[string] = 0;
             }
         } else {
-            shape.frets[string] = row;
-            shape.fingers[string] = 0;
+            let mut finger = shape.fingers[string] + 1;
+            // Not the barre's finger: it holds the barre.
+            if held.is_some_and(|(_, first, _)| shape.fingers[first] == finger) {
+                finger += 1;
+            }
+            if finger <= 4 {
+                shape.fingers[string] = finger;
+            } else {
+                shape.frets[string] = 0;
+                shape.fingers[string] = 0;
+            }
         }
-        shape.barres = Self::barres(&shape);
-        shape
+        Self::set_barre(&shape, barre)
     }
 
-    /// A click over the nut: an open string is muted, any other one is open.
-    pub fn tap_nut(shape: &GuitarChord, string: usize) -> GuitarChord {
+    /// A click over the nut: an open string is muted, any other one is open. Under a
+    /// barre no string is open: it is held by the barre, or muted.
+    pub fn tap_nut(shape: &GuitarChord, string: usize, barre: bool) -> GuitarChord {
         let mut shape = shape.clone();
         if string >= 6 {
             return shape;
         }
-        shape.frets[string] = if shape.frets[string] == 0 { -1 } else { 0 };
+        let held = if barre { Self::barre(&shape) } else { None };
+        let inside =
+            held.is_some_and(|(row, first, last)| shape.frets[string] == row && string > first && string < last);
+        shape.frets[string] = if shape.frets[string] == 0 || inside { -1 } else { 0 };
         shape.fingers[string] = 0;
-        shape.barres = Self::barres(&shape);
+        Self::set_barre(&shape, barre)
+    }
+
+    /// The Barre checkbox: on, the dots of one row become a barre (`with_barre`); off, they
+    /// are dots again, without the finger they shared.
+    pub fn set_barre(shape: &GuitarChord, on: bool) -> GuitarChord {
+        let mut shape = shape.clone();
+        if on {
+            return Self::with_barre(shape);
+        }
+        for string in 0..6 {
+            if shape.barres.contains(&shape.frets[string]) {
+                shape.fingers[string] = 0;
+            }
+        }
+        shape.barres.clear();
+        shape
+    }
+
+    /// The row a barre goes on, with its first and last strings: the lowest one with two dots
+    /// or more, but rather not one whose dots were each given their own finger. `None` without
+    /// two dots on a row.
+    fn barre(shape: &GuitarChord) -> Option<(i32, usize, usize)> {
+        let rows: Vec<_> = (1..=GuitarChord::FRETS_SHOWN)
+            .filter_map(|row| shape.barre_strings(row).map(|strings| (row, *strings.start(), *strings.end())))
+            .collect();
+        let free = rows.iter().find(|(row, ..)| {
+            let mut fingers: Vec<i32> =
+                (0..6).filter(|&string| shape.frets[string] == *row).map(|string| shape.fingers[string]).collect();
+            let count = fingers.len();
+            fingers.sort_unstable();
+            fingers.dedup();
+            fingers.contains(&0) || fingers.len() < count
+        });
+        free.or(rows.first()).copied()
+    }
+
+    /// The shape with the dots of its barre's row held by one finger, the index unless they
+    /// have another, the open strings between them too. Another row where one other finger
+    /// holds two strings or more is a barre too. Without two dots on a row, no barre yet.
+    fn with_barre(mut shape: GuitarChord) -> GuitarChord {
+        shape.barres.clear();
+        let Some((row, first, last)) = Self::barre(&shape) else { return shape };
+        let finger = (first..=last)
+            .find(|&string| shape.frets[string] == row && shape.fingers[string] > 0)
+            .map_or(1, |string| shape.fingers[string]);
+        for string in 0..6 {
+            if (first..=last).contains(&string) && shape.frets[string] == 0 {
+                shape.frets[string] = row;
+            }
+            if shape.frets[string] == row {
+                shape.fingers[string] = finger;
+            } else if shape.fingers[string] == finger {
+                shape.fingers[string] = 0;
+            }
+        }
+        for row in 1..=GuitarChord::FRETS_SHOWN {
+            let held = |finger: i32| {
+                (0..6).filter(|&string| shape.frets[string] == row && shape.fingers[string] == finger).count()
+            };
+            if (1..=4).any(|finger| held(finger) >= 2) {
+                shape.barres.push(row);
+            }
+        }
         shape
     }
 
@@ -319,20 +413,6 @@ impl GuitarChordEditor {
         let mut shape = shape.clone();
         shape.first_fret = (shape.first_fret + by).clamp(1, Self::HIGHEST_FIRST_FRET);
         shape
-    }
-
-    /// The rows where one finger holds two strings or more: a barre.
-    pub fn barres(shape: &GuitarChord) -> Vec<i32> {
-        let mut barres = Vec::new();
-        for row in 1..=GuitarChord::FRETS_SHOWN {
-            let held = |finger: i32| {
-                (0..6).filter(|&string| shape.frets[string] == row && shape.fingers[string] == finger).count()
-            };
-            if (1..=4).any(|finger| held(finger) >= 2) {
-                barres.push(row);
-            }
-        }
-        barres
     }
 
     /// The notes it sounds, low to high: "C E G C E".

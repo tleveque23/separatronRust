@@ -1,8 +1,8 @@
-//! Change Chord (a double click on a chord diagram, or Song > Change Chord…, Ctrl+Alt+G): a search, the
+//! Change Chord (a double click on a chord in the lane under the tracks, or Song > Change Chord…, Ctrl+Alt+G): a search, the
 //! root, quality and bass of the chord, and its guitar positions, ← → from one to the next; the chord is
 //! changed in the song (here, or every one like it) and the position chosen is kept with the song. New
 //! Position and Edit Position make a position on the diagram itself: a click on a string at a fret puts a dot,
-//! then a finger, a click over the nut opens or mutes the string. The person's positions are kept for every
+//! then a finger, a click over the nut opens or mutes the string; its Barre checkbox makes the dots of a fret a barre. The person's positions are kept for every
 //! song (`core::GuitarChordLibrary`). Port of the Mac app's `ChordPicker.swift`.
 
 use crate::chord_diagrams::{Colors, Layout};
@@ -51,6 +51,8 @@ pub enum PickerMessage {
     /// A click on the diagram being edited: a string, and its row (0 over the nut).
     Tap(usize, i32),
     MoveFret(i32),
+    /// The Barre checkbox of the position being edited.
+    Barre(bool),
     EndEditing {
         save: bool,
     },
@@ -72,6 +74,8 @@ impl std::fmt::Display for BassChoice {
 /// A position being made or changed.
 pub struct PositionEditor {
     pub shape: GuitarChord,
+    /// The Barre checkbox: it stays on before two dots are on a fret.
+    pub barre: bool,
     /// The position changed; `None` for a new one.
     pub edited: Option<GuitarPosition>,
 }
@@ -176,11 +180,15 @@ impl App {
             }
             PickerMessage::Save => self.end_editing(&mut state, true),
             PickerMessage::NewPosition => {
-                state.editor = Some(PositionEditor { shape: GuitarChordEditor::blank(), edited: None });
+                state.editor = Some(PositionEditor { shape: GuitarChordEditor::blank(), barre: false, edited: None });
             }
             PickerMessage::EditPosition => {
                 if let Some(position) = state.position().cloned() {
-                    state.editor = Some(PositionEditor { shape: position.shape.clone(), edited: Some(position) });
+                    state.editor = Some(PositionEditor {
+                        shape: position.shape.clone(),
+                        barre: !position.shape.barres.is_empty(),
+                        edited: Some(position),
+                    });
                 }
             }
             PickerMessage::RemovePosition => {
@@ -194,15 +202,21 @@ impl App {
             PickerMessage::Tap(string, row) => {
                 if let Some(editor) = &mut state.editor {
                     editor.shape = if row == 0 {
-                        GuitarChordEditor::tap_nut(&editor.shape, string)
+                        GuitarChordEditor::tap_nut(&editor.shape, string, editor.barre)
                     } else {
-                        GuitarChordEditor::tap(&editor.shape, string, row)
+                        GuitarChordEditor::tap(&editor.shape, string, row, editor.barre)
                     };
                 }
             }
             PickerMessage::MoveFret(by) => {
                 if let Some(editor) = &mut state.editor {
                     editor.shape = GuitarChordEditor::move_first_fret(&editor.shape, by);
+                }
+            }
+            PickerMessage::Barre(on) => {
+                if let Some(editor) = &mut state.editor {
+                    editor.barre = on;
+                    editor.shape = GuitarChordEditor::set_barre(&editor.shape, on);
                 }
             }
             PickerMessage::EndEditing { save } => self.end_editing(&mut state, save),
@@ -479,6 +493,12 @@ impl App {
                 .height(DIAGRAM_HEIGHT);
         let fret = editor.shape.first_fret;
         let frets = row![
+            checkbox(editor.barre)
+                .label(t("Barre"))
+                .size(14)
+                .text_size(size::CALLOUT)
+                .on_toggle(move |on| picker(PickerMessage::Barre(on))),
+            iced::widget::space::horizontal().width(space::LG),
             text(t("First fret")).size(size::CALLOUT),
             button(text("−"))
                 .style(style::secondary_button)
@@ -495,7 +515,7 @@ impl App {
         column![
             text(heading).size(size::CALLOUT).font(style::semibold()),
             text(t(
-                "Click a string at a fret to put a finger there, again to number it. Click over the nut to open or mute a string."
+                "Click a string at a fret to put a finger there, again to number it. Click over the nut to open or mute a string. Check Barre to hold the strings of a fret with one finger."
             ))
             .size(size::CALLOUT)
             .style(style::secondary_text),

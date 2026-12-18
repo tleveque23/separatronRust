@@ -4,6 +4,7 @@
 //! `MiniPlayer` and the status part of `ChordLane`.
 
 use crate::chord_lane::{self, ChordLane};
+use crate::chord_picker::PickerMessage;
 use crate::i18n::t;
 use crate::icons;
 use crate::mixer::{HEADER_WIDTH, MixerMessage};
@@ -355,6 +356,7 @@ impl ChordLaneView<'_> {
             has_tracks: mixer.has_tracks(),
             aligned,
             on_seek: |time| Message::Mixer(MixerMessage::SeekTo(time)),
+            on_change: |index| Message::Picker(PickerMessage::Open(Some(index))),
         })
         .width(Length::Fill)
         .height(chord_lane::HEIGHT)

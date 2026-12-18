@@ -111,8 +111,8 @@ impl GuitarChords {
 }
 
 /// The chord diagrams in a row, the chord playing in the middle and the
-/// others fading away on each side. The row slides to the next chord as it
-/// starts.
+/// others fading away on each side. The row slides to the next chord just
+/// before it starts, and is on it when it does.
 pub struct ChordDiagramStrip;
 
 impl ChordDiagramStrip {
@@ -126,20 +126,23 @@ impl ChordDiagramStrip {
         spans.iter().filter(|span| span.name().is_some()).cloned().collect()
     }
 
-    /// Which chord is in the middle at `time`: the one playing, or the last one
-    /// before a gap; between two while the row slides to the one that starts.
+    /// Which chord is in the middle at `time`: the one playing, from its very start (where a
+    /// click on it goes), or the last one before a gap; between two while the row slides to the next.
     pub fn focus(time: f64, chords: &[ChordSpan]) -> f64 {
         let Some(index) = chords.iter().rposition(|chord| chord.start <= time) else { return 0.0 };
-        if index == 0 {
-            return 0.0;
+        let Some(next) = chords.get(index + 1).map(|chord| chord.start) else { return index as f64 };
+        // A chord shorter than the slide is still in the middle when it starts.
+        let slide = Self::SLIDE.min(next - chords[index].start);
+        if slide <= 0.0 {
+            return index as f64;
         }
-        let progress = ((time - chords[index].start) / Self::SLIDE).clamp(0.0, 1.0);
+        let progress = ((time - (next - slide)) / slide).clamp(0.0, 1.0);
         // Eases in and out.
-        (index - 1) as f64 + progress * progress * (3.0 - 2.0 * progress)
+        index as f64 + progress * progress * (3.0 - 2.0 * progress)
     }
 
-    /// The chord playing at `time`, the one the chord lane lights: at its very start too,
-    /// while the row still shows the one before. The first one before any starts.
+    /// The chord playing at `time`, the one the chord lane lights: from its very start, not
+    /// while the row slides to it. The first one before any starts.
     pub fn playing(time: f64, chords: &[ChordSpan]) -> usize {
         chords.iter().rposition(|chord| chord.start <= time).unwrap_or(0)
     }
