@@ -4,6 +4,7 @@
 //! `MiniPlayer` and the status part of `ChordLane`.
 
 use crate::chord_lane::{self, ChordLane};
+use crate::chord_picker::PickerMessage;
 use crate::i18n::t;
 use crate::icons;
 use crate::mixer::{HEADER_WIDTH, MixerMessage};
@@ -16,7 +17,8 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Font, Length};
 use separatron_core::{
-    ChordDiagramStrip, ChordRules, ChordSpan, LyricRow, LyricsFile, LyricsLayout, SongFolder, text as letters,
+    ChordDiagramStrip, ChordRules, ChordSpan, GuitarChord, GuitarChordLibrary, LyricRow, LyricsFile, LyricsLayout,
+    SongFolder, SongGuitarChords, text as letters,
 };
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
@@ -43,12 +45,16 @@ pub enum DetailMode {
 #[derive(Default)]
 pub struct SongTexts {
     /// The song, and the queue's versions of the files when they were read.
-    key: Option<(Uuid, u64, u64, i32, bool)>,
+    key: Option<(Uuid, u64, u64, i32, bool, u64)>,
     /// `None` when the song has no chords file. With a capo, the shapes played.
     pub chords: Option<Arc<Vec<ChordSpan>>>,
     pub label_widths: Arc<Vec<f64>>,
     /// The chords with a name, for the chord diagrams.
     pub diagram_chords: Arc<Vec<ChordSpan>>,
+    /// The guitar position each of them shows.
+    pub diagram_shapes: Arc<Vec<Option<GuitarChord>>>,
+    /// The positions chosen in the song.
+    pub guitar: SongGuitarChords,
     pub lyrics: Option<LyricsFile>,
     pub rows: Vec<LyricRow>,
     /// Where each row starts, estimated, in points from the top of the lyrics.
@@ -57,17 +63,19 @@ pub struct SongTexts {
 }
 
 impl SongTexts {
-    /// Reads the files again when the song changed, the queue wrote new ones, or the capo moved. While
-    /// the chords are found again, the lyrics show none.
+    /// Reads the files again when the song changed, the queue wrote new ones, the capo moved, or the
+    /// person's own guitar positions changed (`versions.2`). While the chords are found again, the lyrics
+    /// show none.
     pub fn refresh(
         &mut self,
         song: Option<Uuid>,
         folder: Option<SongFolder>,
-        versions: (u64, u64),
+        versions: (u64, u64, u64),
         capo: i32,
         finding_chords: bool,
+        guitar_library: &GuitarChordLibrary,
     ) -> bool {
-        let key = song.map(|id| (id, versions.0, versions.1, capo, finding_chords));
+        let key = song.map(|id| (id, versions.0, versions.1, capo, finding_chords, versions.2));
         if key == self.key {
             return false;
         }
@@ -87,6 +95,9 @@ impl SongTexts {
             chords.as_deref().filter(|_| !finding_chords).unwrap_or(&[]),
         );
         self.diagram_chords = Arc::new(chords.as_deref().map(ChordDiagramStrip::chords).unwrap_or_default());
+        self.guitar = SongGuitarChords::load(&folder.guitar());
+        self.diagram_shapes =
+            Arc::new(self.diagram_chords.iter().map(|span| guitar_library.shape(&span.chord, &self.guitar)).collect());
         self.chords = chords.map(Arc::new);
         self.estimate();
         true
@@ -345,6 +356,7 @@ impl ChordLaneView<'_> {
             has_tracks: mixer.has_tracks(),
             aligned,
             on_seek: |time| Message::Mixer(MixerMessage::SeekTo(time)),
+            on_change: |index| Message::Picker(PickerMessage::Open(Some(index))),
         })
         .width(Length::Fill)
         .height(chord_lane::HEIGHT)

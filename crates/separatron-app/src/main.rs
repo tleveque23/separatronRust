@@ -6,6 +6,7 @@
 
 mod chord_diagrams;
 mod chord_lane;
+mod chord_picker;
 mod detail;
 mod dialogs;
 mod editor_lines;
@@ -212,6 +213,10 @@ pub struct App {
     /// What the songs are sorted by, everywhere but Recent (View > Sort By).
     song_sort: separatron_core::SongSortField,
     song_sort_ascending: bool,
+    /// The person's own guitar positions (`guitar-chords.json` beside the songs), and how many times
+    /// they changed, so the diagrams are drawn again.
+    guitar_library: separatron_core::GuitarChordLibrary,
+    guitar_library_version: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -280,6 +285,10 @@ pub enum Message {
     /// Song > Raise Capo (+1), Lower Capo (-1).
     MoveCapo(i32),
     FindChords(Uuid),
+    /// Find Chords Again, after its warning.
+    ConfirmFindChords(Uuid),
+    /// Change Chord.
+    Picker(chord_picker::PickerMessage),
     FindLyrics(Uuid),
     LyricsScrolled(iced::widget::scrollable::Viewport),
     Key(keyboard::Event),
@@ -439,7 +448,12 @@ impl App {
                 |_| Message::Snapshot(Box::new(QUEUE.get().map(QueueHandle::snapshot).unwrap_or_default())),
             )
         };
+        let guitar_library = separatron_core::GuitarChordLibrary::load(
+            &library.root().join(separatron_core::GuitarChordLibrary::FILE_NAME),
+        );
         let mut app = Self {
+            guitar_library,
+            guitar_library_version: 0,
             library,
             engine,
             snapshot: queue.snapshot(),
@@ -715,9 +729,10 @@ impl App {
         if self.texts.refresh(
             separated.map(|song| song.id),
             folder,
-            (self.snapshot.chords_version, self.snapshot.lyrics_version),
+            (self.snapshot.chords_version, self.snapshot.lyrics_version, self.guitar_library_version),
             separated.map_or(0, |song| song.capo),
             separated.is_some_and(|song| self.snapshot.is_finding_chords(song.id)),
+            &self.guitar_library,
         ) {
             self.followed_row = None;
         }
@@ -1153,10 +1168,17 @@ impl App {
             Message::ChordDiagramsResized => self.settings.chord_diagrams_height = self.chord_diagrams_height,
             Message::SetCapo(id, fret) => self.set_capo(id, fret),
             Message::MoveCapo(frets) => self.move_capo(frets),
-            Message::FindChords(id) => {
+            Message::FindChords(id) if self.library.folder(id).chords_original().exists() => {
+                self.dialog = Some(Dialog::FindChordsAgain(id));
+            }
+            Message::FindChords(id) | Message::ConfirmFindChords(id) => {
+                if matches!(self.dialog, Some(Dialog::FindChordsAgain(_))) {
+                    self.dialog = None;
+                }
                 self.asked.insert((Analysis::Chords, id));
                 self.queue.find_chords(id);
             }
+            Message::Picker(message) => return self.handle_picker(message),
             Message::FindLyrics(id) => {
                 self.asked.insert((Analysis::Lyrics, id));
                 self.queue.find_lyrics(id);
@@ -1332,7 +1354,14 @@ impl App {
             return self.update(Message::OpenHelp(page));
         }
         if self.dialog.is_some() {
+            let picking = matches!(self.dialog, Some(Dialog::Picker(_)));
             return match key {
+                Key::Named(Named::ArrowLeft) if picking => {
+                    self.update(Message::Picker(chord_picker::PickerMessage::Step(-1)))
+                }
+                Key::Named(Named::ArrowRight) if picking => {
+                    self.update(Message::Picker(chord_picker::PickerMessage::Step(1)))
+                }
                 Key::Named(Named::Escape) => self.update(Message::CloseDialog),
                 Key::Named(Named::Enter) => match &self.dialog {
                     Some(Dialog::Import(_)) => self.update(Message::ConfirmImport),
@@ -1346,6 +1375,8 @@ impl App {
                     Some(Dialog::Pdf(_)) => self.update(Message::Pdf(PdfMessage::Export)),
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
+                    Some(Dialog::Picker(_)) => self.update(Message::Picker(chord_picker::PickerMessage::Save)),
+                    Some(Dialog::FindChordsAgain(id)) => self.update(Message::ConfirmFindChords(*id)),
                     Some(Dialog::Settings(_) | Dialog::Help(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
@@ -1359,6 +1390,9 @@ impl App {
             let song = self.selection.filter(|_| self.editing.is_none());
             let other = match key.as_ref() {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
+                Key::Character("g" | "G") if self.can_change_chord() => {
+                    Some(Message::Picker(chord_picker::PickerMessage::Open(None)))
+                }
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
                 Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
                     Some(Message::Mixer(MixerMessage::FindTempo))

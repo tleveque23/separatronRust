@@ -1,18 +1,24 @@
 //! The chords under the tracks (Show Chords), or beside the player under the lyrics: one box per chord,
 //! the one playing filled with the accent. Lined up with the waveforms when the view is zoomed in enough to
 //! read every chord (`ChordScale`); else on its own scale, scrolling past its own playhead. A click on a box
-//! moves the playhead to that chord. Port of the Mac app's `ChordLane`.
+//! moves the playhead to that chord, and its diagram to the middle of the row; a double click changes the
+//! chord (`chord_picker.rs`). Port of the Mac app's `ChordLane`.
 
 use crate::style::{self, radius, size, space};
 use iced::mouse;
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 use separatron_core::chords::ChordScaleInput;
-use separatron_core::{ChordRules, ChordScale, ChordSpan, TimelineWindow, text};
+use separatron_core::{ChordDiagramStrip, ChordRules, ChordScale, ChordSpan, TimelineWindow, text};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub const HEIGHT: f32 = 44.0;
 const PLAYHEAD: f32 = 1.5;
+/// Two clicks on the same chord closer than this are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// …and closer than this, in points.
+const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
 
 /// The points a chord's box needs to show its whole name (semibold, callout size).
 pub fn label_width(name: &str) -> f64 {
@@ -31,6 +37,8 @@ pub struct ChordLane<M> {
     /// where the chords keep their own scale.
     pub aligned: Option<(f32, f32)>,
     pub on_seek: fn(f64) -> M,
+    /// A double click on a chord: its index in the diagrams (`ChordDiagramStrip::chords`).
+    pub on_change: fn(usize) -> M,
 }
 
 impl<M> ChordLane<M> {
@@ -52,20 +60,38 @@ impl<M> ChordLane<M> {
 }
 
 impl<M> Program<M> for ChordLane<M> {
-    type State = ();
+    /// The last click: when, where, and on which chord. The boxes may scroll under the mouse after it.
+    type State = Option<(Instant, Point, usize)>;
 
-    fn update(&self, _state: &mut (), event: &Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Action<M>> {
+    fn update(
+        &self,
+        last: &mut Self::State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<M>> {
         let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event else { return None };
         let position = cursor.position_in(bounds)?;
+        // A double click changes the chord first clicked, even if the boxes scrolled since.
+        let now = Instant::now();
+        if let Some((at, first, index)) = last.take()
+            && now.duration_since(at) < DOUBLE_CLICK
+            && first.distance(position) < DOUBLE_CLICK_DISTANCE
+        {
+            self.spans.get(index)?.name()?;
+            let index = ChordDiagramStrip::chords(&self.spans[..index]).len();
+            return Some(Action::publish((self.on_change)(index)).and_capture());
+        }
         let (scale, left) = self.scale(bounds.width);
         let time = scale.time_at_x(f64::from(position.x - left));
         let index = ChordRules::index_at(time, &self.spans)?;
+        *last = Some((now, position, index));
         Some(Action::publish((self.on_seek)(self.spans[index].start)).and_capture())
     }
 
     fn draw(
         &self,
-        _state: &(),
+        _state: &Self::State,
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
@@ -123,7 +149,7 @@ impl<M> Program<M> for ChordLane<M> {
         vec![frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, _state: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(&self, _state: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if cursor.is_over(bounds) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 }

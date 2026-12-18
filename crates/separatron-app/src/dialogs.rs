@@ -39,6 +39,10 @@ pub enum Dialog {
     Help(crate::help::HelpPage),
     /// A newer version is out on GitHub.
     Update(separatron_engine::updates::Release),
+    /// Change Chord, from a chord diagram.
+    Picker(Box<crate::chord_picker::PickerState>),
+    /// Find Chords Again on a song whose chords were changed.
+    FindChordsAgain(Uuid),
 }
 
 impl Dialog {
@@ -100,6 +104,13 @@ impl App {
             Dialog::Export(state) => self.export_sheet(state),
             Dialog::Pdf(state) => self.pdf_sheet(state),
             Dialog::Revert(id) => self.revert_sheet(*id),
+            Dialog::Picker(state) => self.picker_sheet(state),
+            Dialog::FindChordsAgain(id) => confirm(
+                t("Find the chords again?").to_owned(),
+                t("The chords you changed in this song will be lost. The guitar positions you chose stay.").to_owned(),
+                t("Find Again"),
+                Message::ConfirmFindChords(*id),
+            ),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Help(page) => self.help_sheet(*page),

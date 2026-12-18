@@ -48,7 +48,12 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   diagrams under the lanes, only with the chords shown, the chord playing in the middle, the others fading; the top edge dragged sets the height,
   both in the settings; `core::guitar_chords` has the shapes, `guitar_chords.txt` from chords-db (MIT,
   `licenses/chords-db.txt`), made by the Swift repo's `tools/make_guitar_chords.py`, the same table as the Mac app's,
-  and the row's rules, `ChordDiagramStrip`), `level_meter.rs` (the level meter in its column at the right of the lanes, canvas; `core::level_meter` has the scale and the bars' fall, hold and red light, the same as the Swift app's `LevelMeter.swift`; measured in the device callback after the master volume, before the limiter), `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
+  and the row's rules, `ChordDiagramStrip`; a double click on a chord in the chord lane, or Song > Change Chord… Ctrl+Alt+G, opens
+  `chord_picker.rs`: a search, the root, quality and bass, the chord's positions (up to 8 per chord in the table) with ← →,
+  New/Edit Position drawn on the diagram, with a Barre checkbox (`GuitarChordEditor::set_barre`); `core::guitar_chord_edit` has the rules: the song's chosen positions in
+  `<song>/guitar.json`, the person's own and corrected positions in `<root>/guitar-chords.json` (the Mac app's same files),
+  the chord changed in `chords.json` after a copy as found, like the lyrics editor; Find Chords Again warns when the
+  chords were changed), `level_meter.rs` (the level meter in its column at the right of the lanes, canvas; `core::level_meter` has the scale and the bars' fall, hold and red light, the same as the Swift app's `LevelMeter.swift`; measured in the device callback after the master volume, before the limiter), `waveform.rs` (canvas lanes and ruler: click or drag to seek, drag on the ruler to choose the loop, on the beats
   unless Alt; the metronome's `Beats` lane; Shift-scroll
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the
@@ -174,6 +179,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 - `cargo fmt`, `cargo clippy --all-targets` (no warnings), `cargo test`.
 - `cargo run -p separatron-app` opens the window.
+- After each new feature, always open the Swift and the Rust version on Thierry's Mac, without being asked, so he can
+  try it: built in `/tmp` from the feature's branch, each on a copy of his library (`packaging/macos/bundle.sh`, then
+  `open -n --env SEPARATRON_LIBRARY=/tmp/<x>-libs/rust.sqlite dist/Separatron.app`, the songs and `settings.json` in
+  `/tmp/<x>-libs/rust.library/`, copied with `cp -c`). Leave both open and say what to try. Never his real library or
+  his installed app.
 
 ## Plan
 

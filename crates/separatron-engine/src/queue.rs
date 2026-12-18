@@ -8,9 +8,9 @@
 use crate::process::ProcessOutput;
 use crate::runtime::{EngineError, EngineRuntime, EngineStatus, WorkerScript};
 use separatron_core::{
-    ChordJob, ChordRules, FoundLyrics, LRCLib, LyricsDraft, LyricsEdit, LyricsFile, LyricsJob, LyricsLayout,
-    LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState, SongFolder, StemKind, TempoJob,
-    WorkerEvent, WorkerFailure, WorkerJob,
+    ChordJob, ChordPosition, ChordRules, ChordSpan, FoundLyrics, LRCLib, LyricsDraft, LyricsEdit, LyricsFile,
+    LyricsJob, LyricsLayout, LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState,
+    SongFolder, SongGuitarChords, StemKind, TempoJob, WorkerEvent, WorkerFailure, WorkerJob,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -209,6 +209,7 @@ enum Order {
     Options(QueueOptions),
     ResetInterrupted,
     SaveEdit(Uuid, Box<LyricsDraft>),
+    SaveChords(Uuid, Option<Vec<ChordSpan>>, Option<ChordPosition>),
     Revert(Uuid, Vec<LyricsPart>),
 }
 
@@ -248,6 +249,12 @@ impl QueueHandle {
     /// Saves an edit of the lyrics and chords, after a copy of each file as found.
     pub fn save_edit(&self, id: Uuid, draft: LyricsDraft) {
         let _ = self.orders.send(Order::SaveEdit(id, Box::new(draft)));
+    }
+
+    /// Saves a chord changed from its diagram (the song's chords, after a copy as found),
+    /// the position chosen for it, or both.
+    pub fn save_chords(&self, id: Uuid, spans: Option<Vec<ChordSpan>>, position: Option<ChordPosition>) {
+        let _ = self.orders.send(Order::SaveChords(id, spans, position));
     }
 
     /// Puts back the words, the chords, or both, as they were found before any edit.
@@ -428,6 +435,12 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                     let (words, chords) = save_edit(&song.folder, *draft);
                     self.state.lyrics_version += u64::from(words);
                     self.state.chords_version += u64::from(chords);
+                }
+            }
+            Order::SaveChords(id, spans, position) => {
+                if let Some(song) = self.store.song(id) {
+                    let changed = save_chords(&song.folder, spans.as_deref(), position);
+                    self.state.chords_version += u64::from(changed);
                 }
             }
             Order::Revert(id, parts) => {
@@ -839,9 +852,10 @@ fn worker_failure(message: String) -> EngineError {
 }
 
 /// True when the words or the chords were edited: Revert to Original puts them back.
+/// Positions chosen for the guitar diagrams count as an edit of the chords.
 pub fn has_original(folder: &SongFolder, part: Option<LyricsPart>) -> bool {
     let words = folder.lyrics_original().exists();
-    let chords = folder.chords_original().exists();
+    let chords = folder.chords_original().exists() || folder.guitar().exists();
     match part {
         Some(LyricsPart::Words) => words,
         Some(LyricsPart::Chords) => chords,
@@ -865,19 +879,38 @@ pub fn save_edit(folder: &SongFolder, mut draft: LyricsDraft) -> (bool, bool) {
         words = edited.save(&folder.lyrics()).is_ok();
     }
     let chords = LyricsEdit::chords(&draft);
-    let mut changed = false;
-    if chords != draft.original {
-        if !folder.chords_original().exists() {
-            // No chords before: an empty copy, so Revert takes the chords out.
-            if folder.chords().exists() {
-                let _ = std::fs::copy(folder.chords(), folder.chords_original());
-            } else {
-                let _ = ChordRules::save(&[], &folder.chords_original());
-            }
-        }
-        changed = ChordRules::save(&chords, &folder.chords()).is_ok();
-    }
+    let changed = chords != draft.original && save_edited_chords(folder, &chords);
     (words, changed)
+}
+
+/// Saves the chords edited, after a copy of the file as found, once.
+fn save_edited_chords(folder: &SongFolder, chords: &[ChordSpan]) -> bool {
+    if !folder.chords_original().exists() {
+        // No chords before: an empty copy, so Revert takes the chords out.
+        if folder.chords().exists() {
+            let _ = std::fs::copy(folder.chords(), folder.chords_original());
+        } else {
+            let _ = ChordRules::save(&[], &folder.chords_original());
+        }
+    }
+    ChordRules::save(chords, &folder.chords()).is_ok()
+}
+
+/// Saves a chord changed from its diagram: the song's chords, when they changed, and the
+/// position chosen for it (`SongFolder::guitar`). Returns whether anything was saved.
+pub fn save_chords(folder: &SongFolder, spans: Option<&[ChordSpan]>, position: Option<ChordPosition>) -> bool {
+    let mut changed = false;
+    if let Some(spans) = spans
+        && ChordRules::load(&folder.chords()).as_deref() != Some(spans)
+    {
+        changed |= save_edited_chords(folder, spans);
+    }
+    if let Some(position) = position {
+        let mut guitar = SongGuitarChords::load(&folder.guitar());
+        guitar.choose(&position.chord, position.shape);
+        changed |= guitar.save(&folder.guitar()).is_ok();
+    }
+    changed
 }
 
 /// Puts back the words, the chords, or both, as they were found. Returns what changed.
@@ -887,6 +920,9 @@ pub fn revert(folder: &SongFolder, parts: &[LyricsPart]) -> (bool, bool) {
     if parts.contains(&LyricsPart::Words) && folder.lyrics_original().exists() {
         let _ = std::fs::remove_file(folder.lyrics());
         words = std::fs::rename(folder.lyrics_original(), folder.lyrics()).is_ok();
+    }
+    if parts.contains(&LyricsPart::Chords) && folder.guitar().exists() {
+        chords = std::fs::remove_file(folder.guitar()).is_ok();
     }
     if parts.contains(&LyricsPart::Chords) && folder.chords_original().exists() {
         let _ = std::fs::remove_file(folder.chords());

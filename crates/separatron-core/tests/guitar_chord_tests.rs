@@ -129,10 +129,23 @@ fn the_middle_of_the_row_follows_the_chords_and_slides_to_the_next_one() {
     assert_eq!(ChordDiagramStrip::focus(1.0, &chords), 0.0);
     // In the gap, the last chord stays in the middle.
     assert_eq!(ChordDiagramStrip::focus(2.5, &chords), 0.0);
-    // Half way through the slide to G.
-    assert!((ChordDiagramStrip::focus(3.0 + ChordDiagramStrip::SLIDE / 2.0, &chords) - 0.5).abs() < 0.0001);
+    // Half way through the slide to G, which is in the middle when it starts (a click on it goes there).
+    assert!((ChordDiagramStrip::focus(3.0 - ChordDiagramStrip::SLIDE / 2.0, &chords) - 0.5).abs() < 0.0001);
     assert_eq!(ChordDiagramStrip::focus(4.0, &chords), 1.0);
+    assert_eq!(ChordDiagramStrip::focus(3.0, &chords), 1.0);
+    assert_eq!(ChordDiagramStrip::focus(5.0, &chords), 2.0);
     assert_eq!(ChordDiagramStrip::focus(20.0, &chords), 2.0);
+    // A chord shorter than the slide too.
+    let short =
+        [ChordSpan::new(0.0, 1.0, "C:maj"), ChordSpan::new(1.0, 1.1, "G:maj"), ChordSpan::new(1.1, 2.0, "A:min")];
+    assert_eq!(ChordDiagramStrip::focus(1.0, &short), 1.0);
+    assert_eq!(ChordDiagramStrip::focus(1.1, &short), 2.0);
+    assert_eq!(ChordDiagramStrip::focus(1.0, &[]), 0.0);
+    // The chord playing: from its very start, not while the row slides to it.
+    assert_eq!(ChordDiagramStrip::playing(-1.0, &chords), 0);
+    assert_eq!(ChordDiagramStrip::playing(2.5, &chords), 0);
+    assert_eq!(ChordDiagramStrip::playing(3.0, &chords), 1);
+    assert_eq!(ChordDiagramStrip::playing(20.0, &chords), 2);
 }
 
 #[test]
