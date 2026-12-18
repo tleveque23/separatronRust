@@ -10,6 +10,7 @@
 pub mod chords;
 pub mod download;
 pub mod export;
+pub mod guitar_chord_edit;
 pub mod guitar_chords;
 pub mod level_meter;
 pub mod library;
@@ -30,6 +31,10 @@ pub mod worker_protocol;
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
 pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, DownloaderUpdates, MediaLink};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
+pub use guitar_chord_edit::{
+    ChordEdit, ChordPicker, ChordPosition, CustomGuitarChord, GuitarChordEditor, GuitarChordLibrary, GuitarPosition,
+    PositionOrigin, SongGuitarChords,
+};
 pub use guitar_chords::{ChordDiagramStrip, GuitarChord, GuitarChords};
 pub use level_meter::{LevelMeterRules, LevelZone, MeterChannel};
 pub use library::{LibraryRules, SongFolder, SongSortField, SongSortKey, SongSortRules, UpdateRules, WhatsNewRules};

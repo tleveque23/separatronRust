@@ -237,6 +237,11 @@ impl SongFolder {
         self.path.join("beats.json")
     }
 
+    /// The guitar positions chosen for the song's chords, as `SongGuitarChords`.
+    pub fn guitar(&self) -> PathBuf {
+        self.path.join("guitar.json")
+    }
+
     /// The chords and lyrics as found, kept at the first edit for Revert to Original.
     pub fn chords_original(&self) -> PathBuf {
         self.path.join("chords.original.json")

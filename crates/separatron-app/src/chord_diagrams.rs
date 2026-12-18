@@ -5,6 +5,7 @@
 
 use crate::App;
 use crate::Message;
+use crate::chord_picker::PickerMessage;
 use crate::i18n::t;
 use crate::mixer::MixerMessage;
 use crate::style::{self, size, space};
@@ -12,9 +13,10 @@ use iced::mouse;
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program, Stroke};
 use iced::widget::{canvas as canvas_widget, checkbox, column, container, row, rule, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
-use separatron_core::{ChordDiagramStrip, ChordSpan, GuitarChord, GuitarChords};
+use separatron_core::{ChordDiagramStrip, ChordSpan, GuitarChord};
 use separatron_library::Song;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_HEIGHT: f32 = 168.0;
 pub const MIN_HEIGHT: f32 = 96.0;
@@ -61,6 +63,7 @@ impl App {
         if !finding && !self.texts.diagram_chords.is_empty() {
             return canvas_widget(ChordDiagrams {
                 chords: Arc::clone(&self.texts.diagram_chords),
+                shapes: Arc::clone(&self.texts.diagram_shapes),
                 position: self.mixer.position(),
             })
             .width(Length::Fill)
@@ -131,24 +134,55 @@ impl Program<Message> for ResizeHandle {
 /// The row of diagrams.
 pub struct ChordDiagrams {
     pub chords: Arc<Vec<ChordSpan>>,
+    /// The position each chord's diagram shows: the one chosen in the song, else the first one.
+    pub shapes: Arc<Vec<Option<GuitarChord>>>,
     pub position: f64,
 }
 
-impl Program<Message> for ChordDiagrams {
-    type State = ();
+/// Two clicks on the same diagram closer than this are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// …and closer than this, in points.
+const DOUBLE_CLICK_DISTANCE: f32 = 6.0;
 
-    fn update(&self, _: &mut (), event: &Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Action<Message>> {
+impl Program<Message> for ChordDiagrams {
+    /// The last click: when, where, and on which chord. The row may slide under the mouse after it.
+    type State = Option<(Instant, Point, usize)>;
+
+    fn update(
+        &self,
+        last: &mut Self::State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
         let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event else { return None };
         let position = cursor.position_in(bounds)?;
-        // The diagram clicked: its chord starts playing.
+        // A double click opens the chord first clicked to change it, even if the row slid since.
+        let now = Instant::now();
+        if let Some((at, first, index)) = last.take()
+            && now.duration_since(at) < DOUBLE_CLICK
+            && first.distance(position) < DOUBLE_CLICK_DISTANCE
+        {
+            return Some(Action::publish(Message::Picker(PickerMessage::Open(Some(index)))).and_capture());
+        }
+        // A click starts its chord playing.
         let layout = Layout::new(bounds.height);
         let focus = ChordDiagramStrip::focus(self.position, &self.chords);
         let index = (focus + f64::from((position.x - bounds.width / 2.0) / layout.pitch())).round();
-        let chord = self.chords.get(usize::try_from(index as i64).ok()?)?;
+        let index = usize::try_from(index as i64).ok()?;
+        let chord = self.chords.get(index)?;
+        *last = Some((now, position, index));
         Some(Action::publish(Message::Mixer(MixerMessage::SeekTo(chord.start))).and_capture())
     }
 
-    fn draw(&self, _: &(), renderer: &Renderer, theme: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let layout = Layout::new(bounds.height);
         let focus = ChordDiagramStrip::focus(self.position, &self.chords);
@@ -158,19 +192,21 @@ impl Program<Message> for ChordDiagrams {
         for (index, offset) in ChordDiagramStrip::visible(focus, self.chords.len(), room) {
             let left = bounds.width / 2.0 + offset as f32 * layout.pitch() - layout.width() / 2.0;
             let alpha = ChordDiagramStrip::opacity(offset) as f32;
-            layout.draw(&mut frame, left, &self.chords[index], offset.abs() < 0.5, &colors.faded(alpha));
+            let name = self.chords[index].name().unwrap_or_default();
+            let shape = self.shapes.get(index).and_then(Option::as_ref);
+            layout.draw(&mut frame, left, &name, shape, offset.abs() < 0.5, &colors.faded(alpha));
         }
         vec![frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+    fn mouse_interaction(&self, _: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         if cursor.is_over(bounds) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 }
 
 /// The colors of a diagram, from the theme.
 #[derive(Clone, Copy)]
-struct Colors {
+pub(crate) struct Colors {
     text: Color,
     secondary: Color,
     accent: Color,
@@ -179,7 +215,7 @@ struct Colors {
 }
 
 impl Colors {
-    fn new(theme: &Theme) -> Self {
+    pub(crate) fn new(theme: &Theme) -> Self {
         let palette = theme.extended_palette();
         Self {
             text: palette.background.base.text,
@@ -213,7 +249,7 @@ impl Colors {
 
 /// Where everything of one diagram goes, from the height it has: its name on top, the open and muted
 /// strings, then four frets of six strings.
-struct Layout {
+pub(crate) struct Layout {
     string_gap: f32,
     fret_gap: f32,
     name_height: f32,
@@ -223,7 +259,7 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(height: f32) -> Self {
+    pub(crate) fn new(height: f32) -> Self {
         let name_height = height * 0.2;
         let mark_height = height * 0.12;
         let fret_gap = ((height - name_height - mark_height - space::XS) / GuitarChord::FRETS_SHOWN as f32).max(1.0);
@@ -232,7 +268,7 @@ impl Layout {
     }
 
     /// The width of one diagram, its margins on both sides.
-    fn width(&self) -> f32 {
+    pub(crate) fn width(&self) -> f32 {
         self.string_gap * 5.0 + self.margin * 2.0
     }
 
@@ -241,19 +277,41 @@ impl Layout {
         self.width() + self.string_gap * 0.5
     }
 
-    fn grid_top(&self) -> f32 {
+    pub(crate) fn grid_top(&self) -> f32 {
         self.name_height + self.mark_height
     }
 
-    fn x(&self, left: f32, string: usize) -> f32 {
+    pub(crate) fn x(&self, left: f32, string: usize) -> f32 {
         left + self.margin + string as f32 * self.string_gap
     }
 
-    fn y(&self, row: i32) -> f32 {
+    pub(crate) fn y(&self, row: i32) -> f32 {
         self.grid_top() + row as f32 * self.fret_gap
     }
 
-    fn draw(&self, frame: &mut Frame, left: f32, span: &ChordSpan, is_playing: bool, colors: &Colors) {
+    /// Where a click goes in a diagram drawn at `left`: a string and a row (0 over the nut, 1 to
+    /// `GuitarChord::FRETS_SHOWN` on the frets). `None` away from the strings.
+    pub(crate) fn hit(&self, left: f32, point: Point) -> Option<(usize, i32)> {
+        let string = ((point.x - self.x(left, 0)) / self.string_gap).round();
+        if !(0.0..=5.0).contains(&string) || point.y < self.name_height {
+            return None;
+        }
+        if point.y < self.grid_top() {
+            return Some((string as usize, 0));
+        }
+        let row = ((point.y - self.grid_top()) / self.fret_gap).ceil() as i32;
+        (1..=GuitarChord::FRETS_SHOWN).contains(&row).then_some((string as usize, row))
+    }
+
+    pub(crate) fn draw(
+        &self,
+        frame: &mut Frame,
+        left: f32,
+        name: &str,
+        shape: Option<&GuitarChord>,
+        is_playing: bool,
+        colors: &Colors,
+    ) {
         let label = |frame: &mut Frame, content: String, at: Point, size: f32, font, color, align_x| {
             frame.fill_text(canvas::Text {
                 content,
@@ -270,7 +328,7 @@ impl Layout {
         let name_font = if is_playing { style::bold() } else { style::semibold() };
         label(
             frame,
-            span.name().unwrap_or_default(),
+            name.to_owned(),
             Point::new(left + self.width() / 2.0, self.name_height / 2.0),
             (self.name_height * 0.72).max(9.0),
             name_font,
@@ -291,7 +349,7 @@ impl Layout {
         });
         frame.stroke(&grid, Stroke::default().with_color(colors.secondary).with_width(line));
 
-        let Some(chord) = GuitarChords::chord(&span.chord) else {
+        let Some(chord) = shape else {
             // No shape for this chord: its name only.
             let at = Point::new(left + self.width() / 2.0, self.y(2));
             label(frame, "?".to_owned(), at, self.fret_gap * 1.4, style::semibold(), colors.secondary, center);

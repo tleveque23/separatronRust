@@ -29,8 +29,8 @@ impl ChordSpan {
 /// Reading, cleaning, and finding the chords of a song.
 pub struct ChordRules;
 
-const SHARPS: [&str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const FLATS: [&str; 12] = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+pub(crate) const SHARPS: [&str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+pub(crate) const FLATS: [&str; 12] = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
 const SHARP_ROOTS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT_ROOTS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 /// Keys written with flats, by their tonic: F, B♭, E♭, A♭, D♭ major; D, G, C, F, B♭ minor.
@@ -60,7 +60,7 @@ const QUALITIES: [(&str, &str); 21] = [
     ("5", "5"),
 ];
 /// Degrees for the bass, by semitones above the root.
-const BASS_DEGREES: [&str; 12] = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
+pub(crate) const BASS_DEGREES: [&str; 12] = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
 
 fn natural(letter: char) -> Option<i32> {
     match letter {
@@ -88,7 +88,7 @@ fn degree(number: i32) -> Option<i32> {
     }
 }
 
-fn quality_suffix(quality: &str) -> Option<&'static str> {
+pub(crate) fn quality_suffix(quality: &str) -> Option<&'static str> {
     QUALITIES.iter().find(|(name, _)| *name == quality).map(|(_, suffix)| *suffix)
 }
 
@@ -154,7 +154,7 @@ fn accidental_shift(text: &str) -> i32 {
 }
 
 /// 0...11 for "C", "F#", "Bb".
-fn pitch(root: &str) -> Option<i32> {
+pub(crate) fn pitch(root: &str) -> Option<i32> {
     let mut chars = root.chars();
     let base = natural(chars.next()?)?;
     Some((base + accidental_shift(chars.as_str())).rem_euclid(12))

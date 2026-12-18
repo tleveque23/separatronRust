@@ -299,6 +299,11 @@ impl App {
                         "Ctrl+Shift+B",
                         when(separated && !busy && !self.mixer.tempo_open, Message::Mixer(MixerMessage::ToggleTempo)),
                     )
+                    .item(
+                        t("Change Chord…"),
+                        "Ctrl+Alt+G",
+                        when(self.can_change_chord(), Message::Picker(crate::chord_picker::PickerMessage::Open(None))),
+                    )
                     .separator()
                     .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))
                     .item(t("Lower Capo"), "Ctrl+Alt+↓", self.can_move_capo(-1).then_some(Message::MoveCapo(-1)))
