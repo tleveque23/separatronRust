@@ -179,6 +179,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 
 - `cargo fmt`, `cargo clippy --all-targets` (no warnings), `cargo test`.
 - `cargo run -p separatron-app` opens the window.
+- After each new feature, always open the Swift and the Rust version on Thierry's Mac, without being asked, so he can
+  try it: built in `/tmp` from the feature's branch, each on a copy of his library (`packaging/macos/bundle.sh`, then
+  `open -n --env SEPARATRON_LIBRARY=/tmp/<x>-libs/rust.sqlite dist/Separatron.app`, the songs and `settings.json` in
+  `/tmp/<x>-libs/rust.library/`, copied with `cp -c`). Leave both open and say what to try. Never his real library or
+  his installed app.
 
 ## Plan
 
