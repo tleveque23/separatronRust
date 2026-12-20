@@ -1,0 +1,657 @@
+//! The chords of a song in a grid, as on Chordify (View > Chord Grid, Ctrl+3): a cell per beat, a bar
+//! line between bars, four bars in a row, each section from a new row under its colored label. A chord is
+//! written where it starts. The beat playing is filled with the accent and its row stays in view. A click
+//! goes to a beat, a drag over beats loops them, a double click changes the chord, and a right click on a
+//! bar starts, changes, renames, or removes a section. Port of the Mac app's `ChordGridView`; the rules
+//! are `core::chord_grid` and `core::sections`.
+
+use crate::chord_picker::PickerMessage;
+use crate::dialogs::Dialog;
+use crate::i18n::t;
+use crate::lyrics_view::analysis_progress;
+use crate::mixer::MixerMessage;
+use crate::song_list::unavailable;
+use crate::style::{self, radius, size, space};
+use crate::{App, Message};
+use iced::mouse;
+use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program};
+use iced::widget::{Column, button, center, column, container, mouse_area, opaque, rule, scrollable, stack, text};
+use iced::{Element, Length, Point, Radians, Rectangle, Renderer, Size, Theme, Vector};
+use separatron_core::{
+    Beat, ChordDiagramStrip, ChordGridBar, ChordGridGeometry, ChordGridMetrics, ChordGridRules, ChordSpan, LoopRegion,
+    LyricLine, SectionKind, SectionRules, SongFolder, SongSection,
+};
+use separatron_engine::queue::Analysis;
+use separatron_library::Song;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+/// The grid's scrollable, for following the row playing.
+pub const GRID_SCROLL: &str = "chord-grid";
+pub const METRICS: ChordGridMetrics = ChordGridMetrics {
+    label_width: 24.0,
+    label_gap: 4.0,
+    cell_gap: 4.0,
+    bar_gap: 12.0,
+    row_height: 48.0,
+    row_gap: 4.0,
+    block_gap: 16.0,
+    min_cell: 40.0,
+};
+/// Wider than this, the grid stays this wide, in the middle.
+const MAX_WIDTH: f32 = 1200.0;
+const BAR_LINE: f32 = 4.0;
+const CHORD_SIZE: f32 = 22.0;
+/// The smallest a long chord name gets to fit its cell.
+const MIN_CHORD_SIZE: f32 = 13.0;
+/// The smallest a section's title gets in a short label.
+const MIN_LABEL_SIZE: f32 = 10.0;
+/// About how wide a letter of Inter is, in its size.
+const TEXT_WIDTH: f32 = 0.6;
+/// Two clicks on the same beat closer than this are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// A press that moves this far is a drag (a loop), not a click.
+const DRAG_DISTANCE: f32 = 6.0;
+const MENU_WIDTH: f32 = 240.0;
+
+/// The chord grid of the selected song: its beats (the metronome's), bars, and sections, the ones the
+/// person set or else the ones guessed from the lyrics.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GridData {
+    pub beats: Vec<Beat>,
+    pub meter: usize,
+    pub bars: Vec<ChordGridBar>,
+    /// False without chords.json.
+    pub has_chords: bool,
+    pub sections: Vec<SongSection>,
+    pub titles: Vec<String>,
+    /// The sections are the person's (`sections.json`), not guessed.
+    pub saved: bool,
+}
+
+/// The section menu, open on a bar: at the mouse (a right click), or in the middle (the Song menu).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectionMenu {
+    pub bar: usize,
+    pub at: Option<Point>,
+}
+
+/// What the grid was made from: the song, its chords' and lyrics' versions, the capo, the sections' version, the
+/// beats' count, and the first and last beats' times (their bits).
+type GridKey = (Uuid, u64, u64, i32, u64, usize, u64, u64);
+
+#[derive(Default)]
+pub struct GridState {
+    key: Option<GridKey>,
+    pub data: Arc<GridData>,
+    pub menu: Option<SectionMenu>,
+    /// Changes when the sections are saved or guessed again, so they are read again.
+    sections_version: u64,
+    /// The scrolled offset and the visible height of the grid, once scrolled.
+    viewport: Option<(f32, f32)>,
+    /// The row last scrolled to, by its top.
+    followed: Option<u32>,
+    /// The window's size, for the grid's width outside of its view.
+    pub window: Option<Size>,
+}
+
+#[derive(Debug, Clone)]
+pub enum GridMessage {
+    Seek(f64),
+    Loop(f64, f64),
+    /// A double click on a beat: Change Chord on the chord playing then.
+    ChangeChord(f64),
+    OpenMenu(SectionMenu),
+    /// Song > Sections…: the menu on the bar playing.
+    OpenMenuHere,
+    CloseMenu,
+    Start(SectionKind, usize),
+    Change(usize, SectionKind),
+    Rename(usize),
+    RenameEdited(String),
+    ConfirmRename,
+    Remove(usize),
+    GuessAgain,
+    Scrolled(iced::widget::scrollable::Viewport),
+}
+
+impl GridState {
+    /// Makes the grid again when the song, its chords, lyrics, capo, sections, or beats changed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn refresh(
+        &mut self,
+        song: Option<Uuid>,
+        folder: Option<&SongFolder>,
+        versions: (u64, u64),
+        capo: i32,
+        chords: Option<&[ChordSpan]>,
+        lines: &[LyricLine],
+        beats: &[Beat],
+    ) {
+        let key = song.map(|id| {
+            (
+                id,
+                versions.0,
+                versions.1,
+                capo,
+                self.sections_version,
+                beats.len(),
+                beats.first().map_or(0, |beat| beat.time.to_bits()),
+                beats.last().map_or(0, |beat| beat.time.to_bits()),
+            )
+        });
+        if key == self.key {
+            return;
+        }
+        if key.map(|key| key.0) != self.key.map(|key| key.0) {
+            self.menu = None;
+            self.followed = None;
+        }
+        self.key = key;
+        let Some(folder) = folder else {
+            self.data = Arc::default();
+            return;
+        };
+        let meter = ChordGridRules::meter(beats);
+        let bars = ChordGridRules::bars(beats, chords.unwrap_or(&[]), meter);
+        let saved = SectionRules::load(&folder.sections());
+        let sections = saved.clone().unwrap_or_else(|| SectionRules::guess(lines, &bars));
+        let titles = SectionRules::titles_with(&sections, |kind| t(kind.title()).to_owned());
+        self.data = Arc::new(GridData {
+            beats: beats.to_vec(),
+            meter,
+            bars,
+            has_chords: chords.is_some(),
+            sections,
+            titles,
+            saved: saved.is_some(),
+        });
+    }
+
+    /// The grid's width in a detail page this wide.
+    fn width_in(detail: f32) -> f32 {
+        (detail - 2.0 * space::SECTION).clamp(1.0, MAX_WIDTH)
+    }
+
+    fn geometry(data: &GridData, width: f32) -> ChordGridGeometry {
+        let width = f64::from(width);
+        let per_row = ChordGridRules::bars_per_row(width, data.meter, &METRICS);
+        let blocks = ChordGridRules::blocks(&data.bars, &data.sections, per_row);
+        ChordGridGeometry::new(&data.bars, &blocks, data.meter, per_row, width, &METRICS)
+    }
+
+    /// Where to scroll so the row playing is in view, a third of the way down; `None` while it is.
+    pub fn follow(&mut self, position: f64, detail_width: Option<f32>) -> Option<f32> {
+        let data = &self.data;
+        let beat = ChordGridRules::beat_at(position, &data.beats)?;
+        let geometry = Self::geometry(data, Self::width_in(detail_width?));
+        let top = geometry.cells.get(&beat)?.y as f32 + space::XL;
+        if self.followed == Some(top.to_bits()) {
+            return None;
+        }
+        self.followed = Some(top.to_bits());
+        let row = METRICS.row_height as f32;
+        if let Some((offset, height)) = self.viewport
+            && top >= offset
+            && top + 2.0 * row <= offset + height
+        {
+            return None;
+        }
+        let height = self.viewport.map_or(500.0, |viewport| viewport.1);
+        Some((top - height * 0.3).max(0.0))
+    }
+}
+
+impl App {
+    /// The detail page's width: the window less the columns beside it.
+    pub(crate) fn detail_width(&self) -> Option<f32> {
+        let window = self.grid.window?;
+        let mut width = window.width - style::width::SONG_LIST - 1.0;
+        if self.show_sidebar {
+            width -= style::width::SIDEBAR + 1.0;
+        }
+        if self.show_inspector {
+            width -= style::width::INSPECTOR + 1.0;
+        }
+        Some(width)
+    }
+
+    /// The chord grid page of a separated song: the player on top, the grid, the chord diagrams, and the
+    /// bar of the track controls.
+    pub(crate) fn grid_page<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let data = &self.grid.data;
+        let body: Element<'a, Message> = if self.snapshot.is_finding_chords(song.id) {
+            let running = self.snapshot.is_running(Analysis::Chords, song.id);
+            let label = if running { t("Finding the chords…") } else { t("Waiting to find the chords…") };
+            let fraction = self.snapshot.analysis_progress.filter(|_| running);
+            center(container(analysis_progress(label.to_owned(), fraction, Length::Fill)).max_width(400)).into()
+        } else if self.snapshot.is_finding_tempo(song.id) {
+            let running = self.snapshot.is_running(Analysis::Tempo, song.id);
+            let fraction = self.snapshot.analysis_progress.filter(|_| running);
+            center(
+                container(analysis_progress(t("Finding the tempo…").to_owned(), fraction, Length::Fill)).max_width(400),
+            )
+            .into()
+        } else if let Some(error) = self.snapshot.chord_errors.get(&song.id) {
+            unavailable(t("Chords Not Found"), error, Some((t("Try Again"), Message::FindChords(song.id))))
+        } else if data.beats.is_empty() {
+            let error = self.snapshot.tempo_errors.get(&song.id).map(String::as_str);
+            unavailable(
+                t("No Beats"),
+                error.unwrap_or(t("Find the beats of this song to see its chords in a grid.")),
+                self.mixer.can_find_tempo().then_some((t("Find Tempo"), Message::Mixer(MixerMessage::FindTempo))),
+            )
+        } else if !data.has_chords {
+            unavailable(
+                t("No Chords"),
+                t("Find the chords of this song to see them in a grid."),
+                Some((t("Find Chords"), Message::FindChords(song.id))),
+            )
+        } else {
+            self.grid_content()
+        };
+        let mut middle = column![container(body).height(Length::Fill)];
+        middle = middle.push(self.chord_diagrams(song));
+        self.with_bar(song, middle.into())
+    }
+
+    fn grid_content(&self) -> Element<'_, Message> {
+        let data = Arc::clone(&self.grid.data);
+        let position = self.mixer.position();
+        let playing = ChordGridRules::beat_at(position, &data.beats);
+        let shown_loop = self.mixer.loop_region().filter(|_| self.mixer.is_looping());
+        let duration = self.mixer.duration();
+        iced::widget::responsive(move |available| {
+            let width = GridState::width_in(available.width);
+            let geometry = Arc::new(GridState::geometry(&data, width));
+            let height = geometry.height as f32;
+            let grid =
+                canvas::Canvas::new(GridCanvas { data: Arc::clone(&data), geometry, playing, shown_loop, duration })
+                    .width(width)
+                    .height(height);
+            scrollable(container(grid).padding([space::XL, space::SECTION]).center_x(Length::Fill))
+                .style(style::scrollbar)
+                .id(GRID_SCROLL)
+                .on_scroll(|viewport| Message::Grid(GridMessage::Scrolled(viewport)))
+                .height(Length::Fill)
+                .into()
+        })
+        .into()
+    }
+
+    pub(crate) fn handle_grid(&mut self, message: GridMessage) -> iced::Task<Message> {
+        let data = Arc::clone(&self.grid.data);
+        let song = self.selected_song().map(|song| (song.id, self.library.folder(song.id)));
+        match message {
+            GridMessage::Seek(time) => {
+                return self.handle(Message::Mixer(MixerMessage::SeekTo(time)));
+            }
+            GridMessage::Loop(start, end) => {
+                return self.handle(Message::Mixer(MixerMessage::SetLoop(start, end)));
+            }
+            GridMessage::ChangeChord(time) => {
+                let index = ChordDiagramStrip::playing(time + 0.001, &self.texts.diagram_chords);
+                return self.handle(Message::Picker(PickerMessage::Open(Some(index))));
+            }
+            GridMessage::OpenMenu(menu) => self.grid.menu = self.can_change_sections().then_some(menu),
+            GridMessage::OpenMenuHere => {
+                self.grid.menu = ChordGridRules::bar_at(self.mixer.position(), &data.bars)
+                    .filter(|_| self.can_change_sections())
+                    .map(|bar| SectionMenu { bar, at: None });
+            }
+            GridMessage::CloseMenu => self.grid.menu = None,
+            GridMessage::Start(kind, bar) => {
+                self.grid.menu = None;
+                self.save_sections(SectionRules::starting(kind, bar, &data.sections, &data.bars));
+            }
+            GridMessage::Change(index, kind) => {
+                self.grid.menu = None;
+                self.save_sections(SectionRules::changing(index, kind, &data.sections));
+            }
+            GridMessage::Rename(index) => {
+                self.grid.menu = None;
+                if let (Some((id, _)), Some(title)) = (song, data.titles.get(index)) {
+                    self.dialog = Some(Dialog::RenameSection { song: id, index, name: title.clone() });
+                }
+            }
+            GridMessage::RenameEdited(name) => {
+                if let Some(Dialog::RenameSection { name: draft, .. }) = self.dialog.as_mut() {
+                    *draft = name;
+                }
+            }
+            GridMessage::ConfirmRename => {
+                if let Some(Dialog::RenameSection { song: id, index, name }) = self.dialog.take()
+                    && song.as_ref().is_some_and(|(selected, _)| *selected == id)
+                {
+                    self.save_sections(SectionRules::renaming(index, &name, &data.sections));
+                }
+            }
+            GridMessage::Remove(index) => {
+                self.grid.menu = None;
+                self.save_sections(SectionRules::removing(index, &data.sections));
+            }
+            GridMessage::GuessAgain => {
+                self.grid.menu = None;
+                if let Some((_, folder)) = song {
+                    let _ = std::fs::remove_file(folder.sections());
+                    self.grid.sections_version += 1;
+                }
+            }
+            GridMessage::Scrolled(viewport) => {
+                self.grid.viewport = Some((viewport.absolute_offset().y, viewport.bounds().height));
+            }
+        }
+        iced::Task::none()
+    }
+
+    /// Keeps the row playing in view.
+    pub(crate) fn follow_grid(&mut self) -> iced::Task<Message> {
+        let width = self.detail_width();
+        match self.grid.follow(self.mixer.position(), width) {
+            Some(y) => iced::widget::operation::scroll_to(
+                GRID_SCROLL,
+                iced::widget::scrollable::AbsoluteOffset { x: None, y: Some(y) },
+            ),
+            None => iced::Task::none(),
+        }
+    }
+
+    /// The sections can change: the grid shown, with its bars, not while lyrics are edited.
+    pub(crate) fn can_change_sections(&self) -> bool {
+        self.detail_mode == crate::DetailMode::Grid
+            && self.editing.is_none()
+            && self.selected_song().is_some_and(|song| song.state == separatron_core::SeparationState::Separated)
+            && !self.grid.data.bars.is_empty()
+    }
+
+    /// Saves the song's sections in `sections.json`: from now on they are the person's, not guessed.
+    fn save_sections(&mut self, sections: Vec<SongSection>) {
+        let Some(song) = self.selected_song() else { return };
+        let folder = self.library.folder(song.id);
+        if let Err(error) = SectionRules::save(&sections, &folder.sections()) {
+            self.error = Some(error.to_string());
+        }
+        self.grid.sections_version += 1;
+    }
+
+    /// The section a bar is in, its index and title.
+    fn section_of(&self, bar: usize) -> Option<(usize, &str)> {
+        let data = &self.grid.data;
+        let index = SectionRules::section_containing_bar(bar, &data.sections, &data.bars)?;
+        Some((index, data.titles.get(index)?.as_str()))
+    }
+
+    /// Song > Rename Section… and Remove Section, on the section playing.
+    pub(crate) fn section_playing(&self) -> Option<usize> {
+        if !self.can_change_sections() {
+            return None;
+        }
+        let bar = ChordGridRules::bar_at(self.mixer.position(), &self.grid.data.bars)?;
+        self.section_of(bar).map(|(index, _)| index)
+    }
+
+    /// The section menu over the window, at the mouse; a click elsewhere closes it.
+    pub(crate) fn section_menu_overlay(&self) -> Option<Element<'_, Message>> {
+        let menu = self.grid.menu?;
+        let data = &self.grid.data;
+        let grid = Message::Grid;
+        let starts_here = SectionRules::starts_at_bar(menu.bar, &data.sections, &data.bars);
+        let section = self.section_of(menu.bar);
+        let mut items = Column::new().width(MENU_WIDTH).spacing(2);
+        let item = |label: String, message: Option<Message>| {
+            button(text(label).size(size::CALLOUT))
+                .width(Length::Fill)
+                .padding([space::XS, space::SM])
+                .style(crate::menu::item_style)
+                .on_press_maybe(message)
+        };
+        items = items.push(
+            text(if starts_here { t("Change Section") } else { t("Start Section Here") })
+                .size(size::CAPTION)
+                .style(style::secondary_text),
+        );
+        for kind in SectionKind::ALL {
+            let message = match section {
+                Some((index, _)) if starts_here => GridMessage::Change(index, kind),
+                _ => GridMessage::Start(kind, menu.bar),
+            };
+            items = items.push(item(t(kind.title()).to_owned(), Some(grid(message))));
+        }
+        items = items.push(container(rule::horizontal(1)).padding([space::XS, space::SM]));
+        let (rename, remove) = match section {
+            Some((_, title)) => {
+                (crate::tr!("Rename “{title}”…", title = title), crate::tr!("Remove “{title}”", title = title))
+            }
+            None => (t("Rename Section…").to_owned(), t("Remove Section").to_owned()),
+        };
+        items = items
+            .push(item(rename, section.map(|(index, _)| grid(GridMessage::Rename(index)))))
+            .push(item(remove, section.map(|(index, _)| grid(GridMessage::Remove(index)))))
+            .push(container(rule::horizontal(1)).padding([space::XS, space::SM]))
+            .push(item(t("Guess Sections Again").to_owned(), data.saved.then_some(grid(GridMessage::GuessAgain))));
+        let card = opaque(container(items).padding(space::XS).style(style::popover));
+        let close = mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(grid(GridMessage::CloseMenu));
+        let placed: Element<'_, Message> = match (menu.at, self.grid.window) {
+            (Some(at), window) => {
+                // Inside the window: up or left of the mouse when it would go past an edge.
+                let height = 30.0 * (SectionKind::ALL.len() as f32 + 4.0);
+                let (x, y) = match window {
+                    Some(window) => (
+                        if at.x + MENU_WIDTH + space::SM > window.width { at.x - MENU_WIDTH } else { at.x },
+                        if at.y + height > window.height { (at.y - height).max(space::XS) } else { at.y },
+                    ),
+                    None => (at.x, at.y),
+                };
+                container(card).padding(iced::Padding::default().left(x.max(space::XS)).top(y)).into()
+            }
+            (None, _) => center(card).into(),
+        };
+        Some(stack![opaque(close), placed].into())
+    }
+
+    /// Rename Section: a name for a section of the grid; an empty one gives back its kind's title.
+    pub(crate) fn rename_section_sheet(&self, name: &str) -> Element<'_, Message> {
+        let grid = |message: GridMessage| Message::Grid(message);
+        crate::dialogs::sheet(
+            column![
+                text(t("Rename Section")).size(size::HEADLINE),
+                iced::widget::text_input(t("Name"), name)
+                    .style(style::field)
+                    .on_input(|name| Message::Grid(GridMessage::RenameEdited(name)))
+                    .on_submit(grid(GridMessage::ConfirmRename))
+                    .padding([space::XS, space::SM]),
+                crate::dialogs::buttons(
+                    Some((t("Cancel"), Message::CloseDialog)),
+                    (t("Rename"), Some(grid(GridMessage::ConfirmRename)))
+                ),
+            ]
+            .spacing(space::MD)
+            .into(),
+        )
+    }
+}
+
+/// What the grid's canvas draws, and how it answers the mouse.
+struct GridCanvas {
+    data: Arc<GridData>,
+    geometry: Arc<ChordGridGeometry>,
+    playing: Option<usize>,
+    shown_loop: Option<LoopRegion>,
+    duration: f64,
+}
+
+/// A press on the grid: where and on which beat, whether it became a drag, and the last click.
+#[derive(Default)]
+struct Press {
+    down: Option<(Point, Option<usize>)>,
+    dragging: bool,
+    last_click: Option<(Instant, usize)>,
+}
+
+impl Program<Message> for GridCanvas {
+    type State = Press;
+
+    fn update(
+        &self,
+        press: &mut Self::State,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        let grid = |message: GridMessage| Message::Grid(message);
+        let geometry = &self.geometry;
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let point = cursor.position_in(bounds)?;
+                let beat = geometry.nearest_beat(f64::from(point.x), f64::from(point.y));
+                press.down = Some((point, beat));
+                press.dragging = false;
+                Some(Action::capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (start, first) = press.down?;
+                let point = cursor.position_from(bounds.position())?;
+                if !press.dragging && start.distance(point) < DRAG_DISTANCE {
+                    return None;
+                }
+                press.dragging = true;
+                let last = geometry.nearest_beat(f64::from(point.x), f64::from(point.y))?;
+                let region = ChordGridRules::loop_region(first?, last, &self.data.beats, self.duration)?;
+                Some(Action::publish(grid(GridMessage::Loop(region.start(), region.end()))).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let (point, _) = press.down.take()?;
+                if std::mem::take(&mut press.dragging) {
+                    return Some(Action::capture());
+                }
+                let beat = geometry.beat_at(f64::from(point.x), f64::from(point.y))?;
+                let time = self.data.beats.get(beat)?.time;
+                let now = Instant::now();
+                // A second click on the same beat changes its chord.
+                if let Some((at, clicked)) = press.last_click.take()
+                    && clicked == beat
+                    && now.duration_since(at) < DOUBLE_CLICK
+                {
+                    return Some(Action::publish(grid(GridMessage::ChangeChord(time))).and_capture());
+                }
+                press.last_click = Some((now, beat));
+                Some(Action::publish(grid(GridMessage::Seek(time))).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                let point = cursor.position_in(bounds)?;
+                let bar = geometry.bar_at(f64::from(point.x), f64::from(point.y), &self.data.bars)?;
+                let at = cursor.position();
+                Some(Action::publish(grid(GridMessage::OpenMenu(SectionMenu { bar, at }))).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _press: &Self::State,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let palette = theme.extended_palette();
+        let geometry = &self.geometry;
+        let rect = |r: &separatron_core::GridRect| {
+            Rectangle::new(Point::new(r.x as f32, r.y as f32), Size::new(r.width as f32, r.height as f32))
+        };
+        for line in &geometry.bar_lines {
+            let line = rect(line);
+            let bar = Rectangle::new(
+                Point::new(line.x + (line.width - BAR_LINE) / 2.0, line.y),
+                Size::new(BAR_LINE, line.height),
+            );
+            frame.fill(
+                &Path::rounded_rectangle(bar.position(), bar.size(), (BAR_LINE / 2.0).into()),
+                palette.background.strongest.color,
+            );
+        }
+        let cell_color = palette.background.strong.color.scale_alpha(0.45);
+        let accent = palette.primary.base.color;
+        for bar in &self.data.bars {
+            for cell in &bar.cells {
+                let Some(frame_rect) = geometry.cells.get(&cell.beat) else { continue };
+                let cell_rect = rect(frame_rect);
+                let is_playing = self.playing == Some(cell.beat);
+                let in_loop = self.shown_loop.is_some_and(|region| region.contains(cell.time + 0.001));
+                let fill = if is_playing {
+                    accent
+                } else if in_loop {
+                    accent.scale_alpha(0.25)
+                } else {
+                    cell_color
+                };
+                frame
+                    .fill(&Path::rounded_rectangle(cell_rect.position(), cell_rect.size(), radius::SMALL.into()), fill);
+                let Some(label) = &cell.label else { continue };
+                // A long name gets smaller to fit its cell, as far as it stays easy to read.
+                let room = cell_rect.width - 2.0 * space::XS;
+                let wide = separatron_core::text::char_count(label) as f32 * TEXT_WIDTH;
+                let chord_size = (room / wide).clamp(MIN_CHORD_SIZE, CHORD_SIZE);
+                let inset = if wide * chord_size + 2.0 * space::SM <= cell_rect.width { space::SM } else { space::XS };
+                frame.fill_text(canvas::Text {
+                    content: label.clone(),
+                    position: Point::new(cell_rect.x + inset, cell_rect.center_y()),
+                    color: if is_playing { palette.primary.base.text } else { palette.background.base.text },
+                    size: chord_size.into(),
+                    font: style::medium(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..canvas::Text::default()
+                });
+            }
+        }
+        for label in &geometry.labels {
+            let label_rect = rect(&label.rect);
+            let Some(section) = self.data.sections.get(label.section) else { continue };
+            frame.fill(
+                &Path::rounded_rectangle(label_rect.position(), label_rect.size(), radius::SMALL.into()),
+                style::section_color(section.kind).scale_alpha(0.35),
+            );
+            let title = self.data.titles.get(label.section).cloned().unwrap_or_default();
+            // Read from the top, as on Chordify; smaller in a short label, then cut where it ends.
+            let room = label_rect.height - space::SM;
+            let count = separatron_core::text::char_count(&title) as f32;
+            let label_size = (room / (count * TEXT_WIDTH).max(1.0)).clamp(MIN_LABEL_SIZE, size::CALLOUT);
+            let fits = (room / (label_size * TEXT_WIDTH)).floor().max(0.0) as usize;
+            let title: String = if separatron_core::text::char_count(&title) > fits {
+                title.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
+            } else {
+                title
+            };
+            frame.with_save(|frame| {
+                frame.translate(Vector::new(label_rect.center_x(), label_rect.center_y()));
+                frame.rotate(Radians(std::f32::consts::FRAC_PI_2));
+                frame.fill_text(canvas::Text {
+                    content: title,
+                    position: Point::ORIGIN,
+                    color: palette.background.base.text,
+                    size: label_size.into(),
+                    font: style::medium(),
+                    align_x: iced::advanced::text::Alignment::Center,
+                    align_y: iced::alignment::Vertical::Center,
+                    ..canvas::Text::default()
+                });
+            });
+        }
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _press: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        let over =
+            cursor.position_in(bounds).and_then(|point| self.geometry.beat_at(f64::from(point.x), f64::from(point.y)));
+        if over.is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+    }
+}
+
+/// The toolbar segment's tip.
+pub fn mode_tip() -> &'static str {
+    t("Show the chords in a grid (Ctrl/⌘ 3)")
+}

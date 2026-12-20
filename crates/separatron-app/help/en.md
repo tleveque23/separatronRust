@@ -38,6 +38,12 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - **Capo** puts a capo on the song: the chords are shown as the shapes you play with the capo on that fret, while the song keeps its pitch.
 - **Song > Find Chords Again** finds them again.
 
+## Chord grid
+
+- **Chord Grid** in the toolbar (**View > Chord Grid**, Ctrl+3) shows the chords in a grid: a box per beat, a line between bars, four bars in a row. A chord is written where it starts; **N.C.** means no chord. The beats are the metronome's, so a tempo you set moves the grid too, and with a capo it shows the shapes you play.
+- The beat playing is lit and the grid follows the song. Click a beat to play from there, drag over beats to loop them, and double-click a chord to change it.
+- The parts of the song (Intro, Verse, Chorus…) are guessed from the lyrics: the words sung again and again make the chorus. Right-click a bar (or use **Song > Sections…**) to start a section there, change its kind, rename it, or remove it. **Guess Sections Again** forgets your changes.
+
 ## Lyrics
 
 - **Lyrics** in the toolbar shows the lyrics with the chords over the words. The line being sung is lit and the view follows the song; click a line to play from there.

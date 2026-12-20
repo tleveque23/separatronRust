@@ -133,7 +133,7 @@ impl App {
 
     pub(crate) fn can_change_chord(&self) -> bool {
         self.editing.is_none()
-            && self.show_chords
+            && (self.show_chords || self.detail_mode == crate::DetailMode::Grid)
             && self.selected_song().is_some_and(|song| !self.snapshot.is_finding_chords(song.id))
             && !self.texts.diagram_chords.is_empty()
     }

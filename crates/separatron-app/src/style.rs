@@ -176,6 +176,22 @@ pub fn bold() -> Font {
 }
 
 /// The color of a track's waveform: one family per instrument group (Apple's system colors).
+/// A section's label in the chord grid: macOS's system colors, as the Mac app's `SectionKind.color`.
+pub fn section_color(kind: separatron_core::SectionKind) -> Color {
+    use separatron_core::SectionKind::*;
+    match kind {
+        Intro => Color::from_rgb8(142, 142, 147),
+        Verse => Color::from_rgb8(0, 122, 255),
+        PreChorus => Color::from_rgb8(48, 176, 199),
+        Chorus => Color::from_rgb8(0, 199, 190),
+        Bridge => Color::from_rgb8(255, 149, 0),
+        Solo => Color::from_rgb8(175, 82, 222),
+        Instrumental => Color::from_rgb8(50, 173, 230),
+        Outro => Color::from_rgb8(88, 86, 214),
+        Other => Color::from_rgb8(162, 132, 94),
+    }
+}
+
 pub fn stem_color(kind: StemKind) -> Color {
     use StemKind::*;
     match kind {

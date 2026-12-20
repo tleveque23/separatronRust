@@ -43,6 +43,12 @@ pub enum Dialog {
     Picker(Box<crate::chord_picker::PickerState>),
     /// Find Chords Again on a song whose chords were changed.
     FindChordsAgain(Uuid),
+    /// Rename Section, on a section of the chord grid, with the name being typed.
+    RenameSection {
+        song: Uuid,
+        index: usize,
+        name: String,
+    },
 }
 
 impl Dialog {
@@ -112,6 +118,7 @@ impl App {
                 Message::ConfirmFindChords(*id),
             ),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
+            Dialog::RenameSection { name, .. } => self.rename_section_sheet(name),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Help(page) => self.help_sheet(*page),
             Dialog::YouTube(state) => self.youtube_sheet(state),

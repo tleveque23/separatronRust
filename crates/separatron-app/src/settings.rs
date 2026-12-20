@@ -79,6 +79,8 @@ pub struct Settings {
     pub lyrics_online: bool,
     pub export_format: ExportFormat,
     pub lyrics_mode: bool,
+    /// The song's page shows the chord grid (wins over `lyrics_mode`).
+    pub grid_mode: bool,
     pub show_sidebar: bool,
     /// The output by name; `None`: the system's default.
     pub output_device: Option<String>,
@@ -126,6 +128,7 @@ impl Default for Settings {
             lyrics_online: true,
             export_format: ExportFormat::Wav,
             lyrics_mode: false,
+            grid_mode: false,
             show_sidebar: true,
             output_device: None,
             pdf_columns: pdf.columns,
@@ -200,7 +203,13 @@ impl Settings {
     }
 
     pub fn detail_mode(&self) -> DetailMode {
-        if self.lyrics_mode { DetailMode::Lyrics } else { DetailMode::Tracks }
+        if self.grid_mode {
+            DetailMode::Grid
+        } else if self.lyrics_mode {
+            DetailMode::Lyrics
+        } else {
+            DetailMode::Tracks
+        }
     }
 
     /// The app's theme: the light or dark one, with the accent. `None` leaves it all to the toolkit.
