@@ -58,6 +58,29 @@ impl TempoRules {
         Some(Self::clamp(60.0 / mean))
     }
 
+    /// The tempo of the beats found, with their bars: when the model heard the song at half speed for most of it
+    /// (two beats a bar, at a pulse it also heard twice as fast for a while), the faster pulse, which gives bars
+    /// of four beats as people count them ("Au pays des sapins géants": 68 BPM found, 136 played).
+    pub fn found_bpm(file: &BeatsFile) -> Option<f64> {
+        let bpm = Self::bpm(&file.beats)?;
+        let period = 60.0 / bpm;
+        let mut bars: Vec<f64> =
+            file.downbeats.windows(2).map(|pair| pair[1] - pair[0]).filter(|gap| *gap > 0.0).collect();
+        if bars.len() < 4 {
+            return Some(bpm);
+        }
+        bars.sort_by(f64::total_cmp);
+        // The bar as found where the model missed no first beat: the shorter ones.
+        let bar = bars[bars.len() / 4];
+        let beats_in_bar = bar / period;
+        let gaps: Vec<f64> = file.beats.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let doubled = gaps.iter().filter(|gap| (**gap - period / 2.0).abs() <= period * 0.1).count();
+        if (1.7..=2.3).contains(&beats_in_bar) && doubled as f64 >= gaps.len() as f64 * 0.15 && bpm * 2.0 <= Self::MAX {
+            return Some(Self::clamp(bpm * 2.0));
+        }
+        Some(bpm)
+    }
+
     /// A tempo people can set: in the range, to 0.1 BPM.
     pub fn clamp(bpm: f64) -> f64 {
         ((bpm * 10.0).round() / 10.0).clamp(Self::MIN, Self::MAX)
@@ -136,7 +159,7 @@ impl TempoRules {
             return beats;
         }
         let Some(file) = file else { return Vec::new() };
-        let times = match Self::bpm(&file.beats) {
+        let times = match Self::found_bpm(file) {
             Some(bpm) => Self::steady(&file.beats, 60.0 / bpm),
             None => file.beats.clone(),
         };

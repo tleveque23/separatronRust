@@ -545,7 +545,7 @@ impl Mixer {
         self.tempo.song = Some(song.id);
         if read_again {
             self.tempo.found = folder.and_then(|folder| TempoRules::load(&folder.beats()));
-            self.tempo.found_tempo = self.tempo.found.as_ref().and_then(|file| TempoRules::bpm(&file.beats));
+            self.tempo.found_tempo = self.tempo.found.as_ref().and_then(TempoRules::found_bpm);
         }
         self.tempo.set = song.bpm;
         let grid = TempoRules::grid(self.tempo.found.as_ref(), song.bpm, duration);

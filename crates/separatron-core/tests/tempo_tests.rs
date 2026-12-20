@@ -138,3 +138,40 @@ fn tempo_job_keys_and_beats_file() {
     let folder = SongFolder::new(Path::new("/lib"), uuid::Uuid::nil());
     assert_eq!(folder.beats(), folder.path.join("beats.json"));
 }
+
+/// Like "Au pays des sapins géants": a bar every 1.75 s (4 beats at about 137 BPM). The model hears every beat for
+/// 50 s, then one in two, and misses one first beat in two after that.
+fn half_heard() -> BeatsFile {
+    let beat = 1.75 / 4.0;
+    let mut beats = Vec::new();
+    let mut downbeats = Vec::new();
+    for index in 0..400 {
+        let time = 0.64 + index as f64 * beat;
+        if time > 200.0 {
+            break;
+        }
+        if time < 50.0 || index % 2 == 0 {
+            beats.push((time * 1000.0).round() / 1000.0);
+        }
+        if index % 4 == 0 && (time < 50.0 || index % 8 == 0) {
+            downbeats.push((time * 1000.0).round() / 1000.0);
+        }
+    }
+    BeatsFile { beats, downbeats }
+}
+
+#[test]
+fn found_tempo_takes_the_faster_pulse_when_bars_have_two_beats() {
+    let file = half_heard();
+    assert_eq!(TempoRules::bpm(&file.beats).map(|bpm| bpm.round()), Some(69.0));
+    assert_eq!(TempoRules::found_bpm(&file).map(|bpm| bpm.round()), Some(137.0));
+    let grid = TempoRules::grid(Some(&file), None, 200.0);
+    let downbeats: Vec<usize> = (0..grid.len()).filter(|&index| grid[index].is_downbeat).collect();
+    assert!(downbeats.windows(2).all(|pair| pair[1] - pair[0] == 4), "{downbeats:?}");
+    // A song really heard at its speed keeps it: every beat found, a first beat every 4.
+    let steady = BeatsFile {
+        beats: (0..100).map(|index| index as f64 * 0.5).collect(),
+        downbeats: (0..25).map(|index| index as f64 * 2.0).collect(),
+    };
+    assert_eq!(TempoRules::found_bpm(&steady), Some(120.0));
+}
