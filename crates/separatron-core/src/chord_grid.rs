@@ -85,6 +85,9 @@ impl ChordGridRules {
             }
             written.insert(beat, (label, length));
         }
+        // Every bar has `meter` beats, as a meter keeps them: the bars start where most first beats found are, and
+        // a first beat found elsewhere (the model heard one late, or missed one) changes nothing.
+        let phase = Self::phase(beats, meter);
         let mut bars: Vec<ChordGridBar> = Vec::new();
         let mut cells: Vec<ChordGridCell> = Vec::new();
         let mut playing: Option<String> = None;
@@ -93,15 +96,11 @@ impl ChordGridRules {
                 return;
             }
             // Only the first bar can start late: the song starts in the middle of it.
-            let lead = if bars.is_empty() && !beats[cells[0].beat].is_downbeat {
-                meter.saturating_sub(cells.len())
-            } else {
-                0
-            };
+            let lead = if bars.is_empty() { meter.saturating_sub(cells.len()) } else { 0 };
             bars.push(ChordGridBar { lead, cells: std::mem::take(cells) });
         };
         for (index, beat) in beats.iter().enumerate() {
-            if beat.is_downbeat || cells.len() >= meter {
+            if index % meter == phase {
                 close(&mut bars, &mut cells);
             }
             let mut label = None;
@@ -115,6 +114,26 @@ impl ChordGridRules {
         }
         close(&mut bars, &mut cells);
         bars
+    }
+
+    /// Where the bars start, as a place in `meter`: the one most first beats found are on; on a tie, the first one
+    /// found; 0 without any.
+    pub fn phase(beats: &[Beat], meter: usize) -> usize {
+        if meter == 0 {
+            return 0;
+        }
+        let mut counts = vec![0usize; meter];
+        let mut first = None;
+        for (index, _) in beats.iter().enumerate().filter(|(_, beat)| beat.is_downbeat) {
+            counts[index % meter] += 1;
+            first.get_or_insert(index % meter);
+        }
+        let most = counts.iter().copied().max().unwrap_or(0);
+        match first {
+            Some(first) if counts[first] == most => first,
+            Some(_) => counts.iter().position(|count| *count == most).unwrap_or(0),
+            None => 0,
+        }
     }
 
     /// What a cell shows for a chord: its name, `NO_CHORD` for "N", `None` for what can't be read.

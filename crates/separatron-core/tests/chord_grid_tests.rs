@@ -70,6 +70,28 @@ fn chord_grid_bars_and_chords() {
 }
 
 #[test]
+fn chord_grid_bars_always_have_the_meter() {
+    // First beats found every 4 beats from beat 1, but one heard 2 beats early (at 7) and one missed (at 13):
+    // the bars still have 4 beats each, from beat 1.
+    let mut grid = beats(20, 1, 4);
+    grid[7].is_downbeat = true;
+    grid[13].is_downbeat = false;
+    assert_eq!(ChordGridRules::phase(&grid, 4), 1);
+    let bars = ChordGridRules::bars(&grid, &[], 4);
+    assert_eq!(
+        bars.iter().map(|bar| (bar.lead, bar.cells.len())).collect::<Vec<_>>(),
+        [(3, 1), (0, 4), (0, 4), (0, 4), (0, 4), (0, 3)]
+    );
+    assert_eq!(bars[2].cells[0].beat, 5);
+    // A tie goes to the first one found; none starts at 0.
+    let mut tie = beats(8, 99, 4);
+    tie[2].is_downbeat = true;
+    tie[5].is_downbeat = true;
+    assert_eq!(ChordGridRules::phase(&tie, 4), 2);
+    assert_eq!(ChordGridRules::phase(&beats(8, 99, 4), 4), 0);
+}
+
+#[test]
 fn chord_grid_finds_beats_and_bars() {
     let grid = beats(10, 2, 4);
     let bars = ChordGridRules::bars(&grid, &[], 4);
