@@ -53,6 +53,26 @@ def report_each_model(session):
         model.inference = inference
 
 
+def read_lv_chordia_models():
+    """Lets PyTorch read lv-chordia's models, which are in its old format (before 1.6).
+
+    lv-chordia calls torch.load without weights_only, which is True by default since
+    PyTorch 2.6, and PyTorch 2.16 refuses the old format with it ("Cannot use
+    weights_only=True with a checkpoint that is not in the zipfile format"). The models
+    come inside lv-chordia, installed from a pinned commit, so they are read as before.
+    Only this worker's own process is changed.
+    """
+    import torch
+
+    load = torch.load
+
+    def load_trusted(*args, **kwargs):
+        kwargs.setdefault("weights_only", False)
+        return load(*args, **kwargs)
+
+    torch.load = load_trusted
+
+
 def mix(paths, target):
     """Sums the files in mono at 22.05 kHz, peak at 0.9, as a WAV file."""
     import librosa
@@ -82,6 +102,7 @@ def main():
         inputs = [path for path in job["inputs"] if os.path.exists(path)]
         if not inputs:
             raise RuntimeError("No audio file to find the chords in.")
+        read_lv_chordia_models()
         from lv_chordia import LVChordiaSession
 
         with tempfile.TemporaryDirectory() as folder:

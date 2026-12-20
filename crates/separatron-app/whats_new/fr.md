@@ -1,5 +1,9 @@
 # Nouveautés de Separatron {version}
 
+## Corrigé dans la 1.3.1
+
+- **Afficher les accords** fonctionne de nouveau sur une nouvelle installation : la recherche d’accords ne pouvait pas lire ses modèles avec la dernière version de PyTorch (« Cannot use weights_only=True… »).
+
 ## Changer un accord
 
 - **Double-cliquez sur un accord** dans la bande du bas (ou **Morceau > Changer l’accord…**, Ctrl+Alt+G) pour le changer : cherchez-le, ou choisissez sa note, sa sorte et sa basse.
