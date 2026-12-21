@@ -203,7 +203,8 @@ pub struct App {
     pdf_options: lyrics_pdf::PdfOptions,
     /// How the chord grid is put on paper.
     grid_pdf_options: grid_pdf::GridPdfOptions,
-    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made.
+    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made
+    /// (`export-audacity` opens Export with Audacity chosen, for screenshots).
     show_grid_pdf: bool,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
@@ -559,6 +560,12 @@ impl App {
         };
         let task = self.select(Some(id));
         self.show_grid_pdf = std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "grid-pdf");
+        // `SEPARATRON_SHOW=export-audacity` opens Export with Audacity chosen.
+        if std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "export-audacity") && self.can_export(id) {
+            let mut state = ExportState::new(id);
+            state.kind = separatron_core::ExportKind::Audacity;
+            self.dialog = Some(Dialog::Export(state));
+        }
         if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
             let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
         }
