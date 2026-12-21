@@ -267,3 +267,24 @@ fn a_barre_goes_where_the_databases_positions_have_it() {
         }
     }
 }
+
+#[test]
+fn chord_edit_inserts_and_removes_a_chord() {
+    let span = |start: f64, end: f64, chord: &str| ChordSpan::new(start, end, chord);
+    let spans = vec![span(0.0, 4.0, "N"), span(4.0, 8.0, "D:maj"), span(8.0, 12.0, "G:maj")];
+    // In the middle of D: D stops there, A plays until D would have ended.
+    assert_eq!(
+        ChordEdit::insert(&spans, 6.0, "A:maj", 2.0),
+        [span(0.0, 4.0, "N"), span(4.0, 6.0, "D:maj"), span(6.0, 8.0, "A:maj"), span(8.0, 12.0, "G:maj")]
+    );
+    // Where a chord starts, it changes; after the last one, it lasts `length`.
+    assert_eq!(ChordEdit::insert(&spans, 8.0, "E:min", 2.0)[2], span(8.0, 12.0, "E:min"));
+    assert_eq!(ChordEdit::insert(&spans, 13.0, "C:maj", 2.0)[3], span(13.0, 15.0, "C:maj"));
+    // In a gap, until the next one.
+    let gapped = vec![span(0.0, 2.0, "C:maj"), span(6.0, 8.0, "G:maj")];
+    assert_eq!(ChordEdit::insert(&gapped, 3.0, "F:maj", 2.0)[1], span(3.0, 6.0, "F:maj"));
+    // Removed: the one before plays on; the first one becomes no chord.
+    assert_eq!(ChordEdit::remove(&spans, 8.0), [span(0.0, 4.0, "N"), span(4.0, 12.0, "D:maj")]);
+    assert_eq!(ChordEdit::remove(&gapped, 6.0)[1], span(6.0, 8.0, "N"));
+    assert_eq!(ChordEdit::remove(&spans, 5.0), spans);
+}
