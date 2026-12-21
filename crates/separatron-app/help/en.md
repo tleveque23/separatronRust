@@ -45,6 +45,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - The parts of the song (Intro, Verse, Chorus…) are guessed from the lyrics (the words sung again and again make the chorus) and from the chords heard again; verses in a row make one verse.
 - Right-click a bar to **Split Section Here**, change the section's kind, rename it, or **Merge** it with the previous or the next one. Click a section's label for its panel (kind, name, merge, split at the bar playing), and drag the label to move where the section starts. The same actions are in **Song**.
 - **Edit > Undo Section Change** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z) undo and redo every change. **Guess Sections Again…** asks first, then forgets your changes.
+- **File > Export Chord Grid as PDF** (Ctrl+Alt+P, or **PDF** in the toolbar of the Chord Grid) prints the grid with its sections, in one or two columns, at the text size you choose, with a preview.
 
 ## Lyrics
 

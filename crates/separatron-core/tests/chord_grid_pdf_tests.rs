@@ -6,6 +6,9 @@ fn block(section: Option<usize>, bars: std::ops::Range<usize>) -> ChordGridBlock
     ChordGridBlock { section, rows: bars.map(|bar| vec![bar]).collect() }
 }
 
+/// A piece's section, its rows' first bars, and whether it goes on from an earlier column.
+type Shape = (Option<usize>, Vec<usize>, bool);
+
 fn rows(piece: &separatron_core::ChordGridPdfPiece) -> Vec<usize> {
     piece.block.rows.iter().map(|row| row[0]).collect()
 }
@@ -40,7 +43,7 @@ fn chord_grid_pdf_pages() {
     let blocks = [block(None, 0..2), block(Some(0), 2..5), block(Some(1), 5..11)];
     let pages = ChordGridPdf::pages(&blocks, &metrics, 60.0, 100.0, 2);
     assert_eq!(pages.len(), 2);
-    let shape: Vec<Vec<Vec<(Option<usize>, Vec<usize>, bool)>>> = pages
+    let shape: Vec<Vec<Vec<Shape>>> = pages
         .iter()
         .map(|page| {
             page.iter()

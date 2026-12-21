@@ -14,6 +14,7 @@ mod editor_lines;
 mod export_sheet;
 mod files;
 mod fr;
+mod grid_pdf;
 mod help;
 mod i18n;
 mod icons;
@@ -194,6 +195,8 @@ pub struct App {
     export_format: ExportFormat,
     /// How the lyrics are put on paper.
     pdf_options: lyrics_pdf::PdfOptions,
+    /// How the chord grid is put on paper.
+    grid_pdf_options: grid_pdf::GridPdfOptions,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
     /// What is kept between launches, as it is now.
@@ -302,6 +305,8 @@ pub enum Message {
     OpenExport(Uuid),
     Export(ExportMessage),
     OpenPdf(Uuid),
+    /// File > Export Chord Grid as PDF.
+    OpenGridPdf(Uuid),
     Pdf(PdfMessage),
     Editor(EditorMessage),
     Settings(SettingsMessage),
@@ -502,6 +507,7 @@ impl App {
             asked: HashSet::new(),
             export_format: settings.export_format,
             pdf_options: settings.pdf_options(),
+            grid_pdf_options: settings.grid_pdf_options(),
             editing: None,
             show_sidebar: settings.show_sidebar,
             list_menu: None,
@@ -589,6 +595,7 @@ impl App {
         settings.song_sort = self.song_sort;
         settings.song_sort_ascending = self.song_sort_ascending;
         settings.set_pdf_options(&self.pdf_options);
+        settings.set_grid_pdf_options(&self.grid_pdf_options);
         settings.metronome_on = self.mixer.metronome_on();
         settings.metronome_volume = self.mixer.metronome_volume();
         settings.metronome_sound = self.mixer.metronome_sound().raw_value().to_owned();
@@ -1115,6 +1122,7 @@ impl App {
             }
             Message::Export(message) => return self.handle_export(message),
             Message::OpenPdf(id) => return self.open_pdf(id),
+            Message::OpenGridPdf(id) => return self.open_grid_pdf(id),
             Message::Pdf(message) => return self.handle_pdf(message),
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
@@ -1432,6 +1440,7 @@ impl App {
                     Some(Message::Picker(chord_picker::PickerMessage::Open(None)))
                 }
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
+                Key::Character("p" | "P") => song.filter(|id| self.can_export_grid_pdf(*id)).map(Message::OpenGridPdf),
                 Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
                     Some(Message::Mixer(MixerMessage::FindTempo))
                 }

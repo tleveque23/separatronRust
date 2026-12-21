@@ -45,6 +45,7 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 - Les parties du morceau (Intro, Couplet, Refrain…) sont devinées à partir des paroles (les mots chantés plusieurs fois font le refrain) et des accords entendus de nouveau ; des couplets qui se suivent n'en font qu'un.
 - Cliquez avec le bouton droit sur une mesure pour **Diviser la section ici**, changer son type, la renommer ou la **Regrouper** avec la précédente ou la suivante. Cliquez sur l'étiquette d'une section pour son panneau (type, nom, regrouper, diviser à la mesure jouée), et glissez l'étiquette pour déplacer le début de la section. Les mêmes actions sont dans **Morceau**.
 - **Édition > Annuler le changement de section** (Ctrl+Z) et **Rétablir** (Ctrl+Maj+Z) annulent et rétablissent chaque changement. **Deviner les sections à nouveau…** demande d'abord, puis oublie vos changements.
+- **Fichier > Exporter la grille d’accords en PDF** (Ctrl+Alt+P, ou **PDF** dans la barre d’outils de la grille) imprime la grille avec ses sections, sur une ou deux colonnes, à la taille de texte choisie, avec un aperçu.
 
 ## Paroles
 

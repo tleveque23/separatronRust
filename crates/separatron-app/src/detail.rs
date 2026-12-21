@@ -160,6 +160,13 @@ impl App {
                         self.can_export_pdf(song.id).then_some(Message::OpenPdf(song.id)),
                     ));
             }
+            if self.detail_mode == DetailMode::Grid && separated {
+                actions = actions.push(icons::button(
+                    icons::FILE_TEXT,
+                    t("Export the chord grid as a PDF (Ctrl/⌘ Alt P)"),
+                    self.can_export_grid_pdf(song.id).then_some(Message::OpenGridPdf(song.id)),
+                ));
+            }
             let separate = if self.snapshot.is_busy(song.id) {
                 icons::button(icons::STOP, t("Cancel Separation (Ctrl/⌘ .)"), Some(Message::CancelSeparation(song.id)))
             } else {

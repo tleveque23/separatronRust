@@ -238,6 +238,11 @@ impl App {
                     "Ctrl+Shift+E",
                     id.filter(|id| self.can_export_pdf(*id)).map(Message::OpenPdf),
                 )
+                .item(
+                    t("Export Chord Grid as PDF…"),
+                    "Ctrl+Alt+P",
+                    id.filter(|id| self.can_export_grid_pdf(*id)).map(Message::OpenGridPdf),
+                )
                 .separator()
                 .item(t("Settings…"), "Ctrl+,", Some(Message::Settings(SettingsMessage::Open)))
                 .separator()
