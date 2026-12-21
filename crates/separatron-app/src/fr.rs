@@ -619,4 +619,21 @@ pub static FRENCH: &[(&str, &str)] = &[
         "Les accords que vous avez changés dans ce morceau seront perdus. Les positions de guitare choisies restent.",
     ),
     ("Find Again", "Trouver de nouveau"),
+    // Export as an Audacity project or a SoundCraft session.
+    ("Audacity", "Audacity"),
+    ("SoundCraft", "SoundCraft"),
+    ("Version", "Version"),
+    ("Audacity 3 and 4 (.aup3)", "Audacity 3 et 4 (.aup3)"),
+    ("Audacity 4 (.aup4)", "Audacity 4 (.aup4)"),
+    ("Chords and lyrics as label tracks", "Accords et paroles en pistes d’étiquettes"),
+    ("Chords and lyrics as markers", "Accords et paroles en marqueurs"),
+    (
+        "One project file, a track for each, with the mixer’s volume and pan, and which tracks are on.",
+        "Un fichier de projet, une piste pour chacune, avec le volume et le panoramique du mélangeur, et les pistes activées.",
+    ),
+    (
+        "A session in a new folder, the tracks in 32-bit WAV, with the mixer’s volume and pan, and which tracks are on.",
+        "Une session dans un nouveau dossier, les pistes en WAV 32 bits, avec le volume et le panoramique du mélangeur, et les pistes activées.",
+    ),
+    ("MIT license and third-party notices", "Licence MIT et avis de tiers"),
 ];

@@ -78,6 +78,10 @@ pub struct Settings {
     pub chord_diagrams_height: f32,
     pub lyrics_online: bool,
     pub export_format: ExportFormat,
+    /// The Audacity project of the last export: "aup3" or "aup4".
+    pub audacity_version: String,
+    /// The chords and lyrics go in the Audacity and SoundCraft projects, as labels and markers.
+    pub export_labels: bool,
     pub lyrics_mode: bool,
     pub show_sidebar: bool,
     /// The output by name; `None`: the system's default.
@@ -125,6 +129,8 @@ impl Default for Settings {
             chord_diagrams_height: crate::chord_diagrams::DEFAULT_HEIGHT,
             lyrics_online: true,
             export_format: ExportFormat::Wav,
+            audacity_version: "aup3".to_owned(),
+            export_labels: true,
             lyrics_mode: false,
             show_sidebar: true,
             output_device: None,

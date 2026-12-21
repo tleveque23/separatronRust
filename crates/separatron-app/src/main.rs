@@ -42,7 +42,9 @@ use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus};
 use pdf_sheet::PdfMessage;
-use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules};
+use separatron_core::{
+    AudacityVersion, ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules,
+};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -189,6 +191,10 @@ pub struct App {
     asked: HashSet<(Analysis, Uuid)>,
     /// The format of the last export.
     export_format: ExportFormat,
+    /// The Audacity project of the last export.
+    audacity_version: AudacityVersion,
+    /// The chords and lyrics go in Audacity and SoundCraft projects.
+    export_labels: bool,
     /// How the lyrics are put on paper.
     pdf_options: lyrics_pdf::PdfOptions,
     /// The lyrics and chords being edited.
@@ -492,6 +498,8 @@ impl App {
             editor_top: None,
             asked: HashSet::new(),
             export_format: settings.export_format,
+            audacity_version: AudacityVersion::from_raw(&settings.audacity_version).unwrap_or(AudacityVersion::Aup3),
+            export_labels: settings.export_labels,
             pdf_options: settings.pdf_options(),
             editing: None,
             show_sidebar: settings.show_sidebar,
@@ -572,6 +580,8 @@ impl App {
         settings.show_chords = self.show_chords;
         settings.show_chord_diagrams = self.show_chord_diagrams;
         settings.export_format = self.export_format;
+        settings.audacity_version = self.audacity_version.file_extension().to_owned();
+        settings.export_labels = self.export_labels;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.show_sidebar = self.show_sidebar;
         settings.song_sort = self.song_sort;

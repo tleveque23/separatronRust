@@ -318,6 +318,9 @@ The app sends each worker a JSON job on stdin and reads JSON events on stdout, o
 
 ## Licenses
 
+Separatron is under the [MIT license](LICENSE). What it includes, and the licenses of those parts, are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the packages carry them in their `licenses` folder.
+
 Separatron builds on audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT). Some community models,
 such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
@@ -543,3 +546,8 @@ cargo run --release -p separatron-app
 `cargo fmt`, `cargo clippy --all-targets` et `cargo test` vérifient un changement. La bibliothèque d'exemple
 (`seed_library`, voir plus haut) montre les écrans sans vrais morceaux, sans toucher à votre bibliothèque. Les paquets
 se construisent avec `packaging/` ; une version se publie en poussant le tag `v<version>`.
+
+## Licences
+
+Separatron est sous [licence MIT](LICENSE). Ce qu'il contient et les licences de ces éléments sont dans
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) ; les paquets les ont dans leur dossier `licenses`.

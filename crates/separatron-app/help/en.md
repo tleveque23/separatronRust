@@ -53,6 +53,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 ## Export
 
 - **Export…** saves the tracks one by one or the mix of the tracks that are on, in WAV, FLAC, or AAC.
+- **Export… > Audacity** makes one Audacity project with a track for each, set as in the mixer, and the chords and lyrics as label tracks. Choose **Audacity 3 and 4 (.aup3)**, which both open (Audacity 4 converts it), or **Audacity 4 (.aup4)**. **Export… > SoundCraft** makes a SoundCraft session in a new folder, with the tracks in 32-bit WAV and the chords and lyrics as markers.
 - **Export Lyrics as PDF or Word…** saves the lyrics with their chords, in one or two columns, with the font size and margins you choose. The PDF is ready to print. The Word document (.docx) opens in Word, Pages, LibreOffice, or Google Docs, ready to edit: every letter has the same width, so the chords stay over their letters.
 - This export can then be imported into an app like [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), a digital binder for your scores, tabs, and chord charts.
 

@@ -6,8 +6,11 @@
 
 // Guards like `!(end > start)` are on purpose: they also refuse NaN, as the Swift guards do.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
+// The SoundCraft session is one large `json!`.
+#![recursion_limit = "256"]
 
 pub mod chords;
+pub mod daw_project;
 pub mod download;
 pub mod export;
 pub mod guitar_chord_edit;
@@ -29,6 +32,10 @@ pub mod timeline;
 pub mod worker_protocol;
 
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
+pub use daw_project::{
+    AudacityBlock, AudacityChannel, AudacityDocument, AudacityFormat, AudacityVersion, BinaryXml, DawLabel, DawProject,
+    DawTrack, SoundCraftSession, SoundCraftSource,
+};
 pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, DownloaderUpdates, MediaLink};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
 pub use guitar_chord_edit::{

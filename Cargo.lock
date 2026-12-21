@@ -4745,7 +4745,9 @@ dependencies = [
  "cpal",
  "hound",
  "rtrb",
+ "rusqlite",
  "separatron-core",
+ "serde_json",
  "symphonia",
  "tempfile",
 ]

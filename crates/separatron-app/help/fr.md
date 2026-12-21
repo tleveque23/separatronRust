@@ -53,6 +53,7 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 ## Exporter
 
 - **Exporter…** enregistre les pistes une à une ou le mixage des pistes actives, en WAV, FLAC ou AAC.
+- **Exporter… > Audacity** crée un projet Audacity avec une piste pour chacune, réglée comme dans le mélangeur, et les accords et les paroles en pistes d’étiquettes. Choisissez **Audacity 3 et 4 (.aup3)**, que les deux ouvrent (Audacity 4 le convertit), ou **Audacity 4 (.aup4)**. **Exporter… > SoundCraft** crée une session SoundCraft dans un nouveau dossier, avec les pistes en WAV 32 bits et les accords et les paroles en marqueurs.
 - **Exporter les paroles en PDF ou Word…** enregistre les paroles avec leurs accords, sur une ou deux colonnes, avec la taille de police et les marges choisies. Le PDF est prêt à imprimer. Le document Word (.docx) s’ouvre dans Word, Pages, LibreOffice ou Google Docs, prêt à modifier : toutes les lettres ont la même largeur, donc les accords restent au-dessus de leurs lettres.
 - Cette exportation peut ensuite être importée dans une application comme [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428?l=fr-CA), un cartable numérique pour vos partitions, tablatures et grilles d’accords.
 

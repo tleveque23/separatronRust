@@ -37,6 +37,10 @@ pub enum ExportKind {
     Tracks,
     /// One file with the tracks as they sound in the mixer.
     Mix,
+    /// An Audacity project: one track per chosen track, with the mixer's settings.
+    Audacity,
+    /// A SoundCraft session, in a new folder with its audio.
+    SoundCraft,
 }
 
 impl ExportKind {
@@ -44,7 +48,14 @@ impl ExportKind {
         match self {
             ExportKind::Tracks => "Separate Tracks",
             ExportKind::Mix => "Current Mix",
+            ExportKind::Audacity => "Audacity",
+            ExportKind::SoundCraft => "SoundCraft",
         }
+    }
+
+    /// Whether the person chooses the tracks: every kind but the mix, which takes what is heard.
+    pub fn chooses_tracks(self) -> bool {
+        self != ExportKind::Mix
     }
 }
 
@@ -69,6 +80,16 @@ impl ExportNaming {
     /// "Hotel California (mix).wav"
     pub fn mix_file(song: &str, format: ExportFormat) -> String {
         format!("{} (mix).{}", Self::safe(song), format.file_extension())
+    }
+
+    /// "Hotel California.aup3"
+    pub fn project_file(song: &str, extension: &str) -> String {
+        format!("{}.{}", Self::safe(song), extension)
+    }
+
+    /// "Bass.wav", a track's file in a SoundCraft session.
+    pub fn session_track_file(track: &str) -> String {
+        format!("{}.wav", Self::safe(track))
     }
 
     /// "Hotel California - tracks"

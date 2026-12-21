@@ -29,6 +29,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   the time stretch, so they stay sharp at any speed; the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
+  `daw_export.rs` (`DawExporter`: an Audacity project, one SQLite file, or a SoundCraft session, a folder with its
+  tracks in 32-bit float WAV; the documents from `core::daw_project`),
   `level.rs` (`LevelTap`: the highest sample per channel since the screen looked, atomics; `Limiter`: keeps the output under full scale, the master volume goes to 200 %), `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
   and four of the device's blocks or two and a half of its largest request, the callback only copies and applies
   the master volume; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
@@ -64,7 +66,11 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   with Return to cut and Backspace to join; the lines are one widget, `editor_lines.rs` (`iced::advanced`: words
   measured with the paragraph's cosmic-text runs, the typed line's text editor drawn invisible under the words,
   caret and selection it draws, so nothing moves); Save Ctrl+S, leaving with changes asks; Revert to Original
-  Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks or Mix, Ctrl+E),
+  Ctrl+Alt+Shift+E; saved by the queue, `queue::save_edit`), `export_sheet.rs` (Export > Tracks, Mix, Audacity or SoundCraft, Ctrl+E: `core::daw_project` has the formats, written
+  without a spec: Audacity's `.aup3` (`user_version` 3.0.0.0, opened by Audacity 3 and 4) and `.aup4` (4.0.0.0), a SQLite
+  file with the project as binary XML and the audio in blocks of 262 144 floats with their summaries; SoundCraft's `.scraft`
+  JSON, version 1, beside `Audio Files/`, checked against SoundCraft's own `craft-scraft-format` crate; the chords and lyrics
+  as label tracks or markers; keep it in step with the Swift app's `DAWProject.swift`),
   `lyrics_pdf.rs` (the lyrics PDF with krilla in the bundled Inter, `fonts/`, OFL, which has no ♯ ♭: chords print as # and b; its pages drawn with hayro for
   the preview; `SEPARATRON_PDF_OUT=/tmp/lyrics cargo test -p separatron-app lyrics_pdf` writes one to look at),
   `youtube_sheet.rs` (File > Import from YouTube, Ctrl+Shift+O: one link field, empty (never the clipboard),
@@ -131,6 +137,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   finds the language from a log-mel spectrogram (it always fell back to English). Since then, with LRCLIB's synced lyrics (`LyricsJob::line_times`, `LRCLib::pick` keeps them when the plain lines are the synced ones), each line is aligned alone in its own time: aligned on the whole song, stable-ts can lose the vocals and pile up every later line (Pink Floyd's "Mother" at 1:08); without them, an alignment with more than a quarter of its words without length is heard instead (transcribed). Whisper runs on CUDA when PyTorch sees an NVIDIA card, on the Mac's GPU (MPS: the sparse alignment heads stay on the CPU, the DTW gets a CPU copy; 5 times faster than the CPU on an M2 Max), else the CPU; a GPU failure runs it again on the CPU, and the JSON files are written in UTF-8. Their JSON keys are
   camelCase (`workDir`, `stemsDir`, `modelDir`); the serde types in `worker_protocol.rs`, `chords.rs`
   (`ChordJob`) and `lyrics.rs` (`LyricsJob`) must keep them.
+
+- License: MIT (`LICENSE`). `THIRD-PARTY-NOTICES.md` lists what the app includes; the packages copy it, `LICENSE` and the
+  licenses of the bundled parts into their `licenses` folder (keep the three packaging scripts in step). `licenses/rust-crates.html`
+  lists every crate: `packaging/licenses.sh` (cargo-about) after a dependency change. About links to the notices.
 
 ## Rules
 

@@ -44,6 +44,16 @@ fi
 # The workers, found by the engine in ../Resources/worker.
 rsync -a --exclude __pycache__ --exclude '*.pyc' "$repo/worker/" "$contents/Resources/worker/"
 
+# The app's license and those of what it includes (THIRD-PARTY-NOTICES.md).
+licenses="$contents/Resources/licenses"
+mkdir -p "$licenses"
+cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES.md" "$repo"/licenses/* "$licenses/"
+cp "$repo/crates/separatron-audio/vendor/signalsmith-stretch/LICENSE.txt" "$licenses/signalsmith-stretch.txt"
+cp "$repo/crates/separatron-audio/vendor/signalsmith-linear/LICENSE.txt" "$licenses/signalsmith-linear.txt"
+cp "$repo/crates/separatron-app/fonts/OFL.txt" "$licenses/inter-ofl.txt"
+cp "$repo/crates/separatron-app/fonts/LIBERATION-OFL.txt" "$licenses/liberation-mono-ofl.txt"
+cp "$repo/crates/separatron-app/fonts/LUCIDE-LICENSE.txt" "$licenses/lucide.txt"
+
 # uv beside the binary, where the engine looks first (else PATH, ~/.local/bin, Homebrew).
 if uv_path=$(command -v uv); then
   cp "$uv_path" "$contents/MacOS/uv"

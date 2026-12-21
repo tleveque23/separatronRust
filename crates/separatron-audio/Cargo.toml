@@ -12,9 +12,12 @@ cpal.workspace = true
 symphonia.workspace = true
 rtrb.workspace = true
 hound.workspace = true
+# The Audacity project is a SQLite database.
+rusqlite.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 cc.workspace = true

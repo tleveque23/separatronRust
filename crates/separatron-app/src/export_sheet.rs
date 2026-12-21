@@ -1,5 +1,5 @@
-//! Export a song's tracks (one file each, in a new folder) or its current mix. Port of the Mac
-//! app's `ExportSheet`.
+//! Export a song's tracks (one file each, in a new folder), its current mix, or a project for
+//! Audacity or SoundCraft. Port of the Mac app's `ExportSheet`.
 
 use crate::dialogs::{buttons, sheet};
 use crate::i18n::t;
@@ -7,8 +7,11 @@ use crate::style::{self, size, space};
 use crate::{App, Message, blocking};
 use iced::widget::{Column, button, checkbox, column, pick_list, progress_bar, row, space as gap, text};
 use iced::{Element, Length, Task};
-use separatron_audio::{Exporter, TrackSource};
-use separatron_core::{ExportFormat, ExportKind, ExportNaming, MixRules, StemKind};
+use separatron_audio::{DawExporter, Exporter, TrackSource};
+use separatron_core::{
+    AudacityVersion, ChordRules, DawProject, DawTrack, ExportFormat, ExportKind, ExportNaming, LyricsFile, MixRules,
+    SongFolder, StemKind, TempoRules,
+};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,6 +52,8 @@ impl ExportState {
 pub enum ExportMessage {
     Kind(ExportKind),
     Format(FormatChoice),
+    Version(VersionChoice),
+    Labels(bool),
     Track(StemKind, bool),
     AllOrNone,
     Start,
@@ -64,6 +69,51 @@ pub struct FormatChoice(pub ExportFormat);
 impl std::fmt::Display for FormatChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(t(self.0.display_name()))
+    }
+}
+
+/// An Audacity version in the pick list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VersionChoice(pub AudacityVersion);
+
+impl std::fmt::Display for VersionChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(t(self.0.display_name()))
+    }
+}
+
+/// The kinds, in the order of the buttons.
+const KINDS: [ExportKind; 4] = [ExportKind::Tracks, ExportKind::Mix, ExportKind::Audacity, ExportKind::SoundCraft];
+
+/// What an Audacity or SoundCraft project holds besides the audio: the song's title and tempo, its
+/// chords (as the app shows them, with the capo) and its lyrics.
+fn daw_project(
+    song: &separatron_library::Song,
+    folder: &SongFolder,
+    tracks: &[&(StemKind, separatron_library::Stem)],
+    labels: bool,
+) -> DawProject {
+    let bpm = song.bpm.or_else(|| TempoRules::load(&folder.beats()).and_then(|file| TempoRules::bpm(&file.beats)));
+    let chords = if labels { ChordRules::load(&folder.chords()).unwrap_or_default() } else { Vec::new() };
+    let lyrics =
+        if labels { LyricsFile::load(&folder.lyrics()).map(|file| file.lines).unwrap_or_default() } else { Vec::new() };
+    DawProject {
+        title: song.title.clone(),
+        sample_rate: 0,
+        bpm,
+        tracks: tracks
+            .iter()
+            .map(|(kind, stem)| DawTrack {
+                name: crate::i18n::t_str(stem.title()),
+                kind: *kind,
+                volume: stem.volume,
+                pan: stem.pan,
+                muted: stem.is_muted,
+            })
+            .collect(),
+        chords: DawProject::chord_labels(&chords, song.capo),
+        lyrics: DawProject::lyric_labels(&lyrics),
+        label_tracks: [t("Chords").to_owned(), t("Lyrics").to_owned()],
     }
 }
 
@@ -87,6 +137,8 @@ impl App {
         match message {
             ExportMessage::Kind(kind) => state.kind = kind,
             ExportMessage::Format(choice) => self.export_format = choice.0,
+            ExportMessage::Version(choice) => self.audacity_version = choice.0,
+            ExportMessage::Labels(on) => self.export_labels = on,
             ExportMessage::Track(kind, on) => {
                 if on {
                     state.excluded.remove(&kind);
@@ -109,17 +161,25 @@ impl App {
                 let title = song.title.clone();
                 let dialog = rfd::AsyncFileDialog::new().set_can_create_directories(true);
                 let chosen = match kind {
-                    ExportKind::Tracks => {
-                        let pick = dialog.set_title(crate::tr!(
-                            "Choose where to create the folder “{folder}”",
-                            folder = ExportNaming::folder(&title)
-                        ));
+                    ExportKind::Tracks | ExportKind::SoundCraft => {
+                        let folder = if kind == ExportKind::Tracks {
+                            ExportNaming::folder(&title)
+                        } else {
+                            ExportNaming::safe(&title)
+                        };
+                        let pick = dialog
+                            .set_title(crate::tr!("Choose where to create the folder “{folder}”", folder = folder));
                         Task::perform(async move { pick.pick_folder().await.map(|f| f.path().to_owned()) }, |path| {
                             Message::Export(ExportMessage::Chosen(path))
                         })
                     }
-                    ExportKind::Mix => {
-                        let save = dialog.set_file_name(ExportNaming::mix_file(&title, self.export_format));
+                    ExportKind::Mix | ExportKind::Audacity => {
+                        let name = if kind == ExportKind::Mix {
+                            ExportNaming::mix_file(&title, self.export_format)
+                        } else {
+                            ExportNaming::project_file(&title, self.audacity_version.file_extension())
+                        };
+                        let save = dialog.set_file_name(name);
                         Task::perform(async move { save.save_file().await.map(|f| f.path().to_owned()) }, |path| {
                             Message::Export(ExportMessage::Chosen(path))
                         })
@@ -156,9 +216,11 @@ impl App {
         state.cancel = Arc::new(AtomicBool::new(false));
         let cancel = Arc::clone(&state.cancel);
         let (kind, excluded, title) = (state.kind, state.excluded.clone(), song.title.clone());
+        let song = song.clone();
         let folder = self.library.folder(song.id);
         let tracks = self.export_tracks(song.id);
         let format = self.export_format;
+        let (version, labels) = (self.audacity_version, self.export_labels);
         let ffmpeg = self.engine.paths().ffmpeg();
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         crate::runtime().spawn_blocking(move || {
@@ -186,6 +248,19 @@ impl App {
                         }
                         Ok(target)
                     })
+                }
+                ExportKind::Audacity | ExportKind::SoundCraft => {
+                    let chosen: Vec<_> = tracks.iter().filter(|(kind, _)| !excluded.contains(kind)).collect();
+                    let project = daw_project(&song, &folder, &chosen, labels);
+                    let paths: Vec<PathBuf> = chosen.iter().map(|(kind, _)| folder.stem(*kind)).collect();
+                    let result = if kind == ExportKind::Audacity {
+                        DawExporter::audacity(&project, &paths, &destination, version, &cancel, progress)
+                            .map(|()| destination)
+                    } else {
+                        DawExporter::soundcraft(&project, &paths, &destination, &cancel, progress)
+                    };
+                    result
+                        .map_err(|error| if cancel.load(Ordering::Relaxed) { String::new() } else { error.to_string() })
                 }
                 ExportKind::Mix => {
                     let sources: Vec<TrackSource> = tracks
@@ -215,29 +290,47 @@ impl App {
         let tracks = self.export_tracks(state.song);
         let working = state.progress.is_some();
         let on = |message: ExportMessage| (!working).then_some(Message::Export(message));
-        let kind_button = |kind: ExportKind| {
-            button(text(t(kind.display_name())).size(size::CALLOUT))
-                .style(style::segment(state.kind == kind, kind == ExportKind::Tracks, kind == ExportKind::Mix))
-                .on_press_maybe(on(ExportMessage::Kind(kind)))
+        let kinds = KINDS.iter().enumerate().fold(row![], |kinds, (index, &kind)| {
+            kinds.push(
+                button(text(t(kind.display_name())).size(size::CALLOUT))
+                    .style(style::segment(state.kind == kind, index == 0, index == KINDS.len() - 1))
+                    .on_press_maybe(on(ExportMessage::Kind(kind))),
+            )
+        });
+        let format_row = |label: &'a str, picker: Element<'a, Message>| {
+            row![text(label).width(80), picker].spacing(space::MD).align_y(iced::Alignment::Center)
         };
-        let mut content = column![
-            text(crate::tr!("Export “{title}”", title = title)).size(size::HEADLINE),
-            row![kind_button(ExportKind::Tracks), kind_button(ExportKind::Mix)],
-            row![
-                text(t("Format")).width(80),
-                pick_list(
-                    ExportFormat::ALL.map(FormatChoice).to_vec(),
-                    Some(FormatChoice(self.export_format)),
-                    |choice| Message::Export(ExportMessage::Format(choice))
-                )
-                .style(style::popup)
-            ]
-            .spacing(space::MD)
-            .align_y(iced::Alignment::Center),
-        ]
-        .spacing(space::LG);
+        let mut content =
+            column![text(crate::tr!("Export “{title}”", title = title)).size(size::HEADLINE), kinds].spacing(space::LG);
+        match state.kind {
+            ExportKind::Tracks | ExportKind::Mix => {
+                content = content.push(format_row(
+                    t("Format"),
+                    pick_list(
+                        ExportFormat::ALL.map(FormatChoice).to_vec(),
+                        Some(FormatChoice(self.export_format)),
+                        |choice| Message::Export(ExportMessage::Format(choice)),
+                    )
+                    .style(style::popup)
+                    .into(),
+                ));
+            }
+            ExportKind::Audacity => {
+                content = content.push(format_row(
+                    t("Version"),
+                    pick_list(
+                        AudacityVersion::ALL.map(VersionChoice).to_vec(),
+                        Some(VersionChoice(self.audacity_version)),
+                        |choice| Message::Export(ExportMessage::Version(choice)),
+                    )
+                    .style(style::popup)
+                    .into(),
+                ));
+            }
+            ExportKind::SoundCraft => {}
+        }
         let ready = match state.kind {
-            ExportKind::Tracks => {
+            ExportKind::Tracks | ExportKind::Audacity | ExportKind::SoundCraft => {
                 let header = row![
                     text(t("Tracks")).style(style::secondary_text),
                     gap().width(Length::Fill),
@@ -255,9 +348,28 @@ impl App {
                             ),
                     )
                 });
-                content = content.push(
-                    column![header, list, footnote(t("One file per track, in a new folder."))].spacing(space::SM),
-                );
+                let mut section = column![header, list].spacing(space::SM);
+                if state.kind != ExportKind::Tracks {
+                    let label = if state.kind == ExportKind::Audacity {
+                        t("Chords and lyrics as label tracks")
+                    } else {
+                        t("Chords and lyrics as markers")
+                    };
+                    // Apart from the tracks: it isn't one.
+                    section = section.push(gap().height(space::SM)).push(
+                        checkbox(self.export_labels)
+                            .label(label)
+                            .on_toggle_maybe((!working).then_some(|on| Message::Export(ExportMessage::Labels(on)))),
+                    );
+                }
+                section = section.push(footnote(match state.kind {
+                    ExportKind::Audacity => t("One project file, a track for each, with the mixer’s volume and pan, and which tracks are on."),
+                    ExportKind::SoundCraft => {
+                        t("A session in a new folder, the tracks in 32-bit WAV, with the mixer’s volume and pan, and which tracks are on.")
+                    }
+                    _ => t("One file per track, in a new folder."),
+                }));
+                content = content.push(section);
                 tracks.iter().any(|(kind, _)| !state.excluded.contains(kind))
             }
             ExportKind::Mix => {
