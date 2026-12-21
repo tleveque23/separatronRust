@@ -193,3 +193,21 @@ fn with_a_capo_the_chords_are_the_shapes_played() {
     let names: Vec<String> = ChordRules::shapes(&e, 2).iter().filter_map(ChordSpan::name).collect();
     assert_eq!(names, ["D", "F♯m"]);
 }
+
+#[test]
+fn below_zero_the_chords_are_the_shapes_of_a_guitar_tuned_lower() {
+    assert_eq!(ChordRules::CAPO_FRETS, -4..=11);
+    // In E♭ on a guitar tuned a half step down: E, A, B7 and C♯m shapes.
+    let spans = [
+        ChordSpan::new(0.0, 4.0, "Eb:maj"),
+        ChordSpan::new(4.0, 6.0, "Ab:maj"),
+        ChordSpan::new(6.0, 7.0, "Bb:7"),
+        ChordSpan::new(7.0, 8.0, "C:min"),
+        ChordSpan::new(8.0, 9.0, "N"),
+    ];
+    let names: Vec<Option<String>> = ChordRules::shapes(&spans, -1).iter().map(ChordSpan::name).collect();
+    assert_eq!(names, [Some("E"), Some("A"), Some("B7"), Some("C♯m"), None].map(|name| name.map(str::to_owned)));
+    // Four semitones down: C is played as E.
+    let c = [ChordSpan::new(0.0, 4.0, "C:maj")];
+    assert_eq!(ChordRules::shapes(&c, -4)[0].name().as_deref(), Some("E"));
+}

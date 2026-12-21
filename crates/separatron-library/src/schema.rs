@@ -64,6 +64,14 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE song ADD COLUMN bpm REAL CHECK (bpm IS NULL OR bpm BETWEEN 30 AND 300);
     ",
+    // 4: the capo down to -4, for a guitar tuned lower. SQLite can't change a CHECK: a new column takes the old
+    // one's values and name. The table itself stays, so nothing that refers to its songs is deleted.
+    "
+    ALTER TABLE song ADD COLUMN new_capo INTEGER NOT NULL DEFAULT 0 CHECK (new_capo BETWEEN -4 AND 11);
+    UPDATE song SET new_capo = capo;
+    ALTER TABLE song DROP COLUMN capo;
+    ALTER TABLE song RENAME COLUMN new_capo TO capo;
+    ",
 ];
 
 /// The schema version this app writes.

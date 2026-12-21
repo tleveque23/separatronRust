@@ -5,7 +5,7 @@ use crate::i18n::t;
 use crate::icons;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
-use crate::mixer::MixerMessage;
+use crate::mixer::{BarForm, MixerMessage};
 use crate::song_list::{tool, unavailable};
 use crate::style::{self, size, space};
 use crate::{App, Message};
@@ -108,13 +108,21 @@ impl App {
                 .into(),
         };
         let page = column![self.toolbar(song), rule::horizontal(1), body];
+        // The count before the song, over the page; the clicks go through it.
+        let page: Element<'_, Message> = match self.mixer.count_number() {
+            Some(number) if !busy => iced::widget::stack![page, number.map(Message::Mixer)].into(),
+            _ => page.into(),
+        };
         if let Some(menu) = self.toolbar_overlay(song) {
             return iced::widget::stack![page, menu].into();
         }
         if self.mixer.tempo_open && !busy {
             return iced::widget::stack![page, self.tempo_overlay(song)].into();
         }
-        page.into()
+        if self.mixer.count_in_open && !busy {
+            return iced::widget::stack![page, self.count_in_overlay(song)].into();
+        }
+        page
     }
 
     fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
@@ -334,18 +342,26 @@ impl App {
 
     /// The tempo panel over the page, under the tempo in the transport bar; a click elsewhere closes it.
     fn tempo_overlay<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
-        let icon_button = icons::SIZE + 14.0;
-        // On the tracks, the zoom buttons are to the right of the tempo.
-        let zooms = song.state == SeparationState::Separated && self.detail_mode == DetailMode::Tracks;
-        let right = if zooms { space::LG + 2.0 * icon_button + 3.0 * space::SM + 1.0 } else { space::LG };
-        let top = TOOLBAR_HEIGHT + 1.0 + crate::mixer::PLAY_SIZE + space::XS + 2.0 * space::SM;
-        let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
-            .on_press(Message::Mixer(MixerMessage::CloseTempo));
-        let placed = container(iced::widget::opaque(self.mixer.tempo_panel().map(Message::Mixer)))
-            .width(Length::Fill)
-            .align_right(Length::Fill)
-            .padding(iced::Padding::default().right(right).top(top));
-        iced::widget::stack![iced::widget::opaque(close), placed].into()
+        let zoom = self.bar_zooms(song);
+        iced::widget::responsive(move |page| {
+            under_bar(self.mixer.tempo_panel(), BarForm::fit(page.width, zoom).tempo_right(), MixerMessage::CloseTempo)
+        })
+        .into()
+    }
+
+    /// The count-in's menu over the page, under its button in the transport bar.
+    fn count_in_overlay<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let zoom = self.bar_zooms(song);
+        iced::widget::responsive(move |page| {
+            let right = BarForm::fit(page.width, zoom).count_in_right();
+            under_bar(self.mixer.count_in_menu(), right, MixerMessage::CountInMenu(false))
+        })
+        .into()
+    }
+
+    /// The transport bar has the zoom buttons: over the lanes, and before the separation.
+    fn bar_zooms(&self, song: &Song) -> bool {
+        song.state != SeparationState::Separated || self.detail_mode == DetailMode::Tracks
     }
 
     /// A song with no tracks yet, or whose separation failed.
@@ -578,6 +594,19 @@ pub fn date_label(seconds: f64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!("{year}-{month:02}-{day:02}")
+}
+
+/// A panel over the page, under the transport bar, its right edge `right` from the page's; a click elsewhere
+/// sends `close`.
+fn under_bar<'a>(panel: Element<'a, MixerMessage>, right: f32, close: MixerMessage) -> Element<'a, Message> {
+    let top = TOOLBAR_HEIGHT + 1.0 + crate::mixer::PLAY_SIZE + space::XS + 2.0 * space::SM;
+    let ground = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
+        .on_press(Message::Mixer(close));
+    let placed = container(iced::widget::opaque(panel.map(Message::Mixer)))
+        .width(Length::Fill)
+        .align_right(Length::Fill)
+        .padding(iced::Padding::default().right(right).top(top));
+    iced::widget::stack![iced::widget::opaque(ground), placed].into()
 }
 
 #[cfg(test)]

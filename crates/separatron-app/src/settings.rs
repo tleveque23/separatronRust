@@ -109,6 +109,10 @@ pub struct Settings {
     pub metronome_on: bool,
     pub metronome_volume: f64,
     pub metronome_sound: String,
+    /// The count before the song: on, its bars, and its volume.
+    pub count_in_on: bool,
+    pub count_in_bars: usize,
+    pub count_in_volume: f64,
     /// The version whose What's New was last seen.
     pub whats_new_seen: Option<String>,
     /// What the songs are sorted by, everywhere but Recent (View > Sort By).
@@ -159,6 +163,9 @@ impl Default for Settings {
             metronome_on: false,
             metronome_volume: 0.8,
             metronome_sound: "click".to_owned(),
+            count_in_on: false,
+            count_in_bars: 1,
+            count_in_volume: 0.8,
             whats_new_seen: None,
             song_sort: SongSortField::DateAdded,
             song_sort_ascending: false,

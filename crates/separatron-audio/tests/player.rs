@@ -2,9 +2,10 @@ mod common;
 
 use common::*;
 use separatron_audio::{Player, TrackSource};
+use separatron_core::Beat;
 use std::sync::Mutex;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One test at a time on the output device.
 static DEVICE: Mutex<()> = Mutex::new(());
@@ -137,4 +138,70 @@ fn a_song_at_another_rate_plays_at_its_speed() {
         assert!((position - 1.0).abs() < 0.2, "{rate} Hz: {position}");
         player.pause();
     }
+}
+
+/// The count through the real device, silent: the numbers in time, the song waiting at its start, then playing.
+/// `cargo test -p separatron-audio --test player -- --ignored`.
+#[test]
+#[ignore = "opens the default output device"]
+fn counts_before_the_song_on_the_device() {
+    let _device = DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let path = sine(dir.path(), "song.wav", 44_100, 2, 20.0, 220.0, 0.1);
+    let mut player = Player::new();
+    player.set_master_volume(0.0);
+    let sources: Vec<_> = (0..12).map(|index| source(&format!("Track {index}"), path.clone())).collect();
+    assert!(player.load(&sources).is_empty());
+    let beats = (0..40).map(|index| Beat { time: f64::from(index) * 0.5, is_downbeat: index % 4 == 0 }).collect();
+    player.set_metronome_beats(beats);
+    player.set_count_in_on(true);
+    for rate in [1.0, 0.75] {
+        player.set_rate(rate);
+        player.toggle_playback();
+        let begin = Instant::now();
+        let mut seen: Vec<(u32, f64)> = Vec::new();
+        let position = loop {
+            let state = player.state();
+            assert!(state.is_playing && begin.elapsed() < Duration::from_secs(8));
+            if let Some(number) = state.count {
+                assert_eq!(state.position, 0.0);
+                if seen.last().is_none_or(|(last, _)| *last != number) {
+                    seen.push((number, begin.elapsed().as_secs_f64()));
+                }
+            } else if !seen.is_empty() {
+                break state.position;
+            }
+            sleep(Duration::from_millis(1));
+        };
+        let song = begin.elapsed().as_secs_f64();
+        println!("{rate}: {seen:.3?}, song at {song:.3} s from {position:.3}");
+        assert_eq!(seen.iter().map(|(number, _)| *number).collect::<Vec<_>>(), [4, 3, 2, 1]);
+        let first = seen[0].1;
+        for (index, (_, time)) in seen.iter().enumerate() {
+            assert!((time - first - index as f64 * 0.5 / rate).abs() < 0.05, "{seen:?}");
+        }
+        assert!((song - first - 2.0 / rate).abs() < 0.05 && position < 0.06);
+        player.pause();
+        player.seek(0.0);
+        sleep(Duration::from_millis(100));
+    }
+    // A pause during the count calls it off, and the song has not moved; a seek starts it again there.
+    player.toggle_playback();
+    sleep(Duration::from_millis(400));
+    player.toggle_playback();
+    sleep(Duration::from_millis(100));
+    let state = player.state();
+    assert_eq!((state.position, state.is_playing, state.count), (0.0, false, None));
+    player.toggle_playback();
+    sleep(Duration::from_millis(1_200));
+    assert_ne!(player.state().count, Some(4));
+    player.seek(5.0);
+    sleep(Duration::from_millis(500));
+    assert_eq!((player.state().position, player.state().count), (5.0, Some(4)));
+    // `play` never counts.
+    player.pause();
+    player.play();
+    sleep(Duration::from_millis(500));
+    assert_eq!(player.state().count, None);
+    assert!(player.position() > 5.1);
 }

@@ -320,8 +320,9 @@ impl ChordRules {
 
     // Capo
 
-    /// The frets a capo can go on: 0 is no capo.
-    pub const CAPO_FRETS: std::ops::RangeInclusive<i32> = 0..=11;
+    /// The frets a capo can go on: 0 is no capo. Below 0, a guitar tuned that many semitones lower, so the
+    /// shapes are higher than the chords as they sound.
+    pub const CAPO_FRETS: std::ops::RangeInclusive<i32> = -4..=11;
 
     /// The chord `semitones` higher (lower when negative), its root spelled
     /// with flats or sharps. The bass is a degree, so it follows. "N", "X",
@@ -374,7 +375,7 @@ impl ChordRules {
     }
 
     /// The chords as played with a capo on `capo`: each one `capo` semitones
-    /// lower, spelled in the key they make. With no capo, as they are.
+    /// lower (higher below 0), spelled in the key they make. With no capo, as they are.
     pub fn shapes(spans: &[ChordSpan], capo: i32) -> Vec<ChordSpan> {
         if capo % 12 == 0 {
             return spans.to_vec();

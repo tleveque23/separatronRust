@@ -1,8 +1,10 @@
 mod common;
 
 use common::*;
-use separatron_audio::mix::TrackControl;
+use separatron_audio::mix::{AtomicF32, TrackControl};
+use separatron_audio::render::MetronomeControl;
 use separatron_audio::{Renderer, TrackReader};
+use separatron_core::{Beat, LoopRegion, MetronomeSound};
 use std::sync::Arc;
 
 fn renderer(paths: &[&std::path::Path], gains: &[(f32, f32)]) -> (Renderer, Vec<Arc<TrackControl>>) {
@@ -172,8 +174,6 @@ fn a_loop_region_plays_over_and_over_with_no_gap() {
 
 #[test]
 fn the_metronome_clicks_on_the_beats_after_the_speed_change() {
-    use separatron_audio::render::MetronomeControl;
-    use separatron_core::{Beat, MetronomeSound};
     use std::sync::atomic::Ordering;
     let dir = tempfile::tempdir().unwrap();
     let silent = constant(dir.path(), "silent.wav", 44_100, 4.0, [0.0, 0.0]);
@@ -209,4 +209,133 @@ fn the_metronome_clicks_on_the_beats_after_the_speed_change() {
     let at = first_sound(&long).unwrap();
     assert!((at as i64 - 44_100).abs() <= 3, "{at}");
     assert!(accent > 0.5);
+}
+
+/// Beats every `period` from `first`, four in a bar.
+fn song_beats(first: f64, period: f64) -> Vec<Beat> {
+    (0..40).map(|index| Beat { time: first + f64::from(index) * period, is_downbeat: index % 4 == 0 }).collect()
+}
+
+/// The frames where a click starts: the first sound after at least 100 ms of silence.
+fn onsets(stereo: &[f32], rate: u32) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut last_sound: Option<usize> = None;
+    for (frame, pair) in stereo.as_chunks::<2>().0.iter().enumerate() {
+        if pair[0].abs() > 1e-3 {
+            if last_sound.is_none_or(|last| frame - last > rate as usize / 10) {
+                found.push(frame);
+            }
+            last_sound = Some(frame);
+        }
+    }
+    found
+}
+
+/// The count is part of the stream: every click, the first one too, and the song start on their exact sample,
+/// with 12 tracks, at any speed, one bar or two.
+#[test]
+fn the_count_is_exact_with_twelve_tracks_at_any_speed() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 44_100;
+    let path = constant(dir.path(), "track.wav", rate, 12.0, [0.05, 0.05]);
+    let paths = vec![path.as_path(); 12];
+    for speed in [0.5, 0.75, 1.0, 1.5] {
+        for bars in [1, 2] {
+            let (mut renderer, controls) = renderer(&paths, &[(1.0, 0.0); 12]);
+            controls.iter().for_each(|control| control.gain.set(0.0));
+            renderer.set_metronome_beats(song_beats(0.2, 0.5));
+            renderer.set_rate(speed).unwrap();
+            renderer.start_count(bars, 0.1);
+            // From 0, the first beat 0.2 s later: the song starts 0.3 s of it after the last click.
+            let start = ((0.1 + (bars as f64 * 2.0 - 0.2) / speed) * f64::from(rate)).round() as usize;
+            let mut counted = Vec::new();
+            let mut block = vec![0.0; 2 * 512];
+            while counted.len() / 2 + 512 <= start {
+                assert_eq!(renderer.position(), 0.0, "the song waits");
+                renderer.render(&mut block);
+                counted.extend_from_slice(&block);
+            }
+            let clicks = onsets(&counted, rate);
+            assert_eq!(clicks.len(), 4 * bars, "{speed} {bars}");
+            for (index, click) in clicks.iter().enumerate() {
+                let expected = (0.1 + index as f64 * 0.5 / speed) * f64::from(rate);
+                // The first sample of the sound is a zero.
+                assert!((*click as f64 - expected).abs() <= 3.0, "{speed} {bars}: {click} for {expected}");
+            }
+            // The song's own frames start right after the count.
+            renderer.render(&mut block);
+            let played = (counted.len() / 2 + 512 - start) as f64 / f64::from(rate) * speed;
+            assert!((renderer.position() - played).abs() < 1e-3 + 1.0 / f64::from(rate), "{speed}: {played}");
+        }
+    }
+}
+
+/// At 100 % the first sample of the song is where the count ends, whatever the size of the blocks.
+#[test]
+fn the_song_starts_on_the_sample_the_count_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = constant(dir.path(), "song.wav", 44_100, 4.0, [0.5, 0.5]);
+    for size in [1, 333, 512, 44_100] {
+        let (mut renderer, _) = renderer(&[&path], &[(1.0, 0.0)]);
+        renderer.set_count_gain(Arc::new(AtomicF32::new(0.0)));
+        renderer.set_metronome_beats(song_beats(0.0, 0.5));
+        renderer.start_count(1, 0.1);
+        let mut out = Vec::new();
+        let mut block = vec![0.0; 2 * size];
+        while out.len() < 2 * 100_000 {
+            renderer.render(&mut block);
+            out.extend_from_slice(&block);
+        }
+        let first = out.as_chunks::<2>().0.iter().position(|frame| frame[0] != 0.0);
+        assert_eq!(first, Some(4_410 + 88_200), "blocks of {size}");
+    }
+}
+
+/// The song's next beat comes one beat after the last click, then the metronome goes on from it.
+#[test]
+fn the_metronome_goes_on_from_the_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 44_100;
+    let path = constant(dir.path(), "silence.wav", rate, 12.0, [0.0, 0.0]);
+    let (mut renderer, _) = renderer(&[&path], &[(1.0, 0.0)]);
+    let metronome = Arc::new(MetronomeControl::default());
+    metronome.on.store(true, std::sync::atomic::Ordering::Relaxed);
+    metronome.gain.set(1.0);
+    renderer.set_metronome_control(metronome);
+    renderer.set_metronome_beats(song_beats(0.2, 0.5));
+    renderer.seek(1.0).unwrap();
+    renderer.start_count(1, 0.1);
+    let mut out = vec![0.0; 2 * 4 * rate as usize];
+    renderer.render(&mut out);
+    let clicks = onsets(&out, rate);
+    assert_eq!(clicks.len(), 8);
+    for (index, click) in clicks.iter().enumerate() {
+        let expected = (0.1 + index as f64 * 0.5) * f64::from(rate);
+        assert!((*click as f64 - expected).abs() <= 5.0, "{index}: {click} for {expected}");
+    }
+}
+
+#[test]
+fn a_loop_counts_once_and_a_seek_calls_the_count_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = constant(dir.path(), "song.wav", 44_100, 4.0, [0.5, 0.5]);
+    let (mut renderer, _) = renderer(&[&path], &[(1.0, 0.0)]);
+    renderer.set_metronome_beats(song_beats(0.0, 0.5));
+    renderer.set_loop(LoopRegion::new(1.0, 1.5, 4.0));
+    renderer.seek(1.0).unwrap();
+    renderer.start_count(1, 0.1);
+    let mut count = vec![0.0; 2 * (4_410 + 88_200)];
+    renderer.render(&mut count);
+    assert_eq!(renderer.position(), 1.0);
+    // Three turns of the loop, with no silence and no more clicks than the end of the last one.
+    let mut turns = vec![0.0; 2 * 66_150];
+    renderer.render(&mut turns);
+    assert!(turns.iter().all(|sample| *sample == 0.5));
+    // During a count, a seek goes there without it.
+    renderer.start_count(1, 0.1);
+    renderer.render(&mut turns[..1_000]);
+    renderer.seek(1.2).unwrap();
+    assert!(renderer.count().is_none());
+    renderer.render(&mut turns[..1_000]);
+    assert!(turns[..1_000].iter().all(|sample| *sample == 0.5));
 }

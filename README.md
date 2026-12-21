@@ -51,6 +51,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   [Beat This!](https://github.com/CPJKU/beat_this) after each separation; click it to set another one (typed, halved,
   doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
+- **Count-in** (its checkbox right of the playhead slider, or Ctrl+Alt+Shift+B): 4, 3, 2, 1 with drumsticks before the
+  song starts, a large number over the page, one bar or two at the song's tempo and the speed you play it.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
 - **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E) Or open them in another audio app: an **Audacity** project (.aup3 for Audacity 3 and 4, or .aup4) or a **SoundCraft** session, a track for each with the mixer's volume and pan, and the chords and lyrics as labels or markers.
 - **What’s New** opens by itself the first time a newer version starts (Help > What’s New in Separatron), and the app
@@ -141,11 +143,12 @@ When LRCLIB doesn't have the song, Whisper hears the words in the vocals, on you
 the Whisper model (about 1.6 GB). With an NVIDIA card it runs on CUDA, and on a Mac on its GPU: about 6 s for a
 4-minute song on an M2 Max. On the processor alone, a few minutes. Song > Find Lyrics Again (Ctrl+Alt+L) starts over.
 
-**Capo.** The Capo button in the toolbar puts one on fret 1 to 11, and Song > Raise Capo and Lower Capo
+**Capo.** The Capo button in the toolbar puts one on fret 1 to 11 (or -1 to -4), and Song > Raise Capo and Lower Capo
 (Ctrl+Alt+↑ and Ctrl+Alt+↓) move it a fret at a time (Ctrl+Alt+0: no capo). Every chord you see, over the lyrics, in
 the chord lane, in the editor and in the PDF, is then the shape you play: with a capo on 3, an E♭ shows as C. The
 shapes are spelled in the key they make, and each song keeps its own capo. The chords found in the song
-(`chords.json`) don't change.
+(`chords.json`) don't change. Below 0, down to -4, it is for a guitar tuned lower: at -1, tuned a half step down, an E♭
+shows as E.
 
 **Correct the lyrics and chords.** Edit in the toolbar, or Song > Edit Lyrics and Chords (Ctrl+Alt+E). Click a chord
 to rename or delete it, move it with ← and → (Ctrl+Alt+← and Ctrl+Alt+→), or drag it over any letter, past the end of
@@ -263,6 +266,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Loop | Ctrl+L |
 | Loop start / end / clear | I / O / Ctrl+Shift+L |
 | Metronome | Ctrl+B |
+| Count-in | Ctrl+Alt+Shift+B |
 | Set tempo / find the tempo again | Ctrl+Shift+B / Ctrl+Alt+B |
 | Slower / faster / normal speed | Ctrl+[ / Ctrl+] / Ctrl+0 |
 | Louder / softer | Ctrl+↑ / Ctrl+↓ |
@@ -424,6 +428,8 @@ langue du système, ou celle choisie dans Réglages > Général.
   Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
   autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
+- **Décompte** (sa case à droite de la ligne de temps, ou Ctrl+Alt+Maj+B) : 4, 3, 2, 1 aux baguettes avant le départ du
+  morceau, un grand chiffre sur la page, une ou deux mesures au tempo du morceau et à la vitesse choisie.
 - **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E) Ou ouvrez-les dans une autre app audio : un projet **Audacity** (.aup3 pour Audacity 3 et 4, ou .aup4) ou une session **SoundCraft**, une piste pour chacune avec le volume et le panoramique du mélangeur, et les accords et les paroles en étiquettes ou en marqueurs.
 - **Nouveautés** s'ouvre de lui-même au premier lancement d'une version plus récente (Aide > Nouveautés de la
   version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
@@ -517,10 +523,11 @@ reconnaît les mots dans la voix, sur votre ordinateur. La première fois, l'app
 1,6 Go). Il tourne sur CUDA avec une carte NVIDIA, et sur le processeur graphique d'un Mac : environ 6 s pour un morceau de
 4 minutes sur un M2 Max. Sur le processeur seul, quelques minutes.
 
-**Capo.** Le bouton Capo de la barre d'outils en met un sur la case 1 à 11, et Morceau > Monter le capo et Descendre le
+**Capo.** Le bouton Capo de la barre d'outils en met un sur la case 1 à 11 (ou -1 à -4), et Morceau > Monter le capo et Descendre le
 capo (Ctrl+Alt+↑ et Ctrl+Alt+↓) le déplacent d'une case (Ctrl+Alt+0 : sans capo). Chaque accord affiché, sur les
 paroles, dans la bande d'accords, dans l'éditeur et dans le PDF, est alors la forme à jouer : avec un capo en case 3,
-un E♭ s'affiche C. Chaque morceau garde son capo, et `chords.json` garde les accords tels qu'ils sonnent.
+un E♭ s'affiche C. Chaque morceau garde son capo, et `chords.json` garde les accords tels qu'ils sonnent. Sous 0,
+jusqu'à -4, c'est pour une guitare accordée plus bas : à -1, accordée un demi-ton plus bas, un E♭ s'affiche E.
 
 **Corriger les paroles et les accords.** Modifier dans la barre d'outils, ou Morceau > Modifier les paroles et les
 accords (Ctrl+Alt+E). Un clic sur un accord le renomme, le supprime ou le déplace avec ← et → ; on le glisse aussi sur

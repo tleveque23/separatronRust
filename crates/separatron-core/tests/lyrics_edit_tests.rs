@@ -437,6 +437,16 @@ fn with_a_capo_the_editor_shows_the_shapes() {
 }
 
 #[test]
+fn below_zero_the_editor_shows_higher_shapes() {
+    let (lyrics, chords) = sample();
+    let draft = LyricsDraft::with_capo(&lyrics, &chords, -2);
+    assert_eq!(names(&draft.intro), ["G"]);
+    assert_eq!(names(&draft.lines[0].trailing), ["B"]);
+    assert_eq!(names(&draft.lines[1].chords), ["D"]);
+    assert_eq!(LyricsEdit::chords(&draft), chords);
+}
+
+#[test]
 fn with_a_capo_a_typed_chord_is_saved_as_it_sounds() {
     let (lyrics, chords) = sample();
     let mut draft = LyricsDraft::with_capo(&lyrics, &chords, 2);

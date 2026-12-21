@@ -428,6 +428,13 @@ impl App {
                     )
                     .separator()
                     .toggle(t("Metronome"), "Ctrl+B", self.mixer.metronome_on(), on(MixerMessage::ToggleMetronome))
+                    .toggle(
+                        t("Count-In"),
+                        "Ctrl+Alt+Shift+B",
+                        self.mixer.count_in_on(),
+                        on(MixerMessage::ToggleCountIn),
+                    )
+                    .item(t("Count-In Options"), "", on(MixerMessage::CountInMenu(true)))
             }
             MenuId::Track => {
                 let on = |message: MixerMessage| if tracks { mixer(message) } else { None };

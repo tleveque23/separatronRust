@@ -1,13 +1,14 @@
 //! Turns the tracks of a song into one stereo stream: mixed, then slowed down or sped up without changing
 //! the pitch, then the metronome's clicks (after the speed change, so they stay sharp). A loop region
-//! plays over and over with no gap. No audio device here, so the player and the export share it, and
+//! plays over and over with no gap. Before the song, when asked, the count ("4, 3, 2, 1"): the renderer gives
+//! its frames itself, so the song starts on the exact sample. No audio device here, so the player and the export share it, and
 //! tests run it.
 
 use crate::AudioError;
 use crate::decode::TrackReader;
 use crate::mix::{AtomicF32, TrackControl, add_track};
 use crate::stretch::Stretch;
-use separatron_core::{Beat, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed, TempoRules};
+use separatron_core::{Beat, CountIn, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed, TempoRules};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -62,6 +63,54 @@ impl Clicks {
             next += 1;
         }
         self.playing = (next < samples.len()).then_some((accent, next));
+    }
+}
+
+/// The count before the song as the renderer plays it.
+struct Counting {
+    count: CountIn,
+    /// Seconds of silence before its first click.
+    lead_in: f64,
+    /// Output frames from the start of the count, the silence before its first click included, to the song.
+    length: usize,
+    /// Output frames given since then, the song's included.
+    given: usize,
+    /// The frame each click starts on, and whether it is the last one.
+    clicks: Vec<(usize, bool)>,
+    normal: Vec<f32>,
+    last: Vec<f32>,
+}
+
+impl Counting {
+    fn new(count: CountIn, lead_in: f64, sample_rate: u32) -> Self {
+        let rate = f64::from(sample_rate);
+        let frame = |seconds: f64| ((lead_in + seconds) * rate).round() as usize;
+        Self {
+            length: frame(count.length()),
+            given: 0,
+            clicks: count.clicks().iter().map(|click| (frame(click.time), click.is_last)).collect(),
+            normal: CountIn::samples(rate, false),
+            last: CountIn::samples(rate, true),
+            count,
+            lead_in,
+        }
+    }
+
+    /// Adds the clicks heard in the next frames into `out` (interleaved stereo), then moves on. The end of the
+    /// last one may ring over the song.
+    fn play_into(&mut self, out: &mut [f32], gain: f32) {
+        let frames = out.len() / 2;
+        for (start, is_last) in &self.clicks {
+            let samples = if *is_last { &self.last } else { &self.normal };
+            let from = (*start).max(self.given);
+            let to = (start + samples.len()).min(self.given + frames);
+            for frame in from..to {
+                let sample = samples[frame - start] * gain;
+                out[2 * (frame - self.given)] += sample;
+                out[2 * (frame - self.given) + 1] += sample;
+            }
+        }
+        self.given += frames;
     }
 }
 
@@ -128,6 +177,8 @@ pub struct Renderer {
     /// Seconds in the song of the next frame `render` gives (wrapped by the loop).
     output_position: f64,
     clicks: Clicks,
+    counting: Option<Counting>,
+    count_gain: Arc<AtomicF32>,
 }
 
 impl Renderer {
@@ -153,7 +204,28 @@ impl Renderer {
             loop_region: None,
             output_position: 0.0,
             clicks: Clicks::new(sample_rate),
+            counting: None,
+            count_gain: Arc::new(AtomicF32::new(1.0)),
         }
+    }
+
+    /// The count's gain, shared with the player.
+    pub fn set_count_gain(&mut self, gain: Arc<AtomicF32>) {
+        self.count_gain = gain;
+    }
+
+    /// Counts `bars` bars of the song's beats before the next frame of the song, after `lead_in` seconds of
+    /// silence. A seek calls it off.
+    pub fn start_count(&mut self, bars: usize, lead_in: f64) {
+        let count = CountIn::new(&self.clicks.beats, self.position(), self.rate, bars);
+        self.counting = Some(Counting::new(count, lead_in, self.sample_rate));
+    }
+
+    /// The count, and how many seconds after its first click the next frame `render` gives is (below 0 in the
+    /// silence before it). It goes on once the song plays, until the next seek.
+    pub fn count(&self) -> Option<(&CountIn, f64)> {
+        let counting = self.counting.as_ref()?;
+        Some((&counting.count, counting.given as f64 / f64::from(self.sample_rate) - counting.lead_in))
     }
 
     /// Plays this part of the song over and over, or the song to its end with `None`. Seek after.
@@ -247,6 +319,7 @@ impl Renderer {
         self.input_position = seconds;
         self.carry = 0.0;
         self.clicks.playing = None;
+        self.counting = None;
         if (self.rate - PlaybackSpeed::NORMAL).abs() < 1e-9 {
             self.stretch = None;
         } else {
@@ -269,10 +342,19 @@ impl Renderer {
         }
     }
 
-    /// Fills `out` (interleaved stereo) with the next frames of the mix, and the metronome's clicks.
+    /// Fills `out` (interleaved stereo) with the next frames: the count when there is one, then the mix and
+    /// the metronome's clicks.
     pub fn render(&mut self, out: &mut [f32]) {
-        self.render_mix(out);
-        self.add_clicks(out);
+        let counted = self.counting.as_ref().map_or(0, |counting| counting.length.saturating_sub(counting.given));
+        let (silence, song) = out.split_at_mut(2 * counted.min(out.len() / 2));
+        silence.fill(0.0);
+        if !song.is_empty() {
+            self.render_mix(song);
+            self.add_clicks(song);
+        }
+        if let Some(counting) = &mut self.counting {
+            counting.play_into(out, self.count_gain.get());
+        }
     }
 
     /// The clicks of the beats in the next frames, where the song is played at this speed, then moves on.

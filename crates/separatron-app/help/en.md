@@ -28,6 +28,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - After a separation, Separatron finds the beats of the song and its tempo, shown in BPM in the bar at the top. Click it to set another tempo: type it, halve or double it, or click **Tap** on the beats. **Use** goes back to the tempo found. **Song > Find Tempo Again** finds it again.
 - Drag on the time ruler over the tracks to choose a part to loop: it starts and ends on the beats (hold Alt to leave them). Drag its edges to resize it, or grab it on the ruler to move it; **Loop** plays it over and over, and turning **Loop** off removes it. **I** and **O** set its start and end at the playhead; **Playback > Clear Loop** loops the whole song again.
 - The **Metronome** track under the others clicks on the beats: its switch, its volume, and its sound (click, wood block, or beep), the first beat of each bar higher. With the tempo found, it follows the band; with a tempo set, it keeps that tempo from the first beat. It keeps time at any speed.
+- **Count-In** (**Playback > Count-In**, Ctrl+Alt+Shift+B, or its checkbox to the right of the playhead slider) counts 4, 3, 2, 1 with drumsticks before the song starts, a large number over the page. It counts one or two bars at the song's tempo and at the speed you play it, and it has its own volume, both in the small menu beside the checkbox (or under the tempo). Space during the count calls it off.
 
 ## Chords
 
@@ -35,7 +36,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - With the chords shown, **Chord Diagrams**, the box under the tracks (or **View > Show Chord Diagrams**), shows how to play each chord on the guitar as the song plays: the chord playing in the middle, the ones before and after fading on each side. Drag its top edge to make it taller or shorter; click a diagram to go to that chord.
 - Click a chord in the row at the bottom to go to it and bring its diagram to the middle. Double-click it there (or **Song > Change Chord…**) to change the chord: search for it (Am7, F#m, D/F#) or choose its root, its kind and its bass, then go from one position on the neck to the next with ← and →. **Save** changes the chord there (or every one like it in the song) and keeps the position for that chord in the song. **Song > Revert to Original Lyrics and Chords…** puts back the chords as found.
 - **New Position** and **Edit Position** draw your own position on the diagram: click a string at a fret to put a finger there, again to number it, and click over the nut to leave a string open or mute it. Check **Barre** to hold the strings of a fret with one finger: two dots are enough, the strings between them are held too. Your positions are kept for every song; a position of the app's that you correct shows yours in its place, and **Restore Original** gives it back.
-- **Capo** puts a capo on the song: the chords are shown as the shapes you play with the capo on that fret, while the song keeps its pitch.
+- **Capo** puts a capo on the song: the chords are shown as the shapes you play with the capo on that fret, while the song keeps its pitch. Below 0, down to -4, it is for a guitar tuned lower: at -1, tuned a half step down, an E♭ in the song shows as E.
 - **Song > Find Chords Again** finds them again.
 
 ## Chord grid

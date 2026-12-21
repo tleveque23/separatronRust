@@ -479,6 +479,16 @@ pub fn popover(theme: &Theme) -> container::Style {
     }
 }
 
+/// The circle behind the number counted before the song: the page shows through a little.
+pub fn count_number(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style {
+        background: Some(Background::Color(palette.background.weak.color.scale_alpha(0.92))),
+        border: Border { color: separator(theme), width: 1.0, radius: 1000.0.into() },
+        ..Default::default()
+    }
+}
+
 /// A chord in the lyrics editor: on a light fill, outlined while it is open.
 pub fn chip(theme: &Theme, status: button::Status, open: bool) -> button::Style {
     let palette = theme.extended_palette();
