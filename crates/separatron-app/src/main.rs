@@ -197,6 +197,8 @@ pub struct App {
     pdf_options: lyrics_pdf::PdfOptions,
     /// How the chord grid is put on paper.
     grid_pdf_options: grid_pdf::GridPdfOptions,
+    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made.
+    show_grid_pdf: bool,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
     /// What is kept between launches, as it is now.
@@ -508,6 +510,7 @@ impl App {
             export_format: settings.export_format,
             pdf_options: settings.pdf_options(),
             grid_pdf_options: settings.grid_pdf_options(),
+            show_grid_pdf: false,
             editing: None,
             show_sidebar: settings.show_sidebar,
             list_menu: None,
@@ -547,6 +550,7 @@ impl App {
             return Task::none();
         };
         let task = self.select(Some(id));
+        self.show_grid_pdf = std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "grid-pdf");
         if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
             let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
         }
@@ -792,6 +796,10 @@ impl App {
             self.ask(Analysis::Lyrics, id);
         }
         if self.detail_mode == DetailMode::Grid {
+            if self.show_grid_pdf && self.dialog.is_none() && self.can_export_grid_pdf(id) {
+                self.show_grid_pdf = false;
+                return Task::batch([self.follow_grid(), self.open_grid_pdf(id)]);
+            }
             return self.follow_grid();
         }
         if !wants_lyrics {
