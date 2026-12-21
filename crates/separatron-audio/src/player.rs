@@ -11,8 +11,8 @@ use crate::render::{MetronomeControl, OpenedTracks, Renderer, TrackSource};
 use crate::resample::Linear;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
-use separatron_core::{Beat, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use separatron_core::{Beat, CountIn, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -44,12 +44,19 @@ pub struct PlayerState {
     pub position: f64,
     pub duration: f64,
     pub is_playing: bool,
+    /// The number of the count heard now (4, 3, 2, 1) before the song; `None` when it isn't counting.
+    pub count: Option<u32>,
+    /// True from Play until the song is heard, when it counts first.
+    pub is_counting: bool,
 }
 
 /// State shared by the player, its audio thread, and the device callback.
 struct Shared {
     playing: AtomicBool,
     looping: AtomicBool,
+    /// The number of the count heard now; 0: none.
+    count: AtomicU32,
+    counting: AtomicBool,
     /// Seconds, as f64 bits.
     position: AtomicU64,
     /// 0...4, from `MixRules::master_gain`.
@@ -91,7 +98,8 @@ impl Shared {
 enum Command {
     Load(Box<Renderer>),
     Unload,
-    Play,
+    /// With the bars to count first, if any.
+    Play(Option<usize>),
     Pause,
     Seek(f64),
     Rate(f64),
@@ -118,6 +126,10 @@ pub struct Player {
     metronome_volume: f64,
     metronome_sound: MetronomeSound,
     metronome_beats: Vec<Beat>,
+    count_in_on: bool,
+    count_in_bars: usize,
+    count_in_volume: f64,
+    count_gain: Arc<AtomicF32>,
 }
 
 impl Default for Player {
@@ -131,6 +143,8 @@ impl Player {
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
             looping: AtomicBool::new(false),
+            count: AtomicU32::new(0),
+            counting: AtomicBool::new(false),
             position: AtomicU64::new(0f64.to_bits()),
             master_gain: AtomicF32::new(1.0),
             levels: LevelTap::default(),
@@ -164,6 +178,10 @@ impl Player {
             metronome_volume: 0.0,
             metronome_sound: MetronomeSound::default(),
             metronome_beats: Vec::new(),
+            count_in_on: false,
+            count_in_bars: 1,
+            count_in_volume: 0.0,
+            count_gain: Arc::new(AtomicF32::new(0.0)),
         }
     }
 
@@ -208,6 +226,7 @@ impl Player {
         self.duration = renderer.duration();
         renderer.set_metronome_control(Arc::clone(&self.metronome));
         renderer.set_metronome_sound(self.metronome_sound);
+        renderer.set_count_gain(Arc::clone(&self.count_gain));
         renderer.set_loop(self.active_loop());
         if let Err(error) = renderer.set_rate(self.rate) {
             self.shared.set_error(Some(error.to_string()));
@@ -225,6 +244,11 @@ impl Player {
             position: self.shared.position(),
             duration: self.duration,
             is_playing: self.shared.playing.load(Ordering::Relaxed),
+            count: match self.shared.count.load(Ordering::Relaxed) {
+                0 => None,
+                number => Some(number),
+            },
+            is_counting: self.shared.counting.load(Ordering::Relaxed),
         }
     }
 
@@ -245,11 +269,22 @@ impl Player {
         self.shared.error.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
+    /// The Play button: plays, after the count when it is on, or pauses (which calls the count off).
     pub fn toggle_playback(&mut self) {
-        if self.is_playing() { self.pause() } else { self.play() }
+        if self.is_playing() { self.pause() } else { self.start(self.count_in_on.then_some(self.count_in_bars)) }
     }
 
+    /// Plays at once, without the count.
     pub fn play(&mut self) {
+        self.start(None);
+    }
+
+    /// Plays again after a drag of the playhead: after the count when `counting`, as it was before the drag.
+    pub fn resume(&mut self, counting: bool) {
+        self.start(counting.then_some(self.count_in_bars));
+    }
+
+    fn start(&mut self, count: Option<usize>) {
         if !self.has_tracks() || self.is_playing() {
             return;
         }
@@ -261,7 +296,7 @@ impl Player {
             None => {}
         }
         self.shared.playing.store(true, Ordering::Relaxed);
-        self.send(Command::Play);
+        self.send(Command::Play(count));
     }
 
     pub fn pause(&mut self) {
@@ -362,6 +397,32 @@ impl Player {
         }
     }
 
+    /// The count before the song: on or off, one bar or two, its volume (0...1, squared like a track's).
+    pub fn count_in_on(&self) -> bool {
+        self.count_in_on
+    }
+
+    pub fn set_count_in_on(&mut self, on: bool) {
+        self.count_in_on = on;
+    }
+
+    pub fn count_in_bars(&self) -> usize {
+        self.count_in_bars
+    }
+
+    pub fn set_count_in_bars(&mut self, bars: usize) {
+        self.count_in_bars = bars.clamp(CountIn::BAR_CHOICES[0], CountIn::BAR_CHOICES[1]);
+    }
+
+    pub fn count_in_volume(&self) -> f64 {
+        self.count_in_volume
+    }
+
+    pub fn set_count_in_volume(&mut self, volume: f64) {
+        self.count_in_volume = volume.clamp(0.0, 1.0);
+        self.count_gain.set(MixRules::gain(self.count_in_volume, false) as f32);
+    }
+
     /// Playback speed, 1 is normal (`PlaybackSpeed`). The pitch stays the same.
     pub fn rate(&self) -> f64 {
         self.rate
@@ -431,6 +492,12 @@ struct Output {
     heartbeat: (u64, Instant),
 }
 
+/// The silence before the count's first click, in seconds. A device just opened may swallow its first sounds
+/// (a USB converter that wakes up): it gets more.
+fn lead_in(is_open: bool) -> f64 {
+    if is_open { 0.1 } else { 0.3 }
+}
+
 struct AudioThread {
     shared: Arc<Shared>,
     commands: Receiver<Command>,
@@ -438,11 +505,21 @@ struct AudioThread {
     output: Option<Output>,
     block: Vec<f32>,
     converted: Vec<f32>,
+    /// The bars counted, until the song is heard: what restarts playback before then counts again.
+    counting: Option<usize>,
 }
 
 impl AudioThread {
     fn new(shared: Arc<Shared>, commands: Receiver<Command>) -> Self {
-        Self { shared, commands, renderer: None, output: None, block: vec![0.0; 2 * BLOCK], converted: Vec::new() }
+        Self {
+            shared,
+            commands,
+            renderer: None,
+            output: None,
+            block: vec![0.0; 2 * BLOCK],
+            converted: Vec::new(),
+            counting: None,
+        }
     }
 
     fn run(mut self) {
@@ -476,6 +553,7 @@ impl AudioThread {
     fn handle(&mut self, command: Command) {
         match command {
             Command::Load(renderer) => {
+                self.stop_counting();
                 self.flush();
                 // Opened for a song at another rate, the device would play this one too slow or too fast.
                 if self.output.as_ref().is_some_and(|output| output.mix_rate != renderer.sample_rate()) {
@@ -484,19 +562,26 @@ impl AudioThread {
                 self.renderer = Some(renderer);
             }
             Command::Unload => {
+                self.stop_counting();
                 self.flush();
                 self.renderer = None;
                 // Lets the device sleep.
                 self.output = None;
             }
-            Command::Play => {
-                if self.renderer.is_none() {
+            Command::Play(count) => {
+                let Some(renderer) = &mut self.renderer else {
                     self.shared.playing.store(false, Ordering::Relaxed);
                     return;
+                };
+                self.counting = count;
+                self.shared.counting.store(count.is_some(), Ordering::Relaxed);
+                if let Some(bars) = count {
+                    renderer.start_count(bars, lead_in(self.output.is_some()));
                 }
                 self.ensure_output();
             }
             Command::Pause => {
+                self.stop_counting();
                 // Carry on later from what was heard, not from what was rendered ahead.
                 let position = self.shared.position();
                 self.flush();
@@ -522,6 +607,9 @@ impl AudioThread {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.set_metronome_beats(beats);
                 }
+                if self.counting.is_some() {
+                    self.count_again();
+                }
             }
             Command::Sound(sound) => {
                 if let Some(renderer) = &mut self.renderer {
@@ -534,16 +622,37 @@ impl AudioThread {
                 {
                     self.shared.set_error(Some(error.to_string()));
                 }
+                if self.counting.is_some() {
+                    self.count_again();
+                }
             }
         }
     }
 
+    fn stop_counting(&mut self) {
+        self.counting = None;
+        self.shared.counting.store(false, Ordering::Relaxed);
+        self.shared.count.store(0, Ordering::Relaxed);
+    }
+
+    /// The count from its first click, at the speed and with the beats as they are now.
+    fn count_again(&mut self) {
+        let position = self.shared.position();
+        self.flush();
+        self.restart(position);
+    }
+
+    /// Goes to a time; during the count, it starts again from there.
     fn restart(&mut self, seconds: f64) {
         if let Some(renderer) = &mut self.renderer {
             if let Err(error) = renderer.seek(seconds) {
                 self.shared.set_error(Some(error.to_string()));
             }
             self.shared.set_position(renderer.position());
+            if let Some(bars) = self.counting {
+                renderer.start_count(bars, lead_in(self.output.is_some()));
+                self.shared.count.store(0, Ordering::Relaxed);
+            }
         }
         if let Some(resampler) = self.output.as_mut().and_then(|output| output.resampler.as_mut()) {
             resampler.reset();
@@ -562,6 +671,7 @@ impl AudioThread {
             }
             Err(error) => {
                 self.shared.playing.store(false, Ordering::Relaxed);
+                self.stop_counting();
                 self.shared.set_error(Some(error.to_string()));
             }
         }
@@ -590,6 +700,7 @@ impl AudioThread {
         } else if output.heartbeat.1.elapsed() > NO_CALLBACK_LIMIT {
             self.shared.playing.store(false, Ordering::Relaxed);
             self.output = None;
+            self.stop_counting();
             self.shared
                 .set_error(Some(AudioError::Output("no sound reaches the output device.".to_owned()).to_string()));
             let position = self.shared.position();
@@ -649,7 +760,20 @@ impl AudioThread {
         let queued = (output.capacity - output.producer.slots()) / 2;
         // What waits in the ring buffer and in the device's own buffer is not heard yet.
         let latency = self.shared.device_latency.load(Ordering::Relaxed) as f64 / 1e6;
-        let behind = (queued as f64 / f64::from(output.sample_rate) + latency) * renderer.rate();
+        let waiting = queued as f64 / f64::from(output.sample_rate) + latency;
+        // The count is heard late too: its number, and the start of the song, as they are heard.
+        if self.counting.is_some() {
+            let heard = renderer.count().map(|(count, given)| (count, given - waiting));
+            if let Some((count, elapsed)) = heard.filter(|(count, elapsed)| *elapsed < count.length()) {
+                let number = if elapsed < 0.0 { None } else { count.number(elapsed) };
+                self.shared.count.store(number.unwrap_or(0) as u32, Ordering::Relaxed);
+                return;
+            }
+            self.counting = None;
+            self.shared.counting.store(false, Ordering::Relaxed);
+            self.shared.count.store(0, Ordering::Relaxed);
+        }
+        let behind = waiting * renderer.rate();
         let rendered = renderer.position();
         let mut heard = rendered - behind;
         // Just after the loop went back to its start, what is heard is still before its end.

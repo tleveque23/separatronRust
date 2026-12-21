@@ -11,14 +11,14 @@ use crate::reset_slider::reset_slider;
 use crate::style::{self, size, space};
 use crate::waveform::{Beats, Lane, LaneEvent, LoopSpan, Overlay, Ruler, View};
 use iced::widget::{
-    Space, button, canvas, column, container, mouse_area, pick_list, row, rule, scrollable, slider, text, text_input,
-    toggler, tooltip,
+    Space, button, canvas, checkbox, column, container, mouse_area, pick_list, responsive, row, rule, scrollable,
+    slider, text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Element, Length, Subscription, Task};
 use separatron_audio::{Player, PlayerState, TrackSource};
 use separatron_core::{
-    BeatsFile, LoopRegion, MeterChannel, MetronomeSound, MixRules, Peaks, PlaybackSpeed, SeparationState, SongFolder,
-    StemKind, TempoRules, TimelineWindow,
+    BeatsFile, CountIn, LoopRegion, MeterChannel, MetronomeSound, MixRules, Peaks, PlaybackSpeed, SeparationState,
+    SongFolder, StemKind, TempoRules, TimelineWindow,
 };
 use separatron_library::{Library, Song, Stem};
 use std::collections::{HashMap, HashSet};
@@ -47,6 +47,83 @@ const RULER_HEIGHT: f32 = 28.0;
 pub const TEMPO_PANEL_WIDTH: f32 = 256.0;
 /// The id of the tempo field, focused when the panel opens from the menu.
 pub const TEMPO_FIELD: &str = "tempo-field";
+
+/// An icon button in the bar.
+const ICON_BUTTON: f32 = icons::SIZE + 14.0;
+const SPEED_WIDTH: f32 = 76.0;
+/// The tempo in its button: "299.5 BPM" fits.
+const TEMPO_LABEL_WIDTH: f32 = 72.0;
+const MASTER_SLIDER_WIDTH: f32 = 96.0;
+/// The master volume's slider when the bar is short of room, without its percentage.
+const SHORT_MASTER_SLIDER_WIDTH: f32 = 48.0;
+const MASTER_LABEL_WIDTH: f32 = 44.0;
+/// A time: the position, and the song's length.
+const TIME_WIDTH: f32 = 48.0;
+/// The count-in with its label (in French, the longest) or its icon, and its menu's button.
+const COUNT_IN_WIDTH: f32 = 112.0;
+const COUNT_IN_ICON_WIDTH: f32 = ICON_BUTTON + space::XS + 22.0;
+const COUNT_IN_MENU_WIDTH: f32 = 184.0;
+/// The circle of the number counted.
+const COUNT_NUMBER_SIZE: f32 = 200.0;
+
+/// What the transport bar shows in the room it has. The position slider takes what is left, so the rest gives
+/// way in steps: the volume gets short, then the count-in is an icon, then what the Playback and View menus
+/// also have (slower, faster, normal speed, zoom) and the song's length go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarForm {
+    zoom: bool,
+    long_volume: bool,
+    count_label: bool,
+    speed_buttons: bool,
+    length: bool,
+}
+
+impl BarForm {
+    /// The form for a page this wide; `zoom` when the page has something to zoom.
+    pub fn fit(page_width: f32, zoom: bool) -> Self {
+        let full = Self { zoom, long_volume: true, count_label: true, speed_buttons: true, length: true };
+        let short_volume = Self { long_volume: false, ..full };
+        let icon = Self { count_label: false, ..short_volume };
+        let few_buttons = Self { zoom: false, speed_buttons: false, ..icon };
+        let least = Self { length: false, ..few_buttons };
+        [(full, 120.0), (short_volume, 64.0), (icon, 64.0), (few_buttons, 64.0)]
+            .into_iter()
+            .find(|(form, slider)| form.slider_width(page_width) >= *slider)
+            .map_or(least, |(form, _)| form)
+    }
+
+    /// What is left for the position slider.
+    fn slider_width(self, page_width: f32) -> f32 {
+        let times = if self.length { 2.0 * (TIME_WIDTH + space::SM) } else { TIME_WIDTH + space::SM };
+        let left = 2.0 * ICON_BUTTON + PLAY_SIZE + 3.0 * space::SM + times;
+        let count = if self.count_label { COUNT_IN_WIDTH } else { COUNT_IN_ICON_WIDTH };
+        page_width - space::LG - left - space::SM - count - self.count_in_right()
+    }
+
+    /// From the right edge of the count-in's button to the page's: the volume, the speed, the tempo, the zoom.
+    pub fn count_in_right(self) -> f32 {
+        let divider = 1.0 + 2.0 * space::SM;
+        let volume = 16.0
+            + space::SM
+            + if self.long_volume {
+                MASTER_SLIDER_WIDTH + space::SM + MASTER_LABEL_WIDTH
+            } else {
+                SHORT_MASTER_SLIDER_WIDTH
+            };
+        let speed = SPEED_WIDTH + if self.speed_buttons { 3.0 * (ICON_BUTTON + space::SM) } else { 0.0 };
+        let tempo = 16.0 + space::XS + TEMPO_LABEL_WIDTH + 2.0 * space::SM;
+        divider + volume + divider + speed + divider + tempo + self.tempo_right()
+    }
+
+    /// From the right edge of the tempo button to the page's.
+    pub fn tempo_right(self) -> f32 {
+        space::LG + if self.zoom { 1.0 + 3.0 * space::SM + 2.0 * ICON_BUTTON } else { 0.0 }
+    }
+}
+
+fn bars_label(bars: usize) -> &'static str {
+    if bars == 1 { t("1 Bar") } else { t("2 Bars") }
+}
 
 #[derive(Debug, Clone)]
 pub enum MixerMessage {
@@ -103,6 +180,14 @@ pub enum MixerMessage {
     /// I and O: the loop starts (true) or ends here.
     LoopEdge(bool),
     ClearLoop,
+    /// The count before the song: its switch, one bar or two, its volume, and the menu beside its checkbox.
+    CountInOn(bool),
+    ToggleCountIn,
+    CountInBars(usize),
+    CountInVolume(f64),
+    CountInMenu(bool),
+    /// Something chosen in that menu: it closes.
+    CountInChoose(Box<MixerMessage>),
     /// A loop chosen elsewhere (dragged over the chord grid): it plays.
     SetLoop(f64, f64),
 }
@@ -168,6 +253,15 @@ struct LoadKey {
     stems: Vec<String>,
 }
 
+/// What a drag of the playhead goes back to when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Resume {
+    Paused,
+    Playing,
+    /// The count was running: it starts again from the new place.
+    Counting,
+}
+
 pub struct Mixer {
     player: Player,
     state: PlayerState,
@@ -183,13 +277,14 @@ pub struct Mixer {
     /// The track the M and S keys act on.
     pub selected_stem: Option<StemKind>,
     /// While a lane is dragged: whether to play again after.
-    resume_after_scrub: Option<bool>,
+    resume_after_scrub: Option<Resume>,
     /// The position slider while it is dragged.
     scrub: Option<f64>,
     /// The song's length from the library, until the player knows it.
     fallback_duration: f64,
     tempo: Tempo,
     pub tempo_open: bool,
+    pub count_in_open: bool,
     tempo_text: String,
     /// When Tap was clicked, in seconds since `epoch`.
     taps: Vec<f64>,
@@ -222,6 +317,7 @@ impl Mixer {
             fallback_duration: 0.0,
             tempo: Tempo::default(),
             tempo_open: false,
+            count_in_open: false,
             tempo_text: String::new(),
             taps: Vec::new(),
             epoch: Instant::now(),
@@ -439,6 +535,7 @@ impl Mixer {
             MixerMessage::MetronomeSound(SoundChoice(sound)) => self.player.set_metronome_sound(sound),
             MixerMessage::ToggleTempo => {
                 self.tempo_open = !self.tempo_open && self.loaded.is_some();
+                self.count_in_open = false;
                 self.tempo_text = self.tempo().map(TempoRules::label).unwrap_or_default();
             }
             MixerMessage::CloseTempo => self.tempo_open = false,
@@ -480,6 +577,18 @@ impl Mixer {
             }
             MixerMessage::LoopEdge(start) => self.set_loop_edge(start),
             MixerMessage::ClearLoop => self.player.set_loop_region(None),
+            MixerMessage::CountInOn(on) => self.player.set_count_in_on(on),
+            MixerMessage::ToggleCountIn => self.player.set_count_in_on(!self.player.count_in_on()),
+            MixerMessage::CountInBars(bars) => self.player.set_count_in_bars(bars),
+            MixerMessage::CountInVolume(volume) => self.player.set_count_in_volume(volume),
+            MixerMessage::CountInMenu(open) => {
+                self.count_in_open = open && self.player.has_tracks();
+                self.tempo_open = false;
+            }
+            MixerMessage::CountInChoose(message) => {
+                self.count_in_open = false;
+                return self.update(*message, library);
+            }
             MixerMessage::SetLoop(start, end) => {
                 if let Some(region) = LoopRegion::new(start, end, self.duration()) {
                     self.player.set_loop_region(Some(region));
@@ -532,6 +641,7 @@ impl Mixer {
         let Some(song) = song.filter(|song| self.song() == Some(song.id)) else {
             self.tempo = Tempo { status: std::mem::take(&mut self.tempo.status), ..Tempo::default() };
             self.tempo_open = false;
+            self.count_in_open = false;
             return;
         };
         let duration = self.duration().max(song.duration);
@@ -606,6 +716,25 @@ impl Mixer {
         self.player.set_metronome_sound(sound);
     }
 
+    pub fn count_in_on(&self) -> bool {
+        self.player.count_in_on()
+    }
+
+    pub fn count_in_bars(&self) -> usize {
+        self.player.count_in_bars()
+    }
+
+    pub fn count_in_volume(&self) -> f64 {
+        self.player.count_in_volume()
+    }
+
+    /// The count before the song as the settings keep it, at launch.
+    pub fn set_count_in(&mut self, on: bool, bars: usize, volume: f64) {
+        self.player.set_count_in_on(on);
+        self.player.set_count_in_bars(bars);
+        self.player.set_count_in_volume(volume);
+    }
+
     /// Song > Find Tempo can be asked.
     pub fn can_find_tempo(&self) -> bool {
         self.tempo.status.can_find && !self.tempo.status.finding
@@ -614,14 +743,19 @@ impl Mixer {
     fn lane(&mut self, event: LaneEvent, duration: f64) {
         match event {
             LaneEvent::ScrubStarted(fraction) => {
-                self.resume_after_scrub = Some(self.player.is_playing());
+                let state = self.player.state();
+                self.resume_after_scrub = Some(match (state.is_playing, state.is_counting) {
+                    (false, _) => Resume::Paused,
+                    (true, false) => Resume::Playing,
+                    (true, true) => Resume::Counting,
+                });
                 self.player.pause();
                 self.player.seek(self.timeline.time_at_fraction(fraction, duration));
             }
             LaneEvent::Scrubbed(fraction) => self.player.seek(self.timeline.time_at_fraction(fraction, duration)),
             LaneEvent::ScrubEnded => {
-                if self.resume_after_scrub.take() == Some(true) {
-                    self.player.play();
+                if let Some(resume) = self.resume_after_scrub.take().filter(|resume| *resume != Resume::Paused) {
+                    self.player.resume(resume == Resume::Counting);
                 }
             }
             LaneEvent::Pan(fraction) => self.timeline.pan(fraction * self.timeline.length(duration), duration),
@@ -827,79 +961,9 @@ impl Mixer {
 
     /// The bar over the tracks or the lyrics: the lyrics have no zoom.
     pub fn transport_bar(&self, zoom: bool) -> Element<'_, MixerMessage> {
-        let enabled = self.player.has_tracks();
-        let duration = self.duration();
-        let shown = self.scrub.unwrap_or(self.state.position);
-        let on = |message: MixerMessage| enabled.then_some(message);
-        let rate = self.player.rate();
-        let position = slider(0.0..=duration.max(0.01), shown, MixerMessage::PositionSlid)
-            .style(style::slider)
-            .step(0.05)
-            .on_release(MixerMessage::PositionReleased);
-        let speeds: Vec<SpeedChoice> = SPEEDS.into_iter().map(SpeedChoice).collect();
-        let divider = || container(rule::vertical(1)).height(24);
-        let bar = row![
-            icons::button(icons::SKIP_BACK, t("Go to start (Ctrl/⌘ ←)"), on(MixerMessage::ReturnToStart)),
-            icons::play(
-                self.state.is_playing,
-                PLAY_SIZE,
-                if self.state.is_playing { t("Pause (Space)") } else { t("Play (Space)") },
-                icons::TipPosition::Bottom,
-                on(MixerMessage::TogglePlayback)
-            ),
-            icons::toggle(
-                icons::REPEAT,
-                if self.loop_tip.is_empty() { t("Loop (Ctrl/⌘ L)") } else { &self.loop_tip },
-                self.player.is_looping(),
-                on(MixerMessage::ToggleLoop)
-            ),
-            text(MixRules::timecode(shown)).width(48).align_x(Alignment::End),
-            position,
-            text(MixRules::timecode(duration)).width(48).style(style::secondary_text),
-            divider(),
-            self.volume_control(),
-            divider(),
-            icons::button(
-                icons::TURTLE,
-                t("Slower (Ctrl/⌘ [)"),
-                (enabled && rate > PlaybackSpeed::MIN).then_some(MixerMessage::Slower)
-            ),
-            pick_list(speeds, Some(SpeedChoice(rate)), MixerMessage::Speed)
-                .text_size(size::CALLOUT)
-                .width(76)
-                .style(style::menu),
-            icons::button(
-                icons::RABBIT,
-                t("Faster (Ctrl/⌘ ])"),
-                (enabled && rate < PlaybackSpeed::MAX).then_some(MixerMessage::Faster)
-            ),
-            icons::button(
-                icons::RESET,
-                t("Back to normal speed (Ctrl/⌘ 0)"),
-                (enabled && rate != PlaybackSpeed::NORMAL).then_some(MixerMessage::NormalSpeed)
-            ),
-            divider(),
-            self.tempo_button(),
-        ]
-        .spacing(space::SM)
-        .align_y(Alignment::Center)
-        .height(PLAY_SIZE + space::XS);
-        let bar = if zoom {
-            bar.push(divider())
-                .push(icons::button(
-                    icons::ZOOM_OUT,
-                    t("Zoom out (Ctrl/⌘ −)"),
-                    (enabled && self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut),
-                ))
-                .push(icons::button(
-                    icons::ZOOM_IN,
-                    t("Zoom in (Ctrl/⌘ +)"),
-                    (enabled && self.timeline.zoom() < TimelineWindow::MAX_ZOOM).then_some(MixerMessage::ZoomIn),
-                ))
-        } else {
-            bar
-        };
-        let mut content = column![bar].spacing(space::XS);
+        let bar =
+            responsive(move |available| self.transport_controls(BarForm::fit(available.width + 2.0 * space::LG, zoom)));
+        let mut content = column![container(bar).height(PLAY_SIZE + space::XS)].spacing(space::XS);
         if let Some(error) = self.player.error() {
             content = content.push(
                 text(format!("⚠ {}", crate::i18n::t_str(&error))).size(size::CALLOUT).style(style::secondary_text),
@@ -916,14 +980,183 @@ impl Mixer {
         container(content).padding([space::SM, space::LG]).width(Length::Fill).style(style::bar).into()
     }
 
+    fn transport_controls(&self, form: BarForm) -> Element<'_, MixerMessage> {
+        let enabled = self.player.has_tracks();
+        let duration = self.duration();
+        let shown = self.scrub.unwrap_or(self.state.position);
+        let on = |message: MixerMessage| enabled.then_some(message);
+        let rate = self.player.rate();
+        let position = slider(0.0..=duration.max(0.01), shown, MixerMessage::PositionSlid)
+            .style(style::slider)
+            .step(0.05)
+            .on_release(MixerMessage::PositionReleased);
+        let speeds: Vec<SpeedChoice> = SPEEDS.into_iter().map(SpeedChoice).collect();
+        let divider = || container(rule::vertical(1)).height(24);
+        let mut bar = row![
+            icons::button(icons::SKIP_BACK, t("Go to start (Ctrl/⌘ ←)"), on(MixerMessage::ReturnToStart)),
+            icons::play(
+                self.state.is_playing,
+                PLAY_SIZE,
+                if self.state.is_playing { t("Pause (Space)") } else { t("Play (Space)") },
+                icons::TipPosition::Bottom,
+                on(MixerMessage::TogglePlayback)
+            ),
+            icons::toggle(
+                icons::REPEAT,
+                if self.loop_tip.is_empty() { t("Loop (Ctrl/⌘ L)") } else { &self.loop_tip },
+                self.player.is_looping(),
+                on(MixerMessage::ToggleLoop)
+            ),
+            text(MixRules::timecode(shown)).width(TIME_WIDTH).align_x(Alignment::End),
+            position,
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center)
+        .height(PLAY_SIZE + space::XS);
+        if form.length {
+            bar = bar.push(text(MixRules::timecode(duration)).width(TIME_WIDTH).style(style::secondary_text));
+        }
+        bar = bar
+            .push(self.count_in(form.count_label))
+            .push(divider())
+            .push(self.volume_control(form.long_volume))
+            .push(divider());
+        let speed = pick_list(speeds, Some(SpeedChoice(rate)), MixerMessage::Speed)
+            .text_size(size::CALLOUT)
+            .width(SPEED_WIDTH)
+            .style(style::menu);
+        bar = if form.speed_buttons {
+            bar.push(icons::button(
+                icons::TURTLE,
+                t("Slower (Ctrl/⌘ [)"),
+                (enabled && rate > PlaybackSpeed::MIN).then_some(MixerMessage::Slower),
+            ))
+            .push(speed)
+            .push(icons::button(
+                icons::RABBIT,
+                t("Faster (Ctrl/⌘ ])"),
+                (enabled && rate < PlaybackSpeed::MAX).then_some(MixerMessage::Faster),
+            ))
+            .push(icons::button(
+                icons::RESET,
+                t("Back to normal speed (Ctrl/⌘ 0)"),
+                (enabled && rate != PlaybackSpeed::NORMAL).then_some(MixerMessage::NormalSpeed),
+            ))
+        } else {
+            bar.push(speed)
+        };
+        bar = bar.push(divider()).push(self.tempo_button());
+        if form.zoom {
+            bar = bar
+                .push(divider())
+                .push(icons::button(
+                    icons::ZOOM_OUT,
+                    t("Zoom out (Ctrl/⌘ −)"),
+                    (enabled && self.timeline.zoom() > 1.0).then_some(MixerMessage::ZoomOut),
+                ))
+                .push(icons::button(
+                    icons::ZOOM_IN,
+                    t("Zoom in (Ctrl/⌘ +)"),
+                    (enabled && self.timeline.zoom() < TimelineWindow::MAX_ZOOM).then_some(MixerMessage::ZoomIn),
+                ));
+        }
+        bar.into()
+    }
+
+    /// The count before the song: its checkbox, or an icon like Loop's in a narrow window, then the button of
+    /// its menu.
+    fn count_in(&self, label: bool) -> Element<'_, MixerMessage> {
+        let enabled = self.player.has_tracks();
+        let on = self.player.count_in_on();
+        let tip = t("Count 4, 3, 2, 1 before the song starts (Ctrl/⌘ Alt Shift B)");
+        let switch = if !label {
+            icons::toggle(icons::CLOCK, tip, on, enabled.then_some(MixerMessage::ToggleCountIn))
+        } else {
+            icons::tip_over(
+                checkbox(on)
+                    .label(t("Count-In"))
+                    .text_wrapping(text::Wrapping::None)
+                    .on_toggle_maybe(enabled.then_some(MixerMessage::CountInOn)),
+                tip,
+                icons::TipPosition::Bottom,
+            )
+        };
+        let open = self.count_in_open;
+        let menu = button(icons::icon(icons::CHEVRON_DOWN, 14.0))
+            .style(move |theme: &iced::Theme, status| {
+                let mut style = style::toolbar(theme, status);
+                if open {
+                    style.background = Some(theme.extended_palette().background.strong.color.scale_alpha(0.6).into());
+                }
+                style
+            })
+            .padding([5.0, space::XS])
+            .on_press_maybe(enabled.then_some(MixerMessage::CountInMenu(!open)));
+        row![switch, icons::tip_over(menu, t("Count-In Options"), icons::TipPosition::Bottom)]
+            .spacing(space::XS)
+            .align_y(Alignment::Center)
+            .into()
+    }
+
+    /// The menu beside the checkbox: how many bars are counted, and how loud.
+    pub fn count_in_menu(&self) -> Element<'_, MixerMessage> {
+        let title = |label: &'static str| {
+            container(text(label).size(size::CALLOUT).style(style::secondary_text)).padding([space::XS, space::SM])
+        };
+        let item = |label: String, chosen: bool, message: MixerMessage| {
+            let line = row![
+                icons::icon(if chosen { icons::CHECK } else { ' ' }, 14.0),
+                text(label).size(size::CALLOUT).wrapping(text::Wrapping::None)
+            ]
+            .spacing(space::SM)
+            .align_y(Alignment::Center);
+            button(line)
+                .width(Length::Fill)
+                .padding([space::XS, space::SM])
+                .style(crate::menu::item_style)
+                .on_press(MixerMessage::CountInChoose(Box::new(message)))
+        };
+        let mut list = column![title(t("Count-In Length"))].width(COUNT_IN_MENU_WIDTH).spacing(2);
+        for bars in CountIn::BAR_CHOICES {
+            let chosen = self.player.count_in_bars() == bars;
+            list = list.push(item(bars_label(bars).to_owned(), chosen, MixerMessage::CountInBars(bars)));
+        }
+        list =
+            list.push(container(rule::horizontal(1)).padding([space::XS, space::SM])).push(title(t("Count-In Volume")));
+        // The slider under the tempo has the volumes between: the nearest one is checked.
+        let volume = self.player.count_in_volume();
+        let nearest =
+            CountIn::VOLUME_CHOICES.into_iter().min_by(|a, b| (a - volume).abs().total_cmp(&(b - volume).abs()));
+        for choice in CountIn::VOLUME_CHOICES {
+            let label = crate::tr!("{percent}%", percent = format!("{:.0}", choice * 100.0));
+            list = list.push(item(label, nearest == Some(choice), MixerMessage::CountInVolume(choice)));
+        }
+        container(list).padding(space::XS).style(style::popover).into()
+    }
+
+    /// The number counted now, large, to put over the page; `None` when it isn't counting. It takes no click.
+    pub fn count_number(&self) -> Option<Element<'_, MixerMessage>> {
+        let number = self.state.count?;
+        let circle = container(text(number.to_string()).size(136).line_height(1.0).font(style::bold()).style(
+            move |theme: &iced::Theme| text::Style {
+                color: Some(if number == 1 { style::accent_text(theme) } else { theme.palette().text }),
+            },
+        ))
+        .center(COUNT_NUMBER_SIZE)
+        .style(style::count_number);
+        Some(container(circle).center(Length::Fill).into())
+    }
+
     /// The song's tempo ("120 BPM"), in the accent color when the person set it: a click opens the tempo panel.
     fn tempo_button(&self) -> Element<'_, MixerMessage> {
         let label: Element<'_, MixerMessage> = match self.tempo() {
-            Some(tempo) => text(format!("{} BPM", TempoRules::label(tempo))).into(),
+            Some(tempo) => text(format!("{} BPM", TempoRules::label(tempo))).wrapping(text::Wrapping::None).into(),
             None if self.tempo.status.finding => text("… BPM").style(style::secondary_text).into(),
             None => text("– BPM").into(),
         };
         let set = self.tempo_is_set();
+        // Always as wide, whatever the tempo: the bar doesn't move, and the count-in's menu opens under its button.
+        let label = container(label).width(TEMPO_LABEL_WIDTH);
         let content = row![icons::icon(icons::METRONOME, 16.0), label].spacing(space::XS).align_y(Alignment::Center);
         let button = button(content)
             .style(move |theme: &iced::Theme, status| {
@@ -1054,14 +1287,48 @@ impl Mixer {
                 icons::TipPosition::Bottom,
             )
         };
-        panel = panel.push(footer);
+        panel = panel.push(footer).push(rule::horizontal(1)).push(self.count_in_panel());
         container(panel.width(TEMPO_PANEL_WIDTH - 2.0 * space::MD)).padding(space::MD).style(style::popover).into()
     }
 
-    /// The speaker and the master volume.
-    pub fn volume_control(&self) -> Element<'_, MixerMessage> {
+    /// The count-in in the tempo panel: its checkbox, one bar or two, its volume.
+    fn count_in_panel(&self) -> Element<'_, MixerMessage> {
+        let on = self.player.count_in_on();
+        let mut bars = row![];
+        for count in CountIn::BAR_CHOICES {
+            let chosen = self.player.count_in_bars() == count;
+            bars = bars.push(
+                button(text(bars_label(count)).size(size::CALLOUT).width(Length::Fill).align_x(Alignment::Center))
+                    .style(style::segment(chosen, count == 1, count == 2))
+                    .padding([space::XS, space::SM])
+                    .width(Length::Fill)
+                    .on_press_maybe(on.then_some(MixerMessage::CountInBars(count))),
+            );
+        }
+        let volume = self.player.count_in_volume();
+        let controls = row![
+            icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
+                .style(style::secondary_text),
+            icons::tip_over(
+                slider(0.0..=1.0, volume, MixerMessage::CountInVolume).style(style::slider).step(0.01),
+                t("Count-In Volume"),
+                icons::TipPosition::Bottom
+            ),
+        ]
+        .spacing(space::SM)
+        .align_y(Alignment::Center);
+        let mut panel =
+            column![checkbox(on).label(t("Count-In")).on_toggle(MixerMessage::CountInOn)].spacing(space::MD);
+        if on {
+            panel = panel.push(bars).push(controls);
+        }
+        panel.into()
+    }
+
+    /// The speaker and the master volume, with its percentage when there is room.
+    pub fn volume_control(&self, long: bool) -> Element<'_, MixerMessage> {
         let volume = self.player.master_volume();
-        row![
+        let controls = row![
             icons::icon(if volume > 0.0 { icons::VOLUME } else { icons::VOLUME_OFF }, 16.0)
                 .style(style::secondary_text),
             tooltip(
@@ -1070,7 +1337,7 @@ impl Mixer {
                     slider(0.0..=MixRules::MAX_MASTER_VOLUME, volume, MixerMessage::MasterVolume)
                         .style(style::slider)
                         .step(0.01)
-                        .width(96),
+                        .width(if long { MASTER_SLIDER_WIDTH } else { SHORT_MASTER_SLIDER_WIDTH }),
                     MixerMessage::MasterVolume(1.0),
                 )
                 .mark((1.0 / MixRules::MAX_MASTER_VOLUME) as f32),
@@ -1083,16 +1350,22 @@ impl Mixer {
                 .style(style::tooltip),
                 tooltip::Position::Bottom,
             ),
-            text(crate::tr!("{percent}%", percent = format!("{:.0}", volume * 100.0)))
-                .size(size::CALLOUT)
-                // Always one line, "200 %" in French included.
-                .wrapping(text::Wrapping::None)
-                .width(44)
-                .style(style::secondary_text),
         ]
         .spacing(space::SM)
-        .align_y(Alignment::Center)
-        .into()
+        .align_y(Alignment::Center);
+        if !long {
+            return controls.into();
+        }
+        controls
+            .push(
+                text(crate::tr!("{percent}%", percent = format!("{:.0}", volume * 100.0)))
+                    .size(size::CALLOUT)
+                    // Always one line, "200 %" in French included.
+                    .wrapping(text::Wrapping::None)
+                    .width(MASTER_LABEL_WIDTH)
+                    .style(style::secondary_text),
+            )
+            .into()
     }
 
     /// Every track with its switch, S, and volume, small enough for a popover: the mixer of the Lyrics page.
@@ -1478,4 +1751,23 @@ fn solo_button(on: bool, kinds: Vec<StemKind>) -> Element<'static, MixerMessage>
         tooltip::Position::Top,
     )
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_gives_way_in_steps_and_keeps_its_slider() {
+        // The first window, 1440 wide with the library: the count-in keeps its label.
+        let first = BarForm::fit(978.0, true);
+        assert!(first.count_label && first.speed_buttons && !first.long_volume);
+        assert!(BarForm::fit(1300.0, true).long_volume);
+        assert!(!BarForm::fit(900.0, true).count_label);
+        for width in (640..1600).map(|width| width as f32) {
+            for zoom in [false, true] {
+                assert!(BarForm::fit(width, zoom).slider_width(width) >= 40.0, "{width}");
+            }
+        }
+    }
 }

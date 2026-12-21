@@ -26,14 +26,16 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
 - `crates/separatron-audio/` audio, port of the Swift app's `Audio/MultitrackPlayer.swift` and `Exporter.swift`:
   `decode.rs` (`TrackReader`, symphonia, stereo f32, sample-accurate seek), `mix.rs` (gain and pan, atomics the
   audio thread reads), `render.rs` (`Renderer`: mixes the tracks (the loop region wraps there, no gap), then the metronome's clicks after
-  the time stretch, so they stay sharp at any speed; the time stretch when the speed isn't
+  the time stretch, so they stay sharp at any speed; before the song, the count (`core::CountIn`, `start_count`): its silence and
+  its clicks are frames of the same stream, so the song starts on the exact sample; the time stretch when the speed isn't
   100 %; no device, shared by the player, the export and the tests), `stretch.rs` (Signalsmith Stretch, MIT,
   headers in `vendor/`, C interface in `csrc/stretch.cpp`, built with `cc`: no bindgen, no libclang),
   `daw_export.rs` (`DawExporter`: an Audacity project, one SQLite file, or a SoundCraft session, a folder with its
   tracks in 32-bit float WAV; the documents from `core::daw_project`),
   `level.rs` (`LevelTap`: the highest sample per channel since the screen looked, atomics; `Limiter`: keeps the output under full scale, the master volume goes to 200 %), `player.rs` (`Player`: cpal output, an audio thread renders ahead into an rtrb ring buffer, at least 100 ms
   and four of the device's blocks or two and a half of its largest request, the callback only copies and applies
-  the master volume; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
+  the master volume; only `toggle_playback` counts before the song, not seeks, loop returns or `play`, a pause calls the count off,
+  a seek or a new speed starts it again, and `PlayerState::count` is the number heard now, the device's delay taken off; on Linux cpal's PulseAudio host first (pure Rust, PipeWire's pipewire-pulse, the browsers'
   path), ALSA without a server, both asked for 40 ms blocks: ALSA's default through PipeWire, two small blocks,
   was choppy in a VM; `SEPARATRON_AUDIO_DEBUG=1` prints the output opened), `export.rs` (`Exporter`: WAV 24-bit with hound, FLAC
   and AAC through the engine's FFmpeg), `resample.rs` (linear, only for a file or device at another rate).
@@ -45,7 +47,10 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
   wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
   `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
-  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop),
+  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop; the count before the song, Ctrl+Alt+Shift+B, its checkbox right of the position
+  slider, an icon when the bar is narrow, its length and volume in the menu beside it, `count_in_menu`, and in the tempo
+  panel, kept in the settings; `mixer::BarForm` chooses what the bar shows in its width and places that menu and the tempo panel, keep its widths as the widgets'; `count_number` is the
+  large number over the page; `SEPARATRON_SHOW=count-in-menu`, `tempo` or `count-in`, in silence, opens them),
   `chord_diagrams.rs` (View > Show Chord Diagrams, Ctrl+Shift+G, or its checkbox: the guitar chord
   diagrams under the lanes, only with the chords shown, the chord playing in the middle, the others fading; the top edge dragged sets the height,
   both in the settings; `core::guitar_chords` has the shapes, `guitar_chords.txt` from chords-db (MIT,
@@ -60,7 +65,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   to move, Ctrl/⌘-scroll to zoom), `chord_lane.rs` (canvas chord boxes, lined up with the waveforms when the
   names fit, else their own scale; click a chord to go there), `lyrics_view.rs` (Lyrics page: the transport bar on top, as over the tracks, without zoom; chords above the
   words, sung words lit, follows the song, click a line to go there; the bar under it: the track controls' button and the chords; Ctrl+1/Ctrl+2 switch Tracks
-  and Lyrics, Ctrl+Shift+K shows the chords; the toolbar's Capo menu and Ctrl+Alt+↑/↓/0 put a capo on the song, `Song.capo`, and every view shows `ChordRules::shapes`, while `chords.json` stays as it sounds), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
+  and Lyrics, Ctrl+Shift+K shows the chords; the toolbar's Capo menu and Ctrl+Alt+↑/↓/0 put a capo on the song, `Song.capo`, -4 to 11 (`ChordRules::CAPO_FRETS`; below 0 a guitar tuned lower), and every view shows `ChordRules::shapes`, while `chords.json` stays as it sounds), `lyrics_editor.rs` (Edit on the Lyrics page, Ctrl+Alt+E: chords
   as chips over the words, a chord opens under its line to rename, move with ← →, or delete, and is dragged to
   any letter, after a line or before the first one; a click on a line types in it, the caret where it was clicked,
   with Return to cut and Backspace to join; the lines are one widget, `editor_lines.rs` (`iced::advanced`: words
@@ -85,7 +90,8 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   writes two to open, `soffice --headless --convert-to pdf` renders them), `help.rs` (Help > Separatron Help, F1: `help/en.md`
   and `help/fr.md`, `# ` `## ` `- ` `**bold**` `[link](url)`; Help > Keyboard Shortcuts, Ctrl+/: the menus' own items
   and shortcuts; keep the help in step with the Mac app's `HelpView.swift`; Help > What’s New in Separatron: `whats_new/en.md` and `fr.md`,
-  rewritten for each version from `docs/release-notes/`, opened by itself at the first launch of a newer version
+  rewritten for each version from `docs/release-notes/` (a patch version keeps the text of the versions before it in the same x.y: 1.4.2 lists
+  what's new in 1.4.2, then 1.4.1, then 1.4.0, the newest first, always, Thierry's rule; a new x.y starts afresh), opened by itself at the first launch of a newer version
   (`core::WhatsNewRules`, `whats_new_seen` in the settings; never with `SEPARATRON_LIBRARY`) and with the hidden Ctrl+Alt+Shift+N; Help > About Separatron: icon, version, and the Buy Me a Coffee button
   (`help::coffee_button`, `icon/buy_me_a_coffee.svg`, `style::coffee`), also on top of What’s New; on a Mac only, `help::fretbinder_link`, the same developer's app, as in the Swift app), `dialogs.rs` (import sheet, confirmations, add songs, banner), `files.rs`
   (import copies, deleted song folders set aside in `<root>/deleted/` until Undo or the next deletion, then the

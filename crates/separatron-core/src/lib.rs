@@ -12,6 +12,7 @@
 pub mod chord_grid;
 pub mod chord_grid_pdf;
 pub mod chords;
+pub mod count_in;
 pub mod daw_project;
 pub mod download;
 pub mod export;
@@ -40,6 +41,7 @@ pub use chord_grid::{
 };
 pub use chord_grid_pdf::{ChordGridPdf, ChordGridPdfPiece};
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
+pub use count_in::{CountIn, CountInClick};
 pub use daw_project::{
     AudacityBlock, AudacityChannel, AudacityDocument, AudacityFormat, AudacityVersion, BinaryXml, DawLabel, DawProject,
     DawTrack, SoundCraftSession, SoundCraftSource,

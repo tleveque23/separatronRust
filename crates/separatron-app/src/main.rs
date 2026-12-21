@@ -539,6 +539,7 @@ impl App {
             app.settings.metronome_volume,
             separatron_core::MetronomeSound::from_raw(&app.settings.metronome_sound).unwrap_or_default(),
         );
+        app.mixer.set_count_in(app.settings.count_in_on, app.settings.count_in_bars, app.settings.count_in_volume);
         app.reload();
         app.read_models();
         app.whats_new_at_launch();
@@ -568,6 +569,18 @@ impl App {
         }
         if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
             let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
+        }
+        // `count-in-menu` and `tempo` open those; `count-in` plays, counting, in silence.
+        let shown: &[MixerMessage] = match std::env::var("SEPARATRON_SHOW").as_deref() {
+            Ok("count-in-menu") => &[MixerMessage::CountInMenu(true)],
+            Ok("tempo") => &[MixerMessage::ToggleTempo],
+            Ok("count-in") => {
+                &[MixerMessage::MasterVolume(0.0), MixerMessage::CountInOn(true), MixerMessage::TogglePlayback]
+            }
+            _ => &[],
+        };
+        for message in shown {
+            let _ = self.mixer.update(message.clone(), &self.library);
         }
         task
     }
@@ -620,6 +633,9 @@ impl App {
         settings.metronome_on = self.mixer.metronome_on();
         settings.metronome_volume = self.mixer.metronome_volume();
         settings.metronome_sound = self.mixer.metronome_sound().raw_value().to_owned();
+        settings.count_in_on = self.mixer.count_in_on();
+        settings.count_in_bars = self.mixer.count_in_bars();
+        settings.count_in_volume = self.mixer.count_in_volume();
         // Settings > General and Engine change `self.settings` itself: compared with the file's.
         if settings != self.saved_settings || !self.settings_file.exists() && settings != Settings::default() {
             settings.save(&self.settings_file);
@@ -1396,13 +1412,15 @@ impl App {
                 || self.grid.menu.is_some()
                 || self.list_menu.is_some()
                 || self.show_track_controls
-                || self.mixer.tempo_open)
+                || self.mixer.tempo_open
+                || self.mixer.count_in_open)
         {
             self.toolbar_menu = None;
             self.grid.menu = None;
             self.list_menu = None;
             self.show_track_controls = false;
             self.mixer.tempo_open = false;
+            self.mixer.count_in_open = false;
             return Task::none();
         }
         // Help, over everything but a menu.
@@ -1466,6 +1484,9 @@ impl App {
                 }
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
                 Key::Character("p" | "P") => song.filter(|id| self.can_export_grid_pdf(*id)).map(Message::OpenGridPdf),
+                Key::Character("b" | "B") if modifiers.shift() => {
+                    self.mixer.has_tracks().then_some(Message::Mixer(MixerMessage::ToggleCountIn))
+                }
                 Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
                     Some(Message::Mixer(MixerMessage::FindTempo))
                 }

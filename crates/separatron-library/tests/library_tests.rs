@@ -326,8 +326,11 @@ fn the_capo_is_kept_with_the_song_and_stays_on_the_neck() {
     assert_eq!(library.song(id).unwrap().unwrap().capo, 3);
     library.set_capo(id, 40).unwrap();
     assert_eq!(library.song(id).unwrap().unwrap().capo, 11);
-    library.set_capo(id, -2).unwrap();
-    assert_eq!(library.song(id).unwrap().unwrap().capo, 0);
+    // Below 0, a guitar tuned lower.
+    library.set_capo(id, -4).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, -4);
+    library.set_capo(id, -9).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, -4);
 }
 
 #[test]
@@ -368,4 +371,81 @@ fn a_library_from_before_the_capo_opens_with_no_capo_on_its_songs() {
     assert_eq!((songs[0].title.as_str(), songs[0].capo, songs[0].bpm), ("Vieux", 0, None));
     drop(library);
     assert_eq!(schema::version(&Connection::open(&file).unwrap()).unwrap(), SCHEMA_VERSION);
+}
+
+/// The database as 1.4.0 wrote it (version 3), where the capo stopped at 0.
+const VERSION_3: &str = "
+    CREATE TABLE song (
+        id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, source_file_name TEXT NOT NULL DEFAULT '',
+        source_extension TEXT NOT NULL DEFAULT '', duration REAL NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'notSeparated', preset TEXT, last_error TEXT, processing_seconds REAL
+    ) STRICT;
+    CREATE TABLE stem (
+        song_id TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+        volume REAL NOT NULL DEFAULT 1, pan REAL NOT NULL DEFAULT 0, is_muted INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (song_id, kind)
+    ) STRICT;
+    CREATE TABLE playlist (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL) STRICT;
+    CREATE TABLE playlist_song (
+        playlist_id TEXT NOT NULL REFERENCES playlist(id) ON DELETE CASCADE,
+        song_id TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+        PRIMARY KEY (playlist_id, song_id)
+    ) STRICT;
+    CREATE INDEX playlist_song_by_song ON playlist_song(song_id);
+    ALTER TABLE song ADD COLUMN capo INTEGER NOT NULL DEFAULT 0 CHECK (capo BETWEEN 0 AND 11);
+    ALTER TABLE song ADD COLUMN bpm REAL CHECK (bpm IS NULL OR bpm BETWEEN 30 AND 300);
+    INSERT INTO song (id, title, artist, notes, created_at, source_file_name, source_extension, duration, state,
+                      preset, processing_seconds, capo, bpm)
+        VALUES ('0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'Vieux', 'Moi', 'Note', 1.5, 'vieux.mp3', 'mp3', 61.0,
+                'separated', 'standard', 12.0, 3, 92.5),
+               ('1F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'Autre', '', '', 2.0, '', '', 0, 'notSeparated',
+                NULL, NULL, 0, NULL);
+    INSERT INTO stem VALUES ('0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'vocals', 0.5, -0.25, 1),
+                            ('0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'bass', 1, 0, 0);
+    INSERT INTO playlist VALUES ('2F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 'Liste', 3.0);
+    INSERT INTO playlist_song VALUES ('2F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', '0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 0),
+                                     ('2F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', '1F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F', 1);
+    PRAGMA user_version = 3;";
+
+#[test]
+fn a_library_from_before_the_negative_capo_keeps_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("v3.sqlite");
+    Connection::open(&file).unwrap().execute_batch(VERSION_3).unwrap();
+    let library = Library::open(&LibraryLocation::for_database(&file)).unwrap();
+    let id = uuid::Uuid::parse_str("0F6B4D8E-2C1A-4B7E-9D3F-5A6C7B8D9E0F").unwrap();
+    let song = library.song(id).unwrap().unwrap();
+    assert_eq!((song.title.as_str(), song.artist.as_str(), song.notes.as_str()), ("Vieux", "Moi", "Note"));
+    assert_eq!((song.created_at, song.duration, song.processing_seconds), (1.5, 61.0, Some(12.0)));
+    assert_eq!((song.source_file_name.as_str(), song.source_extension.as_str()), ("vieux.mp3", "mp3"));
+    assert_eq!((song.state, song.preset), (SeparationState::Separated, Some(SeparationPreset::Standard)));
+    assert_eq!((song.capo, song.bpm), (3, Some(92.5)));
+    let stems = library.stems(id).unwrap();
+    assert_eq!(stems.len(), 2);
+    let vocals = stems.iter().find(|stem| stem.kind_raw == "vocals").unwrap();
+    assert_eq!((vocals.volume, vocals.pan, vocals.is_muted), (0.5, -0.25, true));
+    let playlists = library.playlists().unwrap();
+    assert_eq!(playlists.len(), 1);
+    let titles: Vec<String> =
+        library.playlist_songs(playlists[0].id).unwrap().into_iter().map(|song| song.title).collect();
+    assert_eq!(titles, ["Vieux", "Autre"]);
+    library.set_capo(id, -4).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().capo, -4);
+    drop(library);
+
+    let connection = Connection::open(&file).unwrap();
+    assert_eq!(schema::version(&connection).unwrap(), SCHEMA_VERSION);
+    let count = |sql: &str| connection.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_list('stem') WHERE \"table\" = 'song'"), 1);
+    assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'playlist_song_by_song'"), 1);
+    // The limits still hold in the file itself.
+    for wrong in ["capo = -5", "capo = 12", "capo = NULL", "bpm = 900"] {
+        assert!(connection.execute(&format!("UPDATE song SET {wrong}"), []).is_err(), "{wrong}");
+    }
+    // Deleting a song still takes its tracks and its place in the playlist.
+    connection.pragma_update(None, "foreign_keys", true).unwrap();
+    connection.execute("DELETE FROM song WHERE title = 'Vieux'", []).unwrap();
+    assert_eq!((count("SELECT count(*) FROM stem"), count("SELECT count(*) FROM playlist_song")), (0, 1));
 }
