@@ -103,6 +103,16 @@ artist, the capo and the tempo go on top, and each part keeps its rows together 
 
 <img alt="Export Chord Grid as PDF on Fast Car: the options at the left (columns, font size, margins, paper) and the preview of the page at the right, the grid with its parts" src="docs/screenshots/chord-grid-pdf-dark.png">
 
+## Export to Audacity or SoundCraft
+
+Export (Ctrl+E) also makes a project for your audio editor. Choose **Audacity** for one project file: .aup3, which
+Audacity 3 and 4 open, or .aup4, Audacity 4's own. Choose **SoundCraft** for a session in a new folder, with the tracks
+in 32-bit WAV beside it. Pick the tracks; each one keeps the mixer's volume and pan, the muted ones stay muted, and the
+chords (as shapes with a capo) and the lyrics come along as label tracks in Audacity or markers in SoundCraft. The tempo
+goes with them.
+
+<img alt="The Export window over Fast Car with Audacity chosen: the version of the project, the tracks to export, and the chords and lyrics as label tracks" src="docs/screenshots/export-daw-dark.png">
+
 ## Lyrics and chords
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
@@ -468,6 +478,16 @@ bas, Lettre ou A4. Le titre, l'artiste, le capo et le tempo sont en haut, et cha
 dans une colonne quand elles y tiennent.
 
 <img alt="Exporter la grille d'accords en PDF sur Fast Car : les options à gauche (colonnes, taille du texte, marges, papier) et l'aperçu de la page à droite, la grille avec ses parties" src="docs/screenshots/fr/chord-grid-pdf-dark.png">
+
+## Exporter vers Audacity ou SoundCraft
+
+Exporter (Ctrl+E) fait aussi un projet pour votre logiciel audio. Choisissez **Audacity** pour un seul fichier de
+projet : .aup3, qu'Audacity 3 et 4 ouvrent, ou .aup4, le format d'Audacity 4. Choisissez **SoundCraft** pour une session
+dans un nouveau dossier, avec les pistes en WAV 32 bits à côté. Choisissez les pistes ; chacune garde le volume et le
+panoramique du mélangeur, les pistes coupées restent coupées, et les accords (en formes avec un capo) et les paroles
+suivent en pistes d'étiquettes dans Audacity ou en marqueurs dans SoundCraft. Le tempo suit aussi.
+
+<img alt="La fenêtre Exporter sur Fast Car avec Audacity choisi : la version du projet, les pistes à exporter, et les accords et les paroles en pistes d'étiquettes" src="docs/screenshots/fr/export-daw-dark.png">
 
 ## Paroles et accords
 
