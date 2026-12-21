@@ -41,7 +41,7 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 ## Chord grid
 
 - **Chord Grid** in the toolbar (**View > Chord Grid**, Ctrl+3) shows the chords in a grid: a box per beat, a line between bars, four bars in a row. A chord is written where it starts; **N.C.** means no chord. The beats are the metronome's, so a tempo you set moves the grid too, and with a capo it shows the shapes you play.
-- The beat playing is lit and the grid follows the song. Click a beat to play from there, drag over beats to loop them, and double-click a chord to change it.
+- The beat playing is lit and the grid follows the song. Click a beat to play from there, drag over beats to loop them, and double-click a chord to change it, or an empty box to add a chord there. Right-click a box to change, add, or remove its chord.
 - The parts of the song (Intro, Verse, Chorus…) are guessed from the lyrics (the words sung again and again make the chorus) and from the chords heard again; verses in a row make one verse.
 - Right-click a bar to **Split Section Here**, change the section's kind, rename it, or **Merge** it with the previous or the next one. Click a section's label for its panel (kind, name, merge, split at the bar playing), and drag the label to move where the section starts. The same actions are in **Song**.
 - **Edit > Undo Section Change** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z) undo and redo every change. **Guess Sections Again…** asks first, then forgets your changes.

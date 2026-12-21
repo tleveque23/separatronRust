@@ -19,8 +19,8 @@ use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Program};
 use iced::widget::{Column, button, center, column, container, mouse_area, opaque, rule, scrollable, stack, text};
 use iced::{Element, Length, Point, Radians, Rectangle, Renderer, Size, Theme, Vector};
 use separatron_core::{
-    Beat, ChordDiagramStrip, ChordGridBar, ChordGridGeometry, ChordGridMetrics, ChordGridRules, ChordSpan, LoopRegion,
-    LyricLine, SectionKind, SectionRules, SongFolder, SongSection,
+    Beat, ChordGridBar, ChordGridGeometry, ChordGridMetrics, ChordGridRules, ChordSpan, LoopRegion, LyricLine,
+    SectionKind, SectionRules, SongFolder, SongSection,
 };
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
@@ -81,6 +81,8 @@ pub struct SectionMenu {
     pub at: Option<Point>,
     /// The section whose label was clicked: its panel, not the bar's menu.
     pub panel: Option<usize>,
+    /// The beat right-clicked, for its chord's items.
+    pub beat: Option<usize>,
 }
 
 /// The sections before a change: the person's, or `None` for the guessed ones.
@@ -114,8 +116,11 @@ pub struct GridState {
 pub enum GridMessage {
     Seek(f64),
     Loop(f64, f64),
-    /// A double click on a beat: Change Chord on the chord playing then.
-    ChangeChord(f64),
+    /// A double click on a beat, or Change Chord… or Add Chord… in its menu: the chord written there changed,
+    /// or one added.
+    ChordAt(usize),
+    /// Remove Chord: the chord written on this beat goes.
+    RemoveChord(usize),
     OpenMenu(SectionMenu),
     /// Song > Sections…: the menu on the bar playing.
     OpenMenuHere,
@@ -326,9 +331,27 @@ impl App {
             GridMessage::Loop(start, end) => {
                 return self.handle(Message::Mixer(MixerMessage::SetLoop(start, end)));
             }
-            GridMessage::ChangeChord(time) => {
-                let index = ChordDiagramStrip::playing(time + 0.001, &self.texts.diagram_chords);
-                return self.handle(Message::Picker(PickerMessage::Open(Some(index))));
+            GridMessage::ChordAt(beat) => {
+                self.grid.menu = None;
+                let Some(time) = data.beats.get(beat).map(|beat| beat.time) else { return iced::Task::none() };
+                let written = self.chord_written_on(beat);
+                let index = written.as_ref().and_then(|span| {
+                    self.texts.diagram_chords.iter().position(|shown| (shown.start - span.start).abs() < 1e-6)
+                });
+                let message = match index {
+                    Some(index) => PickerMessage::Open(Some(index)),
+                    None => {
+                        let length = data.beats.get(beat + 1).map_or(1.0, |next| next.time - time);
+                        PickerMessage::Add { at: written.map_or(time, |span| span.start), length }
+                    }
+                };
+                return self.handle(Message::Picker(message));
+            }
+            GridMessage::RemoveChord(beat) => {
+                self.grid.menu = None;
+                if let Some(span) = self.chord_written_on(beat) {
+                    self.remove_chord(span.start);
+                }
             }
             GridMessage::OpenMenu(menu) => {
                 if let Some(index) = menu.panel {
@@ -340,7 +363,7 @@ impl App {
             GridMessage::OpenMenuHere => {
                 self.grid.menu = ChordGridRules::bar_at(self.mixer.position(), &data.bars)
                     .filter(|_| self.can_change_sections())
-                    .map(|bar| SectionMenu { bar, at: None, panel: None });
+                    .map(|bar| SectionMenu { bar, at: None, panel: None, beat: None });
             }
             GridMessage::CloseMenu => self.close_section_menu(),
             GridMessage::Split(bar) => {
@@ -519,6 +542,19 @@ impl App {
         }
     }
 
+    /// The chord written on a beat of the grid: of the chords starting nearest to it, the longest, as the grid
+    /// shows them.
+    fn chord_written_on(&self, beat: usize) -> Option<ChordSpan> {
+        let beats = &self.grid.data.beats;
+        let chords = self.texts.chords.as_deref()?;
+        chords
+            .iter()
+            .filter(|span| ChordGridRules::label(span).is_some())
+            .filter(|span| ChordGridRules::nearest_beat(span.start, beats) == beat)
+            .max_by(|a, b| (a.end - a.start).total_cmp(&(b.end - b.start)))
+            .cloned()
+    }
+
     /// The bar playing, in the grid.
     fn bar_playing(&self) -> Option<usize> {
         ChordGridRules::bar_at(self.mixer.position(), &self.grid.data.bars)
@@ -606,6 +642,19 @@ impl App {
                 rows = SectionKind::ALL.len() as f32 + 7.0;
             }
             None => {
+                // The chord of the cell clicked, then the bar's section.
+                let can_chord = self.can_change_chord();
+                if let Some(beat) = menu.beat {
+                    let written = self.chord_written_on(beat).is_some();
+                    let label = if written { t("Change Chord…") } else { t("Add Chord…") };
+                    items = items
+                        .push(item(label.to_owned(), can_chord.then_some(grid(GridMessage::ChordAt(beat)))))
+                        .push(item(
+                            t("Remove Chord").to_owned(),
+                            (can_chord && written).then_some(grid(GridMessage::RemoveChord(beat))),
+                        ))
+                        .push(separator());
+                }
                 let starts_here = SectionRules::starts_at_bar(menu.bar, &data.sections, &data.bars);
                 let section = self.section_of(menu.bar);
                 items = items.push(item(
@@ -646,7 +695,8 @@ impl App {
                         t("Guess Sections Again…").to_owned(),
                         data.saved.then_some(grid(GridMessage::RequestGuessAgain)),
                     ));
-                rows = if section.is_some() { SectionKind::ALL.len() as f32 + 7.0 } else { 6.0 };
+                rows = if section.is_some() { SectionKind::ALL.len() as f32 + 7.0 } else { 6.0 }
+                    + if menu.beat.is_some() { 3.0 } else { 0.0 };
             }
         }
         let card = opaque(container(items).padding(space::XS).style(style::popover));
@@ -789,7 +839,12 @@ impl Program<Message> for GridCanvas {
                         GridMessage::Move(section, target?)
                     } else {
                         let bar = geometry.bar_at(f64::from(point.x), f64::from(point.y), &self.data.bars).unwrap_or(0);
-                        GridMessage::OpenMenu(SectionMenu { bar, at: cursor.position(), panel: Some(section) })
+                        GridMessage::OpenMenu(SectionMenu {
+                            bar,
+                            at: cursor.position(),
+                            panel: Some(section),
+                            beat: None,
+                        })
                     };
                     return Some(Action::publish(grid(message)).and_capture());
                 }
@@ -804,7 +859,7 @@ impl Program<Message> for GridCanvas {
                     && clicked == beat
                     && now.duration_since(at) < DOUBLE_CLICK
                 {
-                    return Some(Action::publish(grid(GridMessage::ChangeChord(time))).and_capture());
+                    return Some(Action::publish(grid(GridMessage::ChordAt(beat))).and_capture());
                 }
                 press.last_click = Some((now, beat));
                 Some(Action::publish(grid(GridMessage::Seek(time))).and_capture())
@@ -813,7 +868,11 @@ impl Program<Message> for GridCanvas {
                 let point = cursor.position_in(bounds)?;
                 let bar = geometry.bar_at(f64::from(point.x), f64::from(point.y), &self.data.bars)?;
                 let at = cursor.position();
-                Some(Action::publish(grid(GridMessage::OpenMenu(SectionMenu { bar, at, panel: None }))).and_capture())
+                let beat = geometry.beat_at(f64::from(point.x), f64::from(point.y));
+                Some(
+                    Action::publish(grid(GridMessage::OpenMenu(SectionMenu { bar, at, panel: None, beat })))
+                        .and_capture(),
+                )
             }
             _ => None,
         }

@@ -659,4 +659,7 @@ pub static FRENCH: &[(&str, &str)] = &[
         "Les sections que vous avez changées dans ce morceau seront perdues.",
     ),
     ("Guess Again", "Deviner de nouveau"),
+    ("Add Chord", "Ajouter un accord"),
+    ("Add Chord…", "Ajouter un accord…"),
+    ("Remove Chord", "Supprimer l’accord"),
 ];
