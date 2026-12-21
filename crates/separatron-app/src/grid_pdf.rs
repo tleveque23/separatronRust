@@ -35,6 +35,8 @@ impl Default for GridPdfOptions {
 const MIDDLE: f32 = 0.36;
 /// Chord names get this much smaller, at most, to fit their cell.
 const SMALLEST_CHORD: f32 = 0.7;
+/// Section titles get this much smaller, at most, in a short label; then they are cut.
+const SMALLEST_LABEL: f32 = 0.75;
 
 /// The PDF of this grid. `bpm`: the song's tempo, printed under the title with the capo.
 pub fn make(
@@ -152,12 +154,11 @@ fn draw_piece(
         let (lx, ly, lw, lh) = place(&label.rect);
         fill(surface, rounded(lx, ly, lw, lh, radius), gray(0.85));
         let title = data.titles.get(label.section).cloned().unwrap_or_default();
-        let room = lh - size * 0.4;
-        let mut title_size = size * 0.8;
-        let wide = face.width(&title, title_size);
-        if wide > room && wide > 0.0 {
-            title_size = (title_size * room / wide).max(5.0);
-        }
+        // Smaller in a short label, as far as it stays easy to read, then cut where it ends.
+        let room = lh - 2.0 * radius;
+        let full = size * 0.8;
+        let wide = face.width(&title, full);
+        let title_size = if wide > room && wide > 0.0 { (full * room / wide).max(full * SMALLEST_LABEL) } else { full };
         let title = fitted(&title, face, title_size, room);
         let title_width = face.width(&title, title_size);
         surface.push_transform(&Transform::from_row(0.0, 1.0, -1.0, 0.0, lx + lw / 2.0, ly + lh / 2.0));
@@ -260,7 +261,7 @@ fn fitted(title: &str, face: &Face, size: f32, room: f32) -> String {
     let mut letters: Vec<char> = title.chars().collect();
     while !letters.is_empty() {
         letters.pop();
-        let cut: String = letters.iter().collect::<String>() + "…";
+        let cut = letters.iter().collect::<String>().trim_end().to_owned() + "…";
         if face.width(&cut, size) <= room {
             return cut;
         }
@@ -281,9 +282,11 @@ mod tests {
             (0..bars).map(|i| ChordSpan::new(i as f64 * 2.0, i as f64 * 2.0 + 2.0, names[i % names.len()])).collect();
         let meter = ChordGridRules::meter(&beats);
         let bars = ChordGridRules::bars(&beats, &chords, meter);
-        let kinds = [SectionKind::Intro, SectionKind::Verse, SectionKind::Chorus, SectionKind::Verse];
-        let sections: Vec<SongSection> =
-            (0..bars.len() / 8).map(|i| SongSection::new(i as f64 * 16.0, kinds[i % kinds.len()])).collect();
+        // Eight bars each, but a short Instrumental of four: its label is one row high.
+        let kinds = [SectionKind::Intro, SectionKind::Verse, SectionKind::Instrumental, SectionKind::Chorus];
+        let sections: Vec<SongSection> = (0..bars.len() / 8)
+            .map(|i| SongSection::new(i as f64 * 16.0 - if i % 4 == 3 { 8.0 } else { 0.0 }, kinds[i % kinds.len()]))
+            .collect();
         let titles = SectionRules::titles_with(&sections, |kind| kind.title().to_owned());
         GridData { beats, meter, bars, has_chords: true, sections, titles, saved: true }
     }
