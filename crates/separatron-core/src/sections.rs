@@ -91,6 +91,8 @@ impl SectionRules {
     const FEWEST_WORDS: usize = 3;
     /// Two stanzas sharing this much of their words are the same part (a chorus sung again).
     const SAME_WORDS: f64 = 0.5;
+    /// The most bars verses in a row are merged into.
+    const LONGEST_VERSE: usize = 16;
 
     // File
 
@@ -202,6 +204,51 @@ impl SectionRules {
         result
     }
 
+    /// Split Section Here: a section from `bar`, of the kind of the one it was in (Section before the first);
+    /// nothing changes on a bar a section already starts on.
+    pub fn splitting(bar: usize, sections: &[SongSection], bars: &[ChordGridBar]) -> Vec<SongSection> {
+        if bars.get(bar).is_none() || Self::starts_at_bar(bar, sections, bars) {
+            return sections.to_vec();
+        }
+        let kind =
+            Self::section_containing_bar(bar, sections, bars).map_or(SectionKind::Other, |index| sections[index].kind);
+        let mut result = sections.to_vec();
+        result.push(SongSection::new(bars[bar].start(), kind));
+        Self::sorted(result)
+    }
+
+    /// Merge with Previous: the section at `index` joins the one before, which keeps its kind and name.
+    pub fn merging_with_previous(index: usize, sections: &[SongSection]) -> Vec<SongSection> {
+        if index == 0 {
+            return sections.to_vec();
+        }
+        Self::removing(index, sections)
+    }
+
+    /// Merge with Next: the section after `index` joins it.
+    pub fn merging_with_next(index: usize, sections: &[SongSection]) -> Vec<SongSection> {
+        Self::removing(index + 1, sections)
+    }
+
+    /// The bars a section's start can be dragged to: after the start of the one before, before the start of the
+    /// one after.
+    pub fn movable_bars(index: usize, sections: &[SongSection], bars: &[ChordGridBar]) -> Option<(usize, usize)> {
+        let start_of =
+            |index: usize| sections.get(index).and_then(|section| ChordGridRules::nearest_bar(section.start, bars));
+        start_of(index)?;
+        let low = index.checked_sub(1).and_then(start_of).map_or(0, |bar| bar + 1);
+        let high = start_of(index + 1).map_or(bars.len(), |bar| bar).checked_sub(1)?;
+        (low <= high).then_some((low, high))
+    }
+
+    /// The section at `index` starts at `bar` instead, kept between its neighbors.
+    pub fn moving(index: usize, bar: usize, sections: &[SongSection], bars: &[ChordGridBar]) -> Vec<SongSection> {
+        let Some((low, high)) = Self::movable_bars(index, sections, bars) else { return sections.to_vec() };
+        let mut result = sections.to_vec();
+        result[index].start = bars[bar.clamp(low, high)].start();
+        result
+    }
+
     /// Without the section at `index`: its bars join the one before.
     pub fn removing(index: usize, sections: &[SongSection]) -> Vec<SongSection> {
         let mut result = sections.to_vec();
@@ -272,7 +319,24 @@ impl SectionRules {
                 }
             }
         }
-        let groups: Vec<usize> = (0..stanzas.len()).map(|index| root(&group, index)).collect();
+        let mut groups: Vec<usize> = (0..stanzas.len()).map(|index| root(&group, index)).collect();
+        // No words sung again: the same chords again make the same part, unless every stanza has them.
+        if groups.iter().enumerate().all(|(index, &id)| id == index) && stanzas.len() >= 3 {
+            let chords: Vec<Vec<String>> = stanzas.iter().map(|stanza| Self::chords_of(stanza, bars)).collect();
+            let mut by_chords: Vec<usize> = (0..stanzas.len()).collect();
+            for first in 0..stanzas.len() {
+                for second in first + 1..stanzas.len() {
+                    if chords[first].len() >= 2 && chords[first] == chords[second] {
+                        let (a, b) = (root(&by_chords, first), root(&by_chords, second));
+                        by_chords[b] = a;
+                    }
+                }
+            }
+            let found: Vec<usize> = (0..stanzas.len()).map(|index| root(&by_chords, index)).collect();
+            if found.iter().any(|&id| id != found[0]) {
+                groups = found;
+            }
+        }
         let mut sizes: HashMap<usize, usize> = HashMap::new();
         for &id in &groups {
             *sizes.entry(id).or_default() += 1;
@@ -332,7 +396,37 @@ impl SectionRules {
                 sections.push((after, SectionKind::Outro));
             }
         }
-        sections.into_iter().map(|(bar, kind)| SongSection::new(bars[bar].start(), kind)).collect()
+        // Verses in a row are one verse, as long as it stays under 16 bars: a stanza of four bars is not a part.
+        let mut merged: Vec<(usize, SectionKind)> = Vec::new();
+        for (index, &(bar, kind)) in sections.iter().enumerate() {
+            let end = sections.get(index + 1).map_or(bars.len(), |next| next.0);
+            if let Some(&(last_bar, last_kind)) = merged.last()
+                && last_kind == SectionKind::Verse
+                && kind == SectionKind::Verse
+                && end - last_bar <= Self::LONGEST_VERSE
+            {
+                continue;
+            }
+            merged.push((bar, kind));
+        }
+        merged.into_iter().map(|(bar, kind)| SongSection::new(bars[bar].start(), kind)).collect()
+    }
+
+    /// The chords of a stanza's bars, each once where it changes.
+    fn chords_of(stanza: &Stanza, bars: &[ChordGridBar]) -> Vec<String> {
+        let first = ChordGridRules::nearest_bar(stanza.start, bars).unwrap_or(0);
+        let last = ChordGridRules::bar_at(stanza.end, bars).unwrap_or(first).max(first);
+        let mut chords: Vec<String> = Vec::new();
+        for bar in &bars[first..=last.min(bars.len() - 1)] {
+            for cell in &bar.cells {
+                if let Some(chord) = &cell.chord
+                    && chords.last() != Some(chord)
+                {
+                    chords.push(chord.clone());
+                }
+            }
+        }
+        chords
     }
 
     /// A word without case or punctuation.

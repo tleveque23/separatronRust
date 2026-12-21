@@ -282,3 +282,97 @@ fn sections_guessed_from_the_lyrics() {
 
     assert!(SectionRules::guess(&[], &bars).is_empty());
 }
+
+#[test]
+fn sections_split_merged_and_moved() {
+    // Bars of 2 s, 10 of them.
+    let bars = ChordGridRules::bars(&beats(40, 0, 4), &[], 4);
+    let mut sections =
+        vec![SongSection::new(2.0, SectionKind::Verse), SongSection::named(10.0, SectionKind::Chorus, "Hook")];
+    // Split: the kind of the section it was in; before the first, Section; on a start, nothing.
+    sections = SectionRules::splitting(3, &sections, &bars);
+    assert_eq!(sections[1], SongSection::new(6.0, SectionKind::Verse));
+    assert_eq!(SectionRules::splitting(0, &sections, &bars)[0], SongSection::new(0.0, SectionKind::Other));
+    assert_eq!(SectionRules::splitting(5, &sections, &bars), sections);
+    assert_eq!(SectionRules::splitting(10, &sections, &bars), sections);
+    // Merge: the one before keeps its kind and name.
+    assert_eq!(SectionRules::merging_with_previous(2, &sections)[1], SongSection::new(6.0, SectionKind::Verse));
+    assert_eq!(SectionRules::merging_with_previous(0, &sections), sections);
+    assert_eq!(
+        SectionRules::merging_with_next(1, &sections),
+        [SongSection::new(2.0, SectionKind::Verse), SongSection::new(6.0, SectionKind::Verse)]
+    );
+    assert_eq!(SectionRules::merging_with_next(2, &sections), sections);
+    // Move: between its neighbors' starts.
+    assert_eq!(SectionRules::movable_bars(1, &sections, &bars), Some((2, 4)));
+    assert_eq!(SectionRules::movable_bars(0, &sections, &bars), Some((0, 2)));
+    assert_eq!(SectionRules::movable_bars(2, &sections, &bars), Some((4, 9)));
+    assert_eq!(SectionRules::moving(1, 4, &sections, &bars)[1].start, 8.0);
+    assert_eq!(SectionRules::moving(1, 9, &sections, &bars)[1].start, 8.0);
+    assert_eq!(SectionRules::moving(1, 0, &sections, &bars)[1].start, 4.0);
+    assert_eq!(SectionRules::moving(2, 7, &sections, &bars)[2], SongSection::named(14.0, SectionKind::Chorus, "Hook"));
+    assert_eq!(SectionRules::moving(5, 7, &sections, &bars), sections);
+}
+
+#[test]
+fn sections_guessed_merge_verses_and_hear_chords() {
+    use SectionKind::*;
+    // Bars of 2 s, 40 of them; stanzas of 4 bars with nothing sung again: one verse up to 16 bars.
+    let bars = ChordGridRules::bars(&beats(160, 0, 4), &[], 4);
+    let lines: Vec<LyricLine> = (0..6)
+        .flat_map(|index| {
+            let start = index as f64 * 8.0;
+            let words = [
+                "sun rises high",
+                "rain falls down",
+                "wind blows cold",
+                "night comes soon",
+                "birds fly far",
+                "snow lies deep",
+            ];
+            [line(start, start + 7.0, words[index]), blank()]
+        })
+        .collect();
+    let guessed = SectionRules::guess(&lines, &bars);
+    assert_eq!(
+        guessed.iter().map(|section| (section.start, section.kind)).collect::<Vec<_>>(),
+        [(0.0, Verse), (32.0, Verse), (48.0, Outro)]
+    );
+
+    // The same chords again where no words are: a chorus.
+    let grid = beats(192, 0, 4);
+    let span = |start: f64, chord: &str| ChordSpan { start, end: start + 2.0, chord: chord.into() };
+    let mut chords = Vec::new();
+    for part in 0..6 {
+        let start = part as f64 * 16.0;
+        let names = if part % 2 == 1 { ["G", "D", "Em", "C"] } else { ["A", "B", "C", "D"] };
+        let names: Vec<String> = if part % 2 == 0 {
+            names.iter().map(|name| format!("{name}{part}")).collect()
+        } else {
+            names.map(String::from).to_vec()
+        };
+        for (index, name) in names.iter().enumerate() {
+            chords.push(span(start + index as f64 * 4.0, name));
+        }
+    }
+    let bars = ChordGridRules::bars(&grid, &chords, 4);
+    let lines: Vec<LyricLine> = (0..6)
+        .flat_map(|index| {
+            let start = index as f64 * 16.0;
+            let words = [
+                "one two three",
+                "four five six",
+                "seven eight nine",
+                "ten eleven twelve",
+                "red green blue",
+                "cat dog bird",
+            ];
+            [line(start, start + 15.0, words[index]), blank()]
+        })
+        .collect();
+    let guessed = SectionRules::guess(&lines, &bars);
+    assert_eq!(
+        guessed.iter().map(|section| section.kind).collect::<Vec<_>>(),
+        [Verse, Chorus, Verse, Chorus, Verse, Chorus]
+    );
+}
