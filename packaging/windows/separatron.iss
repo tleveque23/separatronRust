@@ -53,6 +53,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\separatron.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\uv.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\worker\*"; DestDir: "{app}\worker"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; Old workers go before the new ones are copied (a script removed in a new version must not stay).

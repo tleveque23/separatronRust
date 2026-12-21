@@ -175,7 +175,6 @@ pub fn bold() -> Font {
     Font { weight: font::Weight::Bold, ..FONT }
 }
 
-/// The color of a track's waveform: one family per instrument group (Apple's system colors).
 /// A section's label in the chord grid: macOS's system colors, as the Mac app's `SectionKind.color`.
 pub fn section_color(kind: separatron_core::SectionKind) -> Color {
     use separatron_core::SectionKind::*;
@@ -192,19 +191,11 @@ pub fn section_color(kind: separatron_core::SectionKind) -> Color {
     }
 }
 
+/// The color of a track's waveform: one family per instrument group (Apple's system colors), the same
+/// as its track in an Audacity or SoundCraft export.
 pub fn stem_color(kind: StemKind) -> Color {
-    use StemKind::*;
-    match kind {
-        Vocals | LeadVocals => Color::from_rgb8(255, 45, 85),
-        BackingVocals => Color::from_rgb8(175, 82, 222),
-        Instrumental => Color::from_rgb8(0, 122, 255),
-        Drums | Kick | Snare | Toms => Color::from_rgb8(255, 149, 0),
-        Hihat | Ride | Crash => Color::from_rgb8(255, 204, 0),
-        Bass => Color::from_rgb8(88, 86, 214),
-        Guitar => Color::from_rgb8(52, 199, 89),
-        Piano => Color::from_rgb8(48, 176, 199),
-        Other => Color::from_rgb8(142, 142, 147),
-    }
+    let [r, g, b] = separatron_core::daw_project::track_color(kind);
+    Color::from_rgb8(r, g, b)
 }
 
 /// The theme's text color, faded: secondary information.

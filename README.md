@@ -52,7 +52,7 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
-- **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E).
+- **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E) Or open them in another audio app: an **Audacity** project (.aup3 for Audacity 3 and 4, or .aup4) or a **SoundCraft** session, a track for each with the mixer's volume and pan, and the chords and lyrics as labels or markers.
 - **What’s New** opens by itself the first time a newer version starts (Help > What’s New in Separatron), and the app
   tells you at launch when a new version is out, with a Download button.
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
@@ -102,6 +102,16 @@ beside their options: one or two columns, the text size, the top and bottom marg
 artist, the capo and the tempo go on top, and each part keeps its rows together in a column when they fit.
 
 <img alt="Export Chord Grid as PDF on Fast Car: the options at the left (columns, font size, margins, paper) and the preview of the page at the right, the grid with its parts" src="docs/screenshots/chord-grid-pdf-dark.png">
+
+## Export to Audacity or SoundCraft
+
+Export (Ctrl+E) also makes a project for your audio editor. Choose **Audacity** for one project file: .aup3, which
+Audacity 3 and 4 open, or .aup4, Audacity 4's own. Choose **SoundCraft** for a session in a new folder, with the tracks
+in 32-bit WAV beside it. Pick the tracks; each one keeps the mixer's volume and pan, the muted ones stay muted, and the
+chords (as shapes with a capo) and the lyrics come along as label tracks in Audacity or markers in SoundCraft. The tempo
+goes with them.
+
+<img alt="The Export window over Fast Car with Audacity chosen: the version of the project, the tracks to export, and the chords and lyrics as label tracks" src="docs/screenshots/export-daw-dark.png">
 
 ## Lyrics and chords
 
@@ -340,6 +350,9 @@ The app sends each worker a JSON job on stdin and reads JSON events on stdout, o
 
 ## Licenses
 
+Separatron is under the [MIT license](LICENSE). What it includes, and the licenses of those parts, are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the packages carry them in their `licenses` folder.
+
 Separatron builds on audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT). Some community models,
 such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
@@ -411,7 +424,7 @@ langue du système, ou celle choisie dans Réglages > Général.
   Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
   autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
-- **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E).
+- **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E) Ou ouvrez-les dans une autre app audio : un projet **Audacity** (.aup3 pour Audacity 3 et 4, ou .aup4) ou une session **SoundCraft**, une piste pour chacune avec le volume et le panoramique du mélangeur, et les accords et les paroles en étiquettes ou en marqueurs.
 - **Nouveautés** s'ouvre de lui-même au premier lancement d'une version plus récente (Aide > Nouveautés de la
   version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
@@ -465,6 +478,16 @@ bas, Lettre ou A4. Le titre, l'artiste, le capo et le tempo sont en haut, et cha
 dans une colonne quand elles y tiennent.
 
 <img alt="Exporter la grille d'accords en PDF sur Fast Car : les options à gauche (colonnes, taille du texte, marges, papier) et l'aperçu de la page à droite, la grille avec ses parties" src="docs/screenshots/fr/chord-grid-pdf-dark.png">
+
+## Exporter vers Audacity ou SoundCraft
+
+Exporter (Ctrl+E) fait aussi un projet pour votre logiciel audio. Choisissez **Audacity** pour un seul fichier de
+projet : .aup3, qu'Audacity 3 et 4 ouvrent, ou .aup4, le format d'Audacity 4. Choisissez **SoundCraft** pour une session
+dans un nouveau dossier, avec les pistes en WAV 32 bits à côté. Choisissez les pistes ; chacune garde le volume et le
+panoramique du mélangeur, les pistes coupées restent coupées, et les accords (en formes avec un capo) et les paroles
+suivent en pistes d'étiquettes dans Audacity ou en marqueurs dans SoundCraft. Le tempo suit aussi.
+
+<img alt="La fenêtre Exporter sur Fast Car avec Audacity choisi : la version du projet, les pistes à exporter, et les accords et les paroles en pistes d'étiquettes" src="docs/screenshots/fr/export-daw-dark.png">
 
 ## Paroles et accords
 
@@ -587,3 +610,8 @@ cargo run --release -p separatron-app
 `cargo fmt`, `cargo clippy --all-targets` et `cargo test` vérifient un changement. La bibliothèque d'exemple
 (`seed_library`, voir plus haut) montre les écrans sans vrais morceaux, sans toucher à votre bibliothèque. Les paquets
 se construisent avec `packaging/` ; une version se publie en poussant le tag `v<version>`.
+
+## Licences
+
+Separatron est sous [licence MIT](LICENSE). Ce qu'il contient et les licences de ces éléments sont dans
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) ; les paquets les ont dans leur dossier `licenses`.

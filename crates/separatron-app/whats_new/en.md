@@ -1,16 +1,18 @@
 # What’s New in Separatron {version}
 
-## Fixed in 1.3.1
+## Chord grid
 
-- **Show Chords** works again on a new install: the chord finder couldn’t read its models with the latest PyTorch (“Cannot use weights_only=True…”).
+- **View > Chord Grid** (Ctrl+3) shows the chords as a musician writes them: a box for each beat, four bars a row, each chord where it starts. The beat playing is lit and the grid follows the song; click a beat to play from there, or drag over beats to loop them.
+- The **sections** (Intro, Verse, Chorus…) are guessed from the lyrics and the chords heard again. Right-click a bar to split, rename, change or merge a section, or drag its label to where it starts. Ctrl+Z undoes a change.
+- **Double-click a box** to change its chord or add one, and right-click it to remove one.
+- **File > Export Chord Grid as PDF** (Ctrl+Alt+P): one or two columns, the text size and the margins, with a preview.
+- Songs the beat finder heard at half speed now get their real tempo.
 
-## Change a chord
+## Export to Audacity or SoundCraft
 
-- **Double-click a chord** in the lane at the bottom (or **Song > Change Chord…**, Ctrl+Alt+G) to change it: search for it, or choose its root, its kind and its bass.
-- Go through its **positions on the neck** with ← and →. Save changes the chord there, or every one like it in the song, and keeps the position.
-- **New Position** and **Edit Position** draw your own on the diagram, with a **Barre** checkbox. They are kept for every song.
-- **Find Chords Again** asks before it replaces the chords you changed.
+- **Export** (Ctrl+E) makes an **Audacity** project (.aup3 for Audacity 3 and 4, or .aup4) or a **SoundCraft** session, a track for each with the mixer’s volume and pan.
+- The chords and lyrics come along as label tracks or markers, and the tempo too.
 
-## Better
+## Open source
 
-- A click on a chord in the lane brings its diagram to the middle at once, even when the song is paused.
+- Separatron is now under the **MIT license**. Help > About links to the licenses of what it includes.

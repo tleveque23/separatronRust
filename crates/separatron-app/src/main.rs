@@ -44,7 +44,9 @@ use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
 use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus};
 use pdf_sheet::PdfMessage;
-use separatron_core::{ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules};
+use separatron_core::{
+    AudacityVersion, ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules,
+};
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
 use separatron_library::{DeletedSong, Library, LibraryLocation, Playlist, Song};
@@ -193,11 +195,16 @@ pub struct App {
     asked: HashSet<(Analysis, Uuid)>,
     /// The format of the last export.
     export_format: ExportFormat,
+    /// The Audacity project of the last export.
+    audacity_version: AudacityVersion,
+    /// The chords and lyrics go in Audacity and SoundCraft projects.
+    export_labels: bool,
     /// How the lyrics are put on paper.
     pdf_options: lyrics_pdf::PdfOptions,
     /// How the chord grid is put on paper.
     grid_pdf_options: grid_pdf::GridPdfOptions,
-    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made.
+    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made
+    /// (`export-audacity` opens Export with Audacity chosen, for screenshots).
     show_grid_pdf: bool,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
@@ -508,6 +515,8 @@ impl App {
             editor_top: None,
             asked: HashSet::new(),
             export_format: settings.export_format,
+            audacity_version: AudacityVersion::from_raw(&settings.audacity_version).unwrap_or(AudacityVersion::Aup3),
+            export_labels: settings.export_labels,
             pdf_options: settings.pdf_options(),
             grid_pdf_options: settings.grid_pdf_options(),
             show_grid_pdf: false,
@@ -551,6 +560,12 @@ impl App {
         };
         let task = self.select(Some(id));
         self.show_grid_pdf = std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "grid-pdf");
+        // `SEPARATRON_SHOW=export-audacity` opens Export with Audacity chosen.
+        if std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "export-audacity") && self.can_export(id) {
+            let mut state = ExportState::new(id);
+            state.kind = separatron_core::ExportKind::Audacity;
+            self.dialog = Some(Dialog::Export(state));
+        }
         if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
             let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
         }
@@ -593,6 +608,8 @@ impl App {
         settings.show_chords = self.show_chords;
         settings.show_chord_diagrams = self.show_chord_diagrams;
         settings.export_format = self.export_format;
+        settings.audacity_version = self.audacity_version.file_extension().to_owned();
+        settings.export_labels = self.export_labels;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
         settings.grid_mode = self.detail_mode == DetailMode::Grid;
         settings.show_sidebar = self.show_sidebar;

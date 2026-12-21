@@ -48,6 +48,19 @@ install_app() { # <folder>
   install -Dm755 "$uv" "$1/uv"
   mkdir -p "$1/worker"
   (cd "$repo/worker" && find . -type f ! -name '*.pyc' ! -path '*/__pycache__/*' -exec install -Dm644 {} "$1/worker/{}" \;)
+  install_licenses "$1/licenses"
+}
+
+# The app's license and those of what it includes (THIRD-PARTY-NOTICES.md).
+install_licenses() { # <folder>
+  install -Dm644 "$repo/LICENSE" "$1/LICENSE"
+  install -Dm644 "$repo/THIRD-PARTY-NOTICES.md" "$1/THIRD-PARTY-NOTICES.md"
+  for file in "$repo"/licenses/*; do install -Dm644 "$file" "$1/$(basename "$file")"; done
+  install -Dm644 "$repo/crates/separatron-audio/vendor/signalsmith-stretch/LICENSE.txt" "$1/signalsmith-stretch.txt"
+  install -Dm644 "$repo/crates/separatron-audio/vendor/signalsmith-linear/LICENSE.txt" "$1/signalsmith-linear.txt"
+  install -Dm644 "$repo/crates/separatron-app/fonts/OFL.txt" "$1/inter-ofl.txt"
+  install -Dm644 "$repo/crates/separatron-app/fonts/LIBERATION-OFL.txt" "$1/liberation-mono-ofl.txt"
+  install -Dm644 "$repo/crates/separatron-app/fonts/LUCIDE-LICENSE.txt" "$1/lucide.txt"
 }
 
 install_desktop() { # <usr folder>

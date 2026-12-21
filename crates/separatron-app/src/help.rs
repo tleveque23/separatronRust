@@ -240,6 +240,9 @@ pub(crate) fn coffee_button<'a>() -> Element<'a, Message> {
     .into()
 }
 
+/// The app's license and those of what it includes.
+const NOTICES_PAGE: &str = "https://github.com/tleveque23/separatronRust/blob/main/THIRD-PARTY-NOTICES.md";
+
 /// Help > About Separatron.
 fn about_sheet<'a>() -> Element<'a, Message> {
     let content = column![
@@ -248,6 +251,9 @@ fn about_sheet<'a>() -> Element<'a, Message> {
         text(crate::tr!("Version {version}", version = env!("CARGO_PKG_VERSION")))
             .size(size::CALLOUT)
             .style(style::secondary_text),
+        rich_text(vec![span(t("MIT license and third-party notices")).link(NOTICES_PAGE.to_owned()).underline(true)])
+            .size(size::CALLOUT)
+            .on_link_click(Message::OpenLink),
         text(t("Separates a song into its tracks, and finds its chords, lyrics, and tempo, so you can play along."))
             .size(size::CALLOUT)
             .align_x(Alignment::Center),

@@ -43,6 +43,18 @@ Get-ChildItem -Path (Join-Path $repo 'worker') -Recurse -File |
     Copy-Item $_.FullName $target
   }
 
+# The app's license and those of what it includes (THIRD-PARTY-NOTICES.md).
+$licenses = Join-Path $stage 'licenses'
+New-Item -ItemType Directory -Force -Path $licenses | Out-Null
+Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $licenses 'LICENSE.txt')
+Copy-Item (Join-Path $repo 'THIRD-PARTY-NOTICES.md') $licenses
+Copy-Item (Join-Path $repo 'licenses\*') $licenses
+Copy-Item (Join-Path $repo 'crates\separatron-audio\vendor\signalsmith-stretch\LICENSE.txt') (Join-Path $licenses 'signalsmith-stretch.txt')
+Copy-Item (Join-Path $repo 'crates\separatron-audio\vendor\signalsmith-linear\LICENSE.txt') (Join-Path $licenses 'signalsmith-linear.txt')
+Copy-Item (Join-Path $repo 'crates\separatron-app\fonts\OFL.txt') (Join-Path $licenses 'inter-ofl.txt')
+Copy-Item (Join-Path $repo 'crates\separatron-app\fonts\LIBERATION-OFL.txt') (Join-Path $licenses 'liberation-mono-ofl.txt')
+Copy-Item (Join-Path $repo 'crates\separatron-app\fonts\LUCIDE-LICENSE.txt') (Join-Path $licenses 'lucide.txt')
+
 $zip = Join-Path $dist "Separatron-$version-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $stage -DestinationPath $zip

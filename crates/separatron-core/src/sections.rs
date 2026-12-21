@@ -237,7 +237,7 @@ impl SectionRules {
             |index: usize| sections.get(index).and_then(|section| ChordGridRules::nearest_bar(section.start, bars));
         start_of(index)?;
         let low = index.checked_sub(1).and_then(start_of).map_or(0, |bar| bar + 1);
-        let high = start_of(index + 1).map_or(bars.len(), |bar| bar).checked_sub(1)?;
+        let high = start_of(index + 1).unwrap_or(bars.len()).checked_sub(1)?;
         (low <= high).then_some((low, high))
     }
 

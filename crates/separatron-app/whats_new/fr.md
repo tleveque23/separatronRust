@@ -1,16 +1,18 @@
 # Nouveautés de Separatron {version}
 
-## Corrigé dans la 1.3.1
+## Grille d’accords
 
-- **Afficher les accords** fonctionne de nouveau sur une nouvelle installation : la recherche d’accords ne pouvait pas lire ses modèles avec la dernière version de PyTorch (« Cannot use weights_only=True… »).
+- **Présentation > Grille d’accords** (Ctrl+3) montre les accords comme un musicien les écrit : une case par temps, quatre mesures par rangée, chaque accord là où il commence. Le temps joué s’allume et la grille suit le morceau ; un clic sur un temps y amène la lecture, et un glissement sur des temps les met en boucle.
+- Les **sections** (Intro, Couplet, Refrain…) sont devinées à partir des paroles et des accords entendus de nouveau. Un clic droit sur une mesure divise, renomme, change ou regroupe une section, et son étiquette se glisse là où elle commence. Ctrl+Z annule un changement.
+- **Double-cliquez sur une case** pour changer son accord ou en ajouter un, et un clic droit le supprime.
+- **Fichier > Exporter la grille d’accords en PDF** (Ctrl+Alt+P) : une ou deux colonnes, la taille du texte et les marges, avec un aperçu.
+- Les morceaux dont les temps étaient entendus à mi-vitesse ont maintenant leur vrai tempo.
 
-## Changer un accord
+## Exporter vers Audacity ou SoundCraft
 
-- **Double-cliquez sur un accord** dans la bande du bas (ou **Morceau > Changer l’accord…**, Ctrl+Alt+G) pour le changer : cherchez-le, ou choisissez sa note, sa sorte et sa basse.
-- Parcourez ses **positions sur le manche** avec ← et →. Enregistrer change l’accord à cet endroit, ou tous les mêmes accords du morceau, et garde la position.
-- **Nouvelle position** et **Modifier la position** permettent de dessiner les vôtres sur le diagramme, avec une case **Barré**. Elles sont gardées pour tous les morceaux.
-- **Trouver les accords de nouveau** demande avant de remplacer les accords que vous avez changés.
+- **Exporter** (Ctrl+E) fait un projet **Audacity** (.aup3 pour Audacity 3 et 4, ou .aup4) ou une session **SoundCraft**, une piste pour chacune avec le volume et le panoramique du mélangeur.
+- Les accords et les paroles suivent en pistes d’étiquettes ou en marqueurs, et le tempo aussi.
 
-## Mieux
+## Logiciel libre
 
-- Un clic sur un accord dans la bande amène tout de suite son diagramme au milieu, même en pause.
+- Separatron est maintenant sous **licence MIT**. Aide > À propos mène aux licences de ce qu’il contient.
