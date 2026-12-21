@@ -8,6 +8,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod chord_grid;
+pub mod chord_grid_pdf;
 pub mod chords;
 pub mod download;
 pub mod export;
@@ -34,6 +35,7 @@ pub use chord_grid::{
     ChordGridBar, ChordGridBlock, ChordGridCell, ChordGridGeometry, ChordGridMetrics, ChordGridRules, GridLabel,
     GridRect, GridRow,
 };
+pub use chord_grid_pdf::{ChordGridPdf, ChordGridPdfPiece};
 pub use chords::{ChordJob, ChordRules, ChordScale, ChordSpan};
 pub use download::{CookieBrowser, DownloadEvent, DownloadFailure, DownloadJob, DownloaderUpdates, MediaLink};
 pub use export::{ExportFormat, ExportKind, ExportNaming};
