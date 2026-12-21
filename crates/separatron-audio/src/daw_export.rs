@@ -120,7 +120,7 @@ impl DawExporter {
                 let duration = reader.duration().max(0.001) * f64::from(project.sample_rate);
                 let mut frames = 0u64;
                 Self::read_all(reader, cancel, |block| {
-                    for frame in block.chunks_exact(2) {
+                    for frame in block.as_chunks::<2>().0 {
                         left_samples.push(frame[0]);
                         right_samples.push(frame[1]);
                         if left_samples.len() == size {
