@@ -1,7 +1,9 @@
 //! Export Lyrics: a PDF or a Word document, the options beside a preview of the pages, redrawn at
 //! each change, then Export. Port of the Mac app's `LyricsPDFSheet`.
 
+use crate::chord_grid::GridData;
 use crate::dialogs::buttons;
+use crate::grid_pdf;
 use crate::i18n::t;
 use crate::lyrics_pdf::{self, Paper, PdfDocument, PdfOptions};
 use crate::style::{self, size, space};
@@ -38,6 +40,8 @@ pub struct PdfState {
     chords: Arc<Vec<separatron_core::ChordSpan>>,
     /// The capo's fret: the chords are printed as the shapes played with it.
     capo: i32,
+    /// The chord grid, when this exports the grid instead of the lyrics.
+    grid: Option<GridPrint>,
     /// The PDF as last drawn, and the pictures of its pages.
     document: Option<Arc<PdfDocument>>,
     pages: Vec<image::Handle>,
@@ -45,6 +49,13 @@ pub struct PdfState {
     generation: u64,
     zoom: Zoom,
     error: Option<String>,
+}
+
+/// What the chord grid's PDF is made from: the grid as shown, and the song's tempo.
+#[derive(Clone)]
+struct GridPrint {
+    data: Arc<GridData>,
+    bpm: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +103,46 @@ impl App {
             lines: Arc::new(lines),
             chords: Arc::new(chords),
             capo: song.capo,
+            grid: None,
+            document: None,
+            pages: Vec::new(),
+            generation: 0,
+            zoom: Zoom::PageWidth,
+            error: None,
+        })));
+        self.render_pdf()
+    }
+
+    /// File > Export Chord Grid as PDF: the song is separated, its grid has bars and chords, and no lyrics
+    /// are being edited.
+    pub(crate) fn can_export_grid_pdf(&self, song: Uuid) -> bool {
+        let data = &self.grid.data;
+        self.editing.is_none()
+            && self.selected_song().is_some_and(|selected| {
+                selected.id == song && selected.state == separatron_core::SeparationState::Separated
+            })
+            && data.has_chords
+            && !data.bars.is_empty()
+            && !self.snapshot.is_finding_chords(song)
+    }
+
+    pub(crate) fn open_grid_pdf(&mut self, id: Uuid) -> Task<Message> {
+        if !self.can_export_grid_pdf(id) {
+            return Task::none();
+        }
+        let Some((title, artist, capo)) =
+            self.song(id).map(|song| (song.title.clone(), song.artist.clone(), song.capo))
+        else {
+            return Task::none();
+        };
+        self.grid.menu = None;
+        self.dialog = Some(crate::Dialog::Pdf(Box::new(PdfState {
+            title,
+            artist,
+            lines: Arc::default(),
+            chords: Arc::default(),
+            capo,
+            grid: Some(GridPrint { data: Arc::clone(&self.grid.data), bpm: self.mixer.tempo() }),
             document: None,
             pages: Vec::new(),
             generation: 0,
@@ -109,9 +160,16 @@ impl App {
         let (title, artist) = (state.title.clone(), state.artist.clone());
         let (lines, chords, capo, options) =
             (Arc::clone(&state.lines), Arc::clone(&state.chords), state.capo, self.pdf_options);
+        let grid = state.grid.clone();
+        let grid_options = self.grid_pdf_options;
         Task::perform(
             blocking(move || {
-                let document = lyrics_pdf::make(&title, &artist, &lines, &chords, capo, &options);
+                let document = match grid {
+                    Some(grid) => {
+                        grid_pdf::make(&title, &artist, capo, grid.bpm, &grid.data, &grid_options, options.paper)
+                    }
+                    None => lyrics_pdf::make(&title, &artist, &lines, &chords, capo, &options),
+                };
                 let pages = lyrics_pdf::render(&document.data, PREVIEW_SCALE)
                     .into_iter()
                     .map(|(width, height, pixels)| image::Handle::from_rgba(width, height, pixels))
@@ -130,18 +188,25 @@ impl App {
         let options = &mut self.pdf_options;
         let step = margin_step(options.paper);
         let (low, high) = PdfOptions::MARGINS;
+        // The grid has its own columns, size and margins; the paper is the same.
+        let grid = &mut self.grid_pdf_options;
+        let (columns, font_size, top_margin, bottom_margin) = if state.grid.is_some() {
+            (&mut grid.columns, &mut grid.font_size, &mut grid.top_margin, &mut grid.bottom_margin)
+        } else {
+            (&mut options.columns, &mut options.font_size, &mut options.top_margin, &mut options.bottom_margin)
+        };
         match message {
             PdfMessage::Word(on) => options.word = on,
-            PdfMessage::Columns(columns) => options.columns = columns,
+            PdfMessage::Columns(count) => *columns = count,
             PdfMessage::FontSize(value) => {
-                options.font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
+                *font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
             }
             PdfMessage::BoldChords(on) => options.bold_chords = on,
             PdfMessage::TopMargin(delta) => {
-                options.top_margin = on_step(options.top_margin + delta as f32 * step, step).clamp(low, high);
+                *top_margin = on_step(*top_margin + delta as f32 * step, step).clamp(low, high);
             }
             PdfMessage::BottomMargin(delta) => {
-                options.bottom_margin = on_step(options.bottom_margin + delta as f32 * step, step).clamp(low, high);
+                *bottom_margin = on_step(*bottom_margin + delta as f32 * step, step).clamp(low, high);
             }
             PdfMessage::Paper(paper) => options.paper = paper,
             PdfMessage::Rendered(generation, document, pages) => {
@@ -169,8 +234,17 @@ impl App {
                 return Task::none();
             }
             PdfMessage::Export => {
-                let (filter, extension) = if options.word { (t("Word Document"), "docx") } else { ("PDF", "pdf") };
-                let name = format!("{}.{extension}", ExportNaming::safe(&state.title));
+                let word = options.word && state.grid.is_none();
+                let (filter, extension) = if word { (t("Word Document"), "docx") } else { ("PDF", "pdf") };
+                let name = if state.grid.is_some() {
+                    format!(
+                        "{} - {}.{extension}",
+                        ExportNaming::safe(&state.title),
+                        ExportNaming::safe(t("Chord Grid"))
+                    )
+                } else {
+                    format!("{}.{extension}", ExportNaming::safe(&state.title))
+                };
                 let dialog = rfd::AsyncFileDialog::new()
                     .set_can_create_directories(true)
                     .add_filter(filter, &[extension])
@@ -183,7 +257,7 @@ impl App {
             PdfMessage::Chosen(None) => return Task::none(),
             PdfMessage::Chosen(Some(path)) => {
                 let Some(document) = state.document.clone() else { return Task::none() };
-                let word = options.word.then(|| {
+                let word = (options.word && state.grid.is_none()).then(|| {
                     (
                         state.title.clone(),
                         state.artist.clone(),
@@ -220,11 +294,19 @@ impl App {
 
     pub(crate) fn pdf_sheet<'a>(&'a self, state: &'a PdfState) -> Element<'a, Message> {
         let options = &self.pdf_options;
+        let is_grid = state.grid.is_some();
+        let grid = &self.grid_pdf_options;
+        let (columns, font_size, top_margin, bottom_margin) = if is_grid {
+            (grid.columns, grid.font_size, grid.top_margin, grid.bottom_margin)
+        } else {
+            (options.columns, options.font_size, options.top_margin, options.bottom_margin)
+        };
+        let word = options.word && !is_grid;
         let on = Message::Pdf;
-        let choice = |label: &'static str, columns: usize| {
+        let choice = |label: &'static str, count: usize| {
             button(text(label).size(size::CALLOUT))
-                .style(style::segment(options.columns == columns, columns == 1, columns == 2))
-                .on_press(on(PdfMessage::Columns(columns)))
+                .style(style::segment(columns == count, count == 1, count == 2))
+                .on_press(on(PdfMessage::Columns(count)))
         };
         let stepper = |label: &'static str, value: String, minus: PdfMessage, plus: PdfMessage| {
             row![
@@ -237,7 +319,7 @@ impl App {
             .align_y(Alignment::Center)
         };
         let pages_text = match &state.document {
-            Some(_) if options.word => {
+            Some(_) if word => {
                 t("Word lays out the pages. Every letter is as wide, so the chords stay over their letters.").to_owned()
             }
             Some(document) if document.pages == 1 => t("Fits on one page.").to_owned(),
@@ -249,50 +331,71 @@ impl App {
                 .style(style::segment(options.word == word, !word, word))
                 .on_press(on(PdfMessage::Word(word)))
         };
-        let form = column![
-            text(format!("“{}”", state.title)).size(size::HEADLINE),
-            row![text(t("Format")).width(Length::Fill), row![format("PDF", false), format(t("Word"), true)]]
-                .align_y(Alignment::Center),
+        let mut form = column![text(format!("“{}”", state.title)).size(size::HEADLINE)];
+        if !is_grid {
+            form = form.push(
+                row![text(t("Format")).width(Length::Fill), row![format("PDF", false), format(t("Word"), true)]]
+                    .align_y(Alignment::Center),
+            );
+        }
+        form = form.push(
             row![text(t("Columns")).width(Length::Fill), row![choice(t("One"), 1), choice(t("Two"), 2)]]
                 .align_y(Alignment::Center),
-            stepper(
+        );
+        form = form
+            .push(stepper(
                 t("Font Size"),
-                format!("{} pt", options.font_size),
-                PdfMessage::FontSize(options.font_size - 1.0),
-                PdfMessage::FontSize(options.font_size + 1.0),
-            ),
-            slider(PdfOptions::FONT_SIZES.0..=PdfOptions::FONT_SIZES.1, options.font_size, |value| {
-                Message::Pdf(PdfMessage::FontSize(value))
-            })
-            .style(style::slider)
-            .step(1.0_f32),
-            checkbox(options.bold_chords)
-                .label(t("Bold Chords"))
-                .on_toggle(|on| Message::Pdf(PdfMessage::BoldChords(on))),
-            stepper(
-                t("Top Margin"),
-                margin_text(options.top_margin, options.paper),
-                PdfMessage::TopMargin(-1),
-                PdfMessage::TopMargin(1)
-            ),
-            stepper(
-                t("Bottom Margin"),
-                margin_text(options.bottom_margin, options.paper),
-                PdfMessage::BottomMargin(-1),
-                PdfMessage::BottomMargin(1)
-            ),
-            row![
-                text(t("Paper")).width(Length::Fill),
-                pick_list(Paper::ALL, Some(options.paper), |paper| Message::Pdf(PdfMessage::Paper(paper)))
-                    .style(style::popup)
-                    .text_size(size::CALLOUT),
-            ]
-            .align_y(Alignment::Center),
-            text(pages_text).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::WordOrGlyph),
-        ]
-        .spacing(space::LG)
-        .width(288)
-        .padding(space::XL);
+                format!("{font_size} pt"),
+                PdfMessage::FontSize(font_size - 1.0),
+                PdfMessage::FontSize(font_size + 1.0),
+            ))
+            .push(
+                slider(PdfOptions::FONT_SIZES.0..=PdfOptions::FONT_SIZES.1, font_size, |value| {
+                    Message::Pdf(PdfMessage::FontSize(value))
+                })
+                .style(style::slider)
+                .step(1.0_f32),
+            );
+        if !is_grid {
+            form = form.push(
+                checkbox(options.bold_chords)
+                    .label(t("Bold Chords"))
+                    .on_toggle(|on| Message::Pdf(PdfMessage::BoldChords(on))),
+            );
+        }
+        let form = form
+            .extend([
+                stepper(
+                    t("Top Margin"),
+                    margin_text(top_margin, options.paper),
+                    PdfMessage::TopMargin(-1),
+                    PdfMessage::TopMargin(1),
+                )
+                .into(),
+                stepper(
+                    t("Bottom Margin"),
+                    margin_text(bottom_margin, options.paper),
+                    PdfMessage::BottomMargin(-1),
+                    PdfMessage::BottomMargin(1),
+                )
+                .into(),
+                row![
+                    text(t("Paper")).width(Length::Fill),
+                    pick_list(Paper::ALL, Some(options.paper), |paper| Message::Pdf(PdfMessage::Paper(paper)))
+                        .style(style::popup)
+                        .text_size(size::CALLOUT),
+                ]
+                .align_y(Alignment::Center)
+                .into(),
+                text(pages_text)
+                    .size(size::CALLOUT)
+                    .style(style::secondary_text)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .into(),
+            ])
+            .spacing(space::LG)
+            .width(288)
+            .padding(space::XL);
         let whole = state.zoom == Zoom::WholePage;
         let mut bar = row![
             button(text("−").size(size::CALLOUT)).style(style::secondary_button).on_press(on(PdfMessage::ZoomOut)),

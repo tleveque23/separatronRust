@@ -242,6 +242,11 @@ impl SongFolder {
         self.path.join("guitar.json")
     }
 
+    /// The sections the person set or changed in the chord grid, as a `SectionsFile`.
+    pub fn sections(&self) -> PathBuf {
+        self.path.join("sections.json")
+    }
+
     /// The chords and lyrics as found, kept at the first edit for Revert to Original.
     pub fn chords_original(&self) -> PathBuf {
         self.path.join("chords.original.json")

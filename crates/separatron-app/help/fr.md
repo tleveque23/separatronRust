@@ -38,6 +38,15 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 - **Capo** met un capodastre sur le morceau : les accords sont affichés comme les formes à jouer avec le capo sur cette case, et le morceau garde sa hauteur.
 - **Morceau > Trouver les accords de nouveau** relance la recherche.
 
+## Grille d’accords
+
+- **Grille d’accords** dans la barre d’outils (**Présentation > Grille d’accords**, Ctrl+3) affiche les accords en grille : une case par temps, une barre entre les mesures, quatre mesures par ligne. Un accord est écrit là où il commence ; **N.C.** veut dire pas d’accord. Les temps sont ceux du métronome : un tempo que vous fixez déplace aussi la grille, et avec un capo elle montre les formes à jouer.
+- Le temps joué est éclairé et la grille suit le morceau. Cliquez sur un temps pour jouer à partir de là, glissez sur des temps pour les jouer en boucle, double-cliquez sur un accord pour le changer, ou sur une case vide pour y ajouter un accord. Un clic droit sur une case permet de changer, d’ajouter ou de supprimer son accord.
+- Les parties du morceau (Intro, Couplet, Refrain…) sont devinées à partir des paroles (les mots chantés plusieurs fois font le refrain) et des accords entendus de nouveau ; des couplets qui se suivent n'en font qu'un.
+- Cliquez avec le bouton droit sur une mesure pour **Diviser la section ici**, changer son type, la renommer ou la **Regrouper** avec la précédente ou la suivante. Cliquez sur l'étiquette d'une section pour son panneau (type, nom, regrouper, diviser à la mesure jouée), et glissez l'étiquette pour déplacer le début de la section. Les mêmes actions sont dans **Morceau**.
+- **Édition > Annuler le changement de section** (Ctrl+Z) et **Rétablir** (Ctrl+Maj+Z) annulent et rétablissent chaque changement. **Deviner les sections à nouveau…** demande d'abord, puis oublie vos changements.
+- **Fichier > Exporter la grille d’accords en PDF** (Ctrl+Alt+P, ou **PDF** dans la barre d’outils de la grille) imprime la grille avec ses sections, sur une ou deux colonnes, à la taille de texte choisie, avec un aperçu.
+
 ## Paroles
 
 - **Paroles** dans la barre d’outils affiche les paroles avec les accords au-dessus des mots. La ligne chantée est éclairée et la vue suit le morceau ; cliquez sur une ligne pour jouer à partir de là.

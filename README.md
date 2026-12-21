@@ -83,6 +83,26 @@ they were found, and Find Chords Again (Ctrl+Alt+K) asks before it replaces the 
 
 <img alt="A new position for F♯m being drawn: a barre on fret 2 with the Barre checkbox ticked, fingers 3 and 4 on fret 4, the first fret and the notes of the six strings" src="docs/screenshots/new-position-dark.png">
 
+## Chord grid
+
+Ctrl+3 (View > Chord Grid, or the grid button of the toolbar) shows the chords in a grid, as on Chordify: a box per
+beat, four bars a row, the chord written where it changes, and the parts of the song (Intro, Verse, Chorus…) at the
+left. The beat playing is lit and the grid follows the song. Click a beat to play from there, drag over beats to loop
+them, double-click a box to change its chord or to add one, and right-click a box to change, add or remove its chord.
+
+The parts are guessed from the lyrics and the chords heard again, then they are yours: right-click a bar to **Split
+Section Here**, change its kind, rename it, or **Merge** it with the one before or after; click a label for its panel,
+and drag a label to move where its part starts. Ctrl+Z and Ctrl+Shift+Z undo and redo, and Song > Guess Sections
+Again… starts over.
+
+<img alt="The chord grid of Fast Car, in dark mode: the parts of the song at the left, a box per beat, four bars a row, the chord written where it changes and the beat playing lit" src="docs/screenshots/chord-grid-dark.png">
+
+**The grid as a PDF.** File > Export Chord Grid as PDF (Ctrl+Alt+P, or PDF in the toolbar of the grid) shows the pages
+beside their options: one or two columns, the text size, the top and bottom margins, and Letter or A4. The title, the
+artist, the capo and the tempo go on top, and each part keeps its rows together in a column when they fit.
+
+<img alt="Export Chord Grid as PDF on Fast Car: the options at the left (columns, font size, margins, paper) and the preview of the page at the right, the grid with its parts" src="docs/screenshots/chord-grid-pdf-dark.png">
+
 ## Lyrics and chords
 
 Ctrl+1 and Ctrl+2 switch between the tracks and the lyrics (View > Tracks, View > Lyrics, or the toolbar).
@@ -223,6 +243,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Import from YouTube | Ctrl+Shift+O |
 | New playlist / add songs to it / remove from it | Ctrl+N / Ctrl+Shift+A / Ctrl+Alt+Delete |
 | Export / export the lyrics as a PDF or a Word document | Ctrl+E / Ctrl+Shift+E |
+| Export the chord grid as a PDF | Ctrl+Alt+P |
 | Find | Ctrl+F |
 | Delete song / undo | Delete / Ctrl+Z |
 | Show in folder | Ctrl+Shift+R |
@@ -240,7 +261,8 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | All tracks off / on | Ctrl+Alt+Shift+M / Ctrl+Shift+M |
 | Show or hide the drum parts | Ctrl+Shift+D |
 | Zoom in / out | Ctrl++ / Ctrl+- |
-| Tracks / lyrics / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+T |
+| Tracks / lyrics / chord grid / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+T |
+| Undo / redo a section change | Ctrl+Z / Ctrl+Shift+Z |
 | Show the chords | Ctrl+Shift+K |
 | Show the chord diagrams | Ctrl+Shift+G |
 | Change the chord | Ctrl+Alt+G |
@@ -421,6 +443,28 @@ pour tous les morceaux. Morceau > Revenir aux paroles et accords d'origine… re
 accords de nouveau (Ctrl+Alt+K) demande avant de remplacer ceux que vous avez changés.
 
 <img alt="Une nouvelle position de F♯m en cours de dessin : un barré à la case 2 avec la case Barré cochée, les doigts 3 et 4 à la case 4, la première case et les notes des six cordes" src="docs/screenshots/fr/new-position-dark.png">
+
+## Grille d'accords
+
+Ctrl+3 (Présentation > Grille d'accords, ou le bouton de la grille dans la barre d'outils) montre les accords dans une
+grille, comme sur Chordify : une case par temps, quatre mesures par ligne, l'accord écrit là où il change, et les
+parties du morceau (Intro, Couplet, Refrain…) à gauche. Le temps joué s'allume et la grille suit le morceau. Cliquez sur
+un temps pour jouer à partir de là, glissez sur des temps pour les boucler, double-cliquez sur une case pour changer
+son accord ou en ajouter un, et cliquez avec le bouton droit sur une case pour changer, ajouter ou supprimer son accord.
+
+Les parties sont devinées à partir des paroles et des accords entendus de nouveau, puis elles sont à vous : cliquez
+avec le bouton droit sur une mesure pour **Diviser la section ici**, changer son type, la renommer ou la **Regrouper**
+avec la précédente ou la suivante ; cliquez sur une étiquette pour son panneau, et glissez-la pour déplacer le début de
+sa partie. Ctrl+Z et Ctrl+Maj+Z annulent et rétablissent, et Morceau > Deviner les sections à nouveau… recommence.
+
+<img alt="La grille d'accords de Fast Car, en mode sombre : les parties du morceau à gauche, une case par temps, quatre mesures par ligne, l'accord écrit là où il change et le temps joué allumé" src="docs/screenshots/fr/chord-grid-dark.png">
+
+**La grille en PDF.** Fichier > Exporter la grille d'accords en PDF (Ctrl+Alt+P, ou PDF dans la barre d'outils de la
+grille) montre les pages à côté de leurs options : une ou deux colonnes, la taille du texte, les marges du haut et du
+bas, Lettre ou A4. Le titre, l'artiste, le capo et le tempo sont en haut, et chaque partie garde ses lignes ensemble
+dans une colonne quand elles y tiennent.
+
+<img alt="Exporter la grille d'accords en PDF sur Fast Car : les options à gauche (colonnes, taille du texte, marges, papier) et l'aperçu de la page à droite, la grille avec ses parties" src="docs/screenshots/fr/chord-grid-pdf-dark.png">
 
 ## Paroles et accords
 

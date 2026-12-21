@@ -34,6 +34,12 @@ const RESULTS: usize = 20;
 pub enum PickerMessage {
     /// Opens the picker on a chord of the diagrams, by its index; `None` the one in the middle.
     Open(Option<usize>),
+    /// Opens the picker to add a chord at this time (a beat of the chord grid where none starts), lasting until
+    /// the chord playing there would have ended, or this long at the end.
+    Add {
+        at: f64,
+        length: f64,
+    },
     Query(String),
     /// A search result chosen.
     Choose(String),
@@ -92,6 +98,8 @@ pub struct PickerState {
     positions: Vec<GuitarPosition>,
     index: usize,
     everywhere: bool,
+    /// Adding a chord at `start`, with its length at the end of the song, not changing one.
+    adding: Option<f64>,
     /// How many chords of the song are the same as the one opened, it included.
     same: usize,
     editor: Option<PositionEditor>,
@@ -133,7 +141,7 @@ impl App {
 
     pub(crate) fn can_change_chord(&self) -> bool {
         self.editing.is_none()
-            && self.show_chords
+            && (self.show_chords || self.detail_mode == crate::DetailMode::Grid)
             && self.selected_song().is_some_and(|song| !self.snapshot.is_finding_chords(song.id))
             && !self.texts.diagram_chords.is_empty()
     }
@@ -143,10 +151,14 @@ impl App {
             self.open_picker(index);
             return Task::none();
         }
+        if let PickerMessage::Add { at, length } = message {
+            self.open_adding(at, length);
+            return Task::none();
+        }
         let Some(Dialog::Picker(mut state)) = self.dialog.take() else { return Task::none() };
         let mut keep = true;
         match message {
-            PickerMessage::Open(_) => {}
+            PickerMessage::Open(_) | PickerMessage::Add { .. } => {}
             PickerMessage::Query(query) => {
                 state.results = ChordPicker::search(&query);
                 state.results.truncate(RESULTS);
@@ -246,7 +258,39 @@ impl App {
             positions: Vec::new(),
             index: 0,
             everywhere: false,
+            adding: None,
             same: ChordEdit::count_same(spans, span.start),
+            editor: None,
+        };
+        self.load_positions(&mut state);
+        self.dialog = Some(Dialog::Picker(Box::new(state)));
+    }
+
+    /// Add Chord: the picker on the chord playing at `at`, or C where none plays, saved as a new chord there.
+    fn open_adding(&mut self, at: f64, length: f64) {
+        if !self.can_change_chord() {
+            return;
+        }
+        let Some(song) = self.selected_song() else { return };
+        let chords = &self.texts.diagram_chords;
+        let playing = chords
+            .iter()
+            .find(|span| span.start <= at && at < span.end)
+            .map(|span| span.chord.clone())
+            .filter(|chord| ChordRules::parts(chord).is_some())
+            .unwrap_or_else(|| "C:maj".to_string());
+        let mut state = PickerState {
+            song: song.id,
+            start: at,
+            original: playing.clone(),
+            chord: playing,
+            query: String::new(),
+            results: Vec::new(),
+            positions: Vec::new(),
+            index: 0,
+            everywhere: false,
+            adding: Some(length),
+            same: 0,
             editor: None,
         };
         self.load_positions(&mut state);
@@ -276,14 +320,17 @@ impl App {
     fn save_picked(&mut self, state: &PickerState) {
         let Some(song) = self.song(state.song) else { return };
         let folder = self.library.folder(song.id);
-        let spans = (!same_chord(&state.chord, &state.original))
+        let spans = (state.adding.is_some() || !same_chord(&state.chord, &state.original))
             .then(|| ChordRules::load(&folder.chords()))
             .flatten()
             .map(|found| {
                 let cleaned = ChordRules::clean(&found, ChordRules::SHORTEST);
                 let flats = ChordRules::uses_flats(&cleaned, 0);
                 let sounding = ChordRules::transpose(&state.chord, song.capo, flats);
-                ChordEdit::replace(&cleaned, state.start, &sounding, state.everywhere)
+                match state.adding {
+                    Some(length) => ChordEdit::insert(&cleaned, state.start, &sounding, length),
+                    None => ChordEdit::replace(&cleaned, state.start, &sounding, state.everywhere),
+                }
             });
         let shown = self.guitar_library.shape(&state.chord, &self.texts.guitar);
         let position = state
@@ -295,11 +342,23 @@ impl App {
         }
     }
 
+    /// Remove Chord: the chord starting at `start` goes from the song, the one before plays on.
+    pub(crate) fn remove_chord(&mut self, start: f64) {
+        let Some(song) = self.selected_song() else { return };
+        let folder = self.library.folder(song.id);
+        let Some(found) = ChordRules::load(&folder.chords()) else { return };
+        let cleaned = ChordRules::clean(&found, ChordRules::SHORTEST);
+        let spans = ChordEdit::remove(&cleaned, start);
+        if spans != cleaned {
+            self.queue.save_chords(song.id, Some(spans), None);
+        }
+    }
+
     pub(crate) fn picker_sheet<'a>(&'a self, state: &'a PickerState) -> Element<'a, Message> {
         fn picker(message: PickerMessage) -> Message {
             Message::Picker(message)
         }
-        let title = text(t("Change Chord")).size(size::HEADLINE);
+        let title = text(if state.adding.is_some() { t("Add Chord") } else { t("Change Chord") }).size(size::HEADLINE);
         let content: Element<'a, Message> = match &state.editor {
             Some(editor) => self.position_editor(state, editor),
             None => {
@@ -331,7 +390,7 @@ impl App {
         let mut bottom = row![].spacing(space::MD).align_y(Alignment::Center);
         if state.editor.is_none() {
             let changed = !same_chord(&state.chord, &state.original);
-            if changed && state.same > 1 {
+            if changed && state.same > 1 && state.adding.is_none() {
                 bottom = bottom.push(
                     checkbox(state.everywhere)
                         .label(crate::tr!(

@@ -36,6 +36,7 @@ pub const CLOCK: char = '\u{e087}';
 pub const STOP: char = '\u{e083}';
 pub const CHECK: char = '\u{e06c}';
 pub const METRONOME: char = '\u{e6bc}';
+pub const GRID: char = '\u{e0e9}';
 
 /// An icon at this size, centered in a square of the same size.
 pub fn icon<'a>(glyph: char, size: f32) -> Text<'a> {

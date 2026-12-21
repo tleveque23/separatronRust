@@ -33,12 +33,13 @@ const LYRICS_WIDTH: f32 = 900.0;
 /// Where the bar's Tracks button starts: the bar's padding.
 const TRACKS_BUTTON_LEFT: f32 = space::LG;
 
-/// Tracks or lyrics, on the song's page.
+/// Tracks, lyrics, or the chord grid, on the song's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DetailMode {
     #[default]
     Tracks,
     Lyrics,
+    Grid,
 }
 
 /// The chords and lyrics of the selected song, read from its folder.
@@ -203,11 +204,16 @@ impl App {
                 }
             }
         };
-        // The player stays at the top, as over the tracks; the bar under the lyrics opens the track controls.
+        self.with_bar(song, container(body).height(Length::Fill).into())
+    }
+
+    /// The lyrics or the chord grid between the player at the top, as over the tracks, and the bar of the
+    /// track controls at the bottom, which open over them.
+    pub(crate) fn with_bar<'a>(&'a self, song: &'a Song, body: Element<'a, Message>) -> Element<'a, Message> {
         let page = column![
             self.mixer.transport_bar(false).map(Message::Mixer),
             rule::horizontal(1),
-            container(body).height(Length::Fill),
+            body,
             rule::horizontal(1),
             self.lyrics_bar(song)
         ];
