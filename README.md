@@ -52,7 +52,7 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   doubled or tapped). Drag on the time ruler to loop a part, on the beats; I and O set its ends. A Metronome track
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
-- **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E).
+- **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E) Or open them in another audio app: an **Audacity** project (.aup3 for Audacity 3 and 4, or .aup4) or a **SoundCraft** session, a track for each with the mixer's volume and pan, and the chords and lyrics as labels or markers.
 - **What’s New** opens by itself the first time a newer version starts (Help > What’s New in Separatron), and the app
   tells you at launch when a new version is out, with a Download button.
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
@@ -392,7 +392,7 @@ langue du système, ou celle choisie dans Réglages > Général.
   Beat This! après chaque séparation ; un clic permet d'en choisir un autre (tapé, divisé, doublé ou battu). Glissez
   sur la règle du temps pour boucler une partie, sur les temps ; I et O placent ses bords. Une piste Métronome sous les
   autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
-- **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E).
+- **Exportation** des pistes une par une, ou du mélange tel qu'on l'entend, en WAV 24 bits, FLAC ou AAC (Ctrl+E) Ou ouvrez-les dans une autre app audio : un projet **Audacity** (.aup3 pour Audacity 3 et 4, ou .aup4) ou une session **SoundCraft**, une piste pour chacune avec le volume et le panoramique du mélangeur, et les accords et les paroles en étiquettes ou en marqueurs.
 - **Nouveautés** s'ouvre de lui-même au premier lancement d'une version plus récente (Aide > Nouveautés de la
   version), et l'app vous prévient au lancement quand une nouvelle version est sortie, avec un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
