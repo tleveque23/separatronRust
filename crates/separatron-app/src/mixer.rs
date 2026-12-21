@@ -103,6 +103,8 @@ pub enum MixerMessage {
     /// I and O: the loop starts (true) or ends here.
     LoopEdge(bool),
     ClearLoop,
+    /// A loop chosen elsewhere (dragged over the chord grid): it plays.
+    SetLoop(f64, f64),
 }
 
 /// What the app does for the mixer: the song's tempo is kept in the library, and found by the queue.
@@ -478,6 +480,12 @@ impl Mixer {
             }
             MixerMessage::LoopEdge(start) => self.set_loop_edge(start),
             MixerMessage::ClearLoop => self.player.set_loop_region(None),
+            MixerMessage::SetLoop(start, end) => {
+                if let Some(region) = LoopRegion::new(start, end, self.duration()) {
+                    self.player.set_loop_region(Some(region));
+                    self.player.set_looping(true);
+                }
+            }
         }
         self.state = self.player.state();
         if self.state.is_playing && self.resume_after_scrub.is_none() {
@@ -537,7 +545,7 @@ impl Mixer {
         self.tempo.song = Some(song.id);
         if read_again {
             self.tempo.found = folder.and_then(|folder| TempoRules::load(&folder.beats()));
-            self.tempo.found_tempo = self.tempo.found.as_ref().and_then(|file| TempoRules::bpm(&file.beats));
+            self.tempo.found_tempo = self.tempo.found.as_ref().and_then(TempoRules::found_bpm);
         }
         self.tempo.set = song.bpm;
         let grid = TempoRules::grid(self.tempo.found.as_ref(), song.bpm, duration);
@@ -568,6 +576,11 @@ impl Mixer {
             self.player.set_loop_region(Some(region));
             self.player.set_looping(true);
         }
+    }
+
+    /// The metronome's beats, which the chord grid shows too.
+    pub fn beats(&self) -> &[separatron_core::Beat] {
+        self.player.metronome_beats()
     }
 
     pub fn loop_region(&self) -> Option<LoopRegion> {

@@ -37,7 +37,7 @@ pub fn capo_title(fret: i32) -> String {
     if fret == 0 { t("No Capo").to_owned() } else { crate::tr!("Capo {fret}", fret = fret) }
 }
 
-/// Tracks or Lyrics: icons in one outline, like the Mac app's segmented picker.
+/// Tracks, Lyrics, or Chord Grid: icons in one outline, like the Mac app's segmented picker.
 fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
     let segment = |glyph: char, tip: &'a str, this: DetailMode, first: bool| {
         iced::widget::tooltip(
@@ -52,6 +52,7 @@ fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
     row![
         segment(icons::SLIDERS, t("Show the tracks (Ctrl/⌘ 1)"), DetailMode::Tracks, true),
         segment(icons::QUOTE, t("Show the lyrics with their chords (Ctrl/⌘ 2)"), DetailMode::Lyrics, false),
+        segment(icons::GRID, crate::chord_grid::mode_tip(), DetailMode::Grid, false),
     ]
     .into()
 }
@@ -87,6 +88,7 @@ impl App {
         let busy = self.snapshot.is_busy(song.id);
         let body: Element<'_, Message> = match song.state {
             SeparationState::Separated if !busy && self.detail_mode == DetailMode::Lyrics => self.lyrics_page(song),
+            SeparationState::Separated if !busy && self.detail_mode == DetailMode::Grid => self.grid_page(song),
             SeparationState::Separated if !busy => {
                 // The chord diagrams under the lanes, with the chords shown; the level meter at the right of both.
                 let mut left = column![self.mixer.lane_list().map(Message::Mixer)];
@@ -157,6 +159,13 @@ impl App {
                         t("Export the lyrics and chords as a PDF or a Word document (Ctrl/⌘ Shift E)"),
                         self.can_export_pdf(song.id).then_some(Message::OpenPdf(song.id)),
                     ));
+            }
+            if self.detail_mode == DetailMode::Grid && separated {
+                actions = actions.push(icons::button(
+                    icons::FILE_TEXT,
+                    t("Export the chord grid as a PDF (Ctrl/⌘ Alt P)"),
+                    self.can_export_grid_pdf(song.id).then_some(Message::OpenGridPdf(song.id)),
+                ));
             }
             let separate = if self.snapshot.is_busy(song.id) {
                 icons::button(icons::STOP, t("Cancel Separation (Ctrl/⌘ .)"), Some(Message::CancelSeparation(song.id)))

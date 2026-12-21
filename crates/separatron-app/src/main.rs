@@ -5,6 +5,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod chord_diagrams;
+mod chord_grid;
 mod chord_lane;
 mod chord_picker;
 mod detail;
@@ -13,6 +14,7 @@ mod editor_lines;
 mod export_sheet;
 mod files;
 mod fr;
+mod grid_pdf;
 mod help;
 mod i18n;
 mod icons;
@@ -179,6 +181,8 @@ pub struct App {
     chord_diagrams_height: f32,
     /// The chords and lyrics of the selected song.
     texts: SongTexts,
+    /// The chord grid of the selected song, its section menu, and where it is scrolled.
+    grid: chord_grid::GridState,
     /// The lyrics' visible height and content height, once scrolled.
     lyrics_viewport: Option<(f32, f32)>,
     /// The row of the lyrics last scrolled to.
@@ -197,6 +201,10 @@ pub struct App {
     export_labels: bool,
     /// How the lyrics are put on paper.
     pdf_options: lyrics_pdf::PdfOptions,
+    /// How the chord grid is put on paper.
+    grid_pdf_options: grid_pdf::GridPdfOptions,
+    /// With a test library, `SEPARATRON_SHOW=grid-pdf` opens Export Chord Grid as PDF once the grid is made.
+    show_grid_pdf: bool,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
     /// What is kept between launches, as it is now.
@@ -297,10 +305,16 @@ pub enum Message {
     Picker(chord_picker::PickerMessage),
     FindLyrics(Uuid),
     LyricsScrolled(iced::widget::scrollable::Viewport),
+    /// The chord grid.
+    Grid(chord_grid::GridMessage),
+    /// The window's size, for the chord grid's width.
+    WindowResized(Size),
     Key(keyboard::Event),
     OpenExport(Uuid),
     Export(ExportMessage),
     OpenPdf(Uuid),
+    /// File > Export Chord Grid as PDF.
+    OpenGridPdf(Uuid),
     Pdf(PdfMessage),
     Editor(EditorMessage),
     Settings(SettingsMessage),
@@ -405,6 +419,8 @@ fn window_event(event: iced::Event, _status: event::Status, _window: window::Id)
         iced::Event::Window(window::Event::FileHovered(_)) => Some(Message::FileHovered),
         iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Message::FilesHoveredLeft),
         iced::Event::Window(window::Event::FileDropped(path)) => Some(Message::FileDropped(path)),
+        iced::Event::Window(window::Event::Resized(size)) => Some(Message::WindowResized(size)),
+        iced::Event::Window(window::Event::Opened { size, .. }) => Some(Message::WindowResized(size)),
         _ => None,
     }
 }
@@ -501,6 +517,8 @@ impl App {
             audacity_version: AudacityVersion::from_raw(&settings.audacity_version).unwrap_or(AudacityVersion::Aup3),
             export_labels: settings.export_labels,
             pdf_options: settings.pdf_options(),
+            grid_pdf_options: settings.grid_pdf_options(),
+            show_grid_pdf: false,
             editing: None,
             show_sidebar: settings.show_sidebar,
             list_menu: None,
@@ -513,6 +531,7 @@ impl App {
             open_menu: None,
             toolbar_menu: None,
             show_track_controls: false,
+            grid: chord_grid::GridState::default(),
         };
         app.mixer.set_metronome(
             app.settings.metronome_on,
@@ -524,7 +543,8 @@ impl App {
         app.whats_new_at_launch();
         let shown = app.screenshot_song();
         let mode = iced::system::theme().map(Message::SystemTheme);
-        (app, Task::batch([check, mode, check_for_update(), shown]))
+        let window_size = window::latest().and_then(window::size).map(Message::WindowResized);
+        (app, Task::batch([check, mode, check_for_update(), shown, window_size]))
     }
 
     /// With a test library, `SEPARATRON_SELECT=<title>` chooses that song and `SEPARATRON_POSITION=<seconds>`
@@ -538,6 +558,7 @@ impl App {
             return Task::none();
         };
         let task = self.select(Some(id));
+        self.show_grid_pdf = std::env::var("SEPARATRON_SHOW").is_ok_and(|show| show == "grid-pdf");
         if let Some(seconds) = std::env::var("SEPARATRON_POSITION").ok().and_then(|value| value.parse().ok()) {
             let _ = self.mixer.update(MixerMessage::SeekTo(seconds), &self.library);
         }
@@ -583,10 +604,12 @@ impl App {
         settings.audacity_version = self.audacity_version.file_extension().to_owned();
         settings.export_labels = self.export_labels;
         settings.lyrics_mode = self.detail_mode == DetailMode::Lyrics;
+        settings.grid_mode = self.detail_mode == DetailMode::Grid;
         settings.show_sidebar = self.show_sidebar;
         settings.song_sort = self.song_sort;
         settings.song_sort_ascending = self.song_sort_ascending;
         settings.set_pdf_options(&self.pdf_options);
+        settings.set_grid_pdf_options(&self.grid_pdf_options);
         settings.metronome_on = self.mixer.metronome_on();
         settings.metronome_volume = self.mixer.metronome_volume();
         settings.metronome_sound = self.mixer.metronome_sound().raw_value().to_owned();
@@ -760,15 +783,34 @@ impl App {
             self.snapshot.tempo_version,
             status.unwrap_or_default(),
         );
+        let lines = self.texts.lyrics.as_ref().map_or(&[][..], |file| &file.lines[..]);
+        self.grid.refresh(
+            separated.map(|song| song.id),
+            beats_folder.as_ref(),
+            (self.snapshot.chords_version, self.snapshot.lyrics_version),
+            separated.map_or(0, |song| song.capo),
+            self.texts.chords.as_deref().map(|spans| spans.as_slice()),
+            lines,
+            self.mixer.beats(),
+        );
         let Some(song) = separated else { return Task::none() };
         let id = song.id;
         let folder = self.library.folder(id);
         let wants_lyrics = self.detail_mode == DetailMode::Lyrics;
-        if (self.show_chords || wants_lyrics) && !folder.chords().exists() {
+        // The grid's sections are guessed from the lyrics.
+        let wants_texts = wants_lyrics || self.detail_mode == DetailMode::Grid;
+        if (self.show_chords || wants_texts) && !folder.chords().exists() {
             self.ask(Analysis::Chords, id);
         }
-        if wants_lyrics && !folder.lyrics().exists() {
+        if wants_texts && !folder.lyrics().exists() {
             self.ask(Analysis::Lyrics, id);
+        }
+        if self.detail_mode == DetailMode::Grid {
+            if self.show_grid_pdf && self.dialog.is_none() && self.can_export_grid_pdf(id) {
+                self.show_grid_pdf = false;
+                return Task::batch([self.follow_grid(), self.open_grid_pdf(id)]);
+            }
+            return self.follow_grid();
         }
         if !wants_lyrics {
             return Task::none();
@@ -1098,6 +1140,7 @@ impl App {
             }
             Message::Export(message) => return self.handle_export(message),
             Message::OpenPdf(id) => return self.open_pdf(id),
+            Message::OpenGridPdf(id) => return self.open_grid_pdf(id),
             Message::Pdf(message) => return self.handle_pdf(message),
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
@@ -1165,13 +1208,18 @@ impl App {
             Message::ShowDetail(mode) => {
                 self.detail_mode = mode;
                 self.followed_row = None;
+                self.grid.menu = None;
             }
+            Message::Grid(message) => return self.handle_grid(message),
+            Message::WindowResized(size) => self.grid.window = Some(size),
             Message::ToggleChords => {
                 self.show_chords = !self.show_chords;
                 self.send_queue_options();
             }
-            // Only with the chords shown, under which they go.
-            Message::ToggleChordDiagrams if self.show_chords => self.show_chord_diagrams = !self.show_chord_diagrams,
+            // Only with the chords shown, under which they go (always in the chord grid).
+            Message::ToggleChordDiagrams if self.show_chords || self.detail_mode == DetailMode::Grid => {
+                self.show_chord_diagrams = !self.show_chord_diagrams
+            }
             Message::ToggleChordDiagrams => {}
             Message::ResizeChordDiagrams(height) => self.chord_diagrams_height = height,
             // Saved once the drag ends, not at every move.
@@ -1338,11 +1386,13 @@ impl App {
         }
         if key == Key::Named(Named::Escape)
             && (self.toolbar_menu.is_some()
+                || self.grid.menu.is_some()
                 || self.list_menu.is_some()
                 || self.show_track_controls
                 || self.mixer.tempo_open)
         {
             self.toolbar_menu = None;
+            self.grid.menu = None;
             self.list_menu = None;
             self.show_track_controls = false;
             self.mixer.tempo_open = false;
@@ -1386,7 +1436,11 @@ impl App {
                     Some(Dialog::LeaveEdit(_)) => self.update(Message::Editor(EditorMessage::Leave { save: true })),
                     Some(Dialog::Revert(_)) => Task::none(),
                     Some(Dialog::Picker(_)) => self.update(Message::Picker(chord_picker::PickerMessage::Save)),
+                    Some(Dialog::RenameSection { .. }) => {
+                        self.update(Message::Grid(chord_grid::GridMessage::ConfirmRename))
+                    }
                     Some(Dialog::FindChordsAgain(id)) => self.update(Message::ConfirmFindChords(*id)),
+                    Some(Dialog::GuessSections(_)) => self.update(Message::Grid(chord_grid::GridMessage::GuessAgain)),
                     Some(Dialog::Settings(_) | Dialog::Help(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
@@ -1404,6 +1458,7 @@ impl App {
                     Some(Message::Picker(chord_picker::PickerMessage::Open(None)))
                 }
                 Key::Character("l" | "L") => song.map(Message::FindLyrics),
+                Key::Character("p" | "P") => song.filter(|id| self.can_export_grid_pdf(*id)).map(Message::OpenGridPdf),
                 Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
                     Some(Message::Mixer(MixerMessage::FindTempo))
                 }
@@ -1487,7 +1542,7 @@ impl App {
                 },
                 "r" | "R" if modifiers.shift() => self.selection.map(Message::ShowInFolder),
                 "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleDrums)),
-                "t" if self.detail_mode == DetailMode::Lyrics => Some(Message::ToggleTrackControls),
+                "t" if self.detail_mode != DetailMode::Tracks => Some(Message::ToggleTrackControls),
                 "m" | "M" if modifiers.shift() => Some(mixer(MixerMessage::AllOn)),
                 "l" | "L" if modifiers.shift() => Some(mixer(MixerMessage::ClearLoop)),
                 "l" => Some(mixer(MixerMessage::ToggleLoop)),
@@ -1499,9 +1554,14 @@ impl App {
                 "=" | "+" => Some(mixer(MixerMessage::ZoomIn)),
                 "-" => Some(mixer(MixerMessage::ZoomOut)),
                 "." => self.selection.map(Message::CancelSeparation),
+                "z" | "Z" if modifiers.shift() => {
+                    self.can_redo_sections().then_some(Message::Grid(chord_grid::GridMessage::Redo))
+                }
+                "z" if self.can_undo_sections() => Some(Message::Grid(chord_grid::GridMessage::Undo)),
                 "z" => Some(Message::Undo),
                 "1" => Some(Message::ShowDetail(DetailMode::Tracks)),
                 "2" => Some(Message::ShowDetail(DetailMode::Lyrics)),
+                "3" => Some(Message::ShowDetail(DetailMode::Grid)),
                 "k" | "K" if modifiers.shift() => Some(Message::ToggleChords),
                 "g" | "G" if modifiers.shift() => Some(Message::ToggleChordDiagrams),
                 _ => None,
@@ -1542,6 +1602,9 @@ impl App {
             layers = layers.push(menu);
         }
         if let Some(menu) = self.list_menu_overlay() {
+            layers = layers.push(menu);
+        }
+        if let Some(menu) = self.section_menu_overlay() {
             layers = layers.push(menu);
         }
         if let Some(dialog) = &self.dialog {

@@ -454,4 +454,48 @@ impl ChordEdit {
             })
             .collect()
     }
+
+    /// The chords with `chord` from `at` (a beat of the chord grid where no chord starts): the chord playing
+    /// there stops at `at`, and the new one plays until it would have ended. Where no chord plays, it lasts
+    /// until the next one, or `length` at the end.
+    pub fn insert(spans: &[ChordSpan], at: f64, chord: &str, length: f64) -> Vec<ChordSpan> {
+        if let Some(found) = spans.iter().find(|span| Self::at(span, at)) {
+            return Self::replace(spans, found.start, chord, false);
+        }
+        let mut result: Vec<ChordSpan> = Vec::with_capacity(spans.len() + 1);
+        let mut placed = false;
+        for span in spans {
+            if !placed && span.start < at && at < span.end {
+                result.push(ChordSpan::new(span.start, at, &span.chord));
+                result.push(ChordSpan::new(at, span.end, chord));
+                placed = true;
+                continue;
+            }
+            if !placed && span.start > at {
+                result.push(ChordSpan::new(at, span.start, chord));
+                placed = true;
+            }
+            result.push(span.clone());
+        }
+        if !placed {
+            result.push(ChordSpan::new(at, at + length.max(0.001), chord));
+        }
+        result
+    }
+
+    /// The chords without the one starting at `start`: the chord before it plays on in its place, or, first or
+    /// after a gap, no chord ("N").
+    pub fn remove(spans: &[ChordSpan], start: f64) -> Vec<ChordSpan> {
+        let Some(index) = spans.iter().position(|span| Self::at(span, start)) else { return spans.to_vec() };
+        let mut result = spans.to_vec();
+        let end = result[index].end;
+        match index.checked_sub(1) {
+            Some(before) if (result[before].end - start).abs() < 0.05 => {
+                result[before].end = end;
+                result.remove(index);
+            }
+            _ => result[index].chord = "N".to_string(),
+        }
+        result
+    }
 }

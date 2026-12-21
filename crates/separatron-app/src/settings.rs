@@ -1,6 +1,7 @@
 //! Settings, kept in `settings.json` beside the library, and the Settings sheet (Ctrl+,): General,
 //! Engine, Appearance. Port of the Mac app's `SettingsView`, `AppearanceSettings` and `Theme`.
 
+use crate::grid_pdf::GridPdfOptions;
 use crate::i18n::{Language, t};
 use crate::lyrics_pdf::{Paper, PdfOptions};
 use crate::lyrics_view::DetailMode;
@@ -83,6 +84,8 @@ pub struct Settings {
     /// The chords and lyrics go in the Audacity and SoundCraft projects, as labels and markers.
     pub export_labels: bool,
     pub lyrics_mode: bool,
+    /// The song's page shows the chord grid (wins over `lyrics_mode`).
+    pub grid_mode: bool,
     pub show_sidebar: bool,
     /// The output by name; `None`: the system's default.
     pub output_device: Option<String>,
@@ -95,6 +98,11 @@ pub struct Settings {
     pub pdf_paper: Option<PaperSetting>,
     /// Export Lyrics makes a Word document instead of a PDF.
     pub lyrics_word: bool,
+    /// The chord grid's PDF: its columns, chord size and margins (the paper is the lyrics').
+    pub grid_pdf_columns: usize,
+    pub grid_pdf_font_size: f32,
+    pub grid_pdf_top_margin: f32,
+    pub grid_pdf_bottom_margin: f32,
     /// The browser whose YouTube session Import from YouTube uses.
     pub youtube_browser: CookieBrowser,
     /// The metronome track: on, its volume, and its sound (`MetronomeSound`'s raw value).
@@ -118,6 +126,7 @@ pub enum PaperSetting {
 impl Default for Settings {
     fn default() -> Self {
         let pdf = PdfOptions::default();
+        let grid = GridPdfOptions::default();
         Self {
             language: Language::System,
             appearance: Appearance::System,
@@ -132,6 +141,7 @@ impl Default for Settings {
             audacity_version: "aup3".to_owned(),
             export_labels: true,
             lyrics_mode: false,
+            grid_mode: false,
             show_sidebar: true,
             output_device: None,
             pdf_columns: pdf.columns,
@@ -141,6 +151,10 @@ impl Default for Settings {
             pdf_bottom_margin: pdf.bottom_margin,
             pdf_paper: None,
             lyrics_word: false,
+            grid_pdf_columns: grid.columns,
+            grid_pdf_font_size: grid.font_size,
+            grid_pdf_top_margin: grid.top_margin,
+            grid_pdf_bottom_margin: grid.bottom_margin,
             youtube_browser: CookieBrowser::None,
             metronome_on: false,
             metronome_volume: 0.8,
@@ -190,6 +204,23 @@ impl Settings {
         }
     }
 
+    pub fn grid_pdf_options(&self) -> GridPdfOptions {
+        let (low, high) = PdfOptions::MARGINS;
+        GridPdfOptions {
+            columns: self.grid_pdf_columns.clamp(1, 2),
+            font_size: self.grid_pdf_font_size.clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1),
+            top_margin: self.grid_pdf_top_margin.clamp(low, high),
+            bottom_margin: self.grid_pdf_bottom_margin.clamp(low, high),
+        }
+    }
+
+    pub fn set_grid_pdf_options(&mut self, options: &GridPdfOptions) {
+        self.grid_pdf_columns = options.columns;
+        self.grid_pdf_font_size = options.font_size;
+        self.grid_pdf_top_margin = options.top_margin;
+        self.grid_pdf_bottom_margin = options.bottom_margin;
+    }
+
     pub fn set_pdf_options(&mut self, options: &PdfOptions) {
         self.pdf_columns = options.columns;
         self.pdf_font_size = options.font_size;
@@ -206,7 +237,13 @@ impl Settings {
     }
 
     pub fn detail_mode(&self) -> DetailMode {
-        if self.lyrics_mode { DetailMode::Lyrics } else { DetailMode::Tracks }
+        if self.grid_mode {
+            DetailMode::Grid
+        } else if self.lyrics_mode {
+            DetailMode::Lyrics
+        } else {
+            DetailMode::Tracks
+        }
     }
 
     /// The app's theme: the light or dark one, with the accent. `None` leaves it all to the toolkit.

@@ -123,8 +123,8 @@ pub struct PdfDocument {
 }
 
 /// A font and what is needed to measure with it.
-struct Face {
-    font: Font,
+pub(crate) struct Face {
+    pub(crate) font: Font,
     units: f32,
     /// Advance of each character, in font units, read once.
     advances: std::collections::HashMap<char, u16>,
@@ -156,28 +156,34 @@ impl Face {
         Self { font, units: f32::from(face.units_per_em()), advances, missing, ascender, line }
     }
 
-    fn width(&self, text: &str, size: f32) -> f32 {
+    pub(crate) fn width(&self, text: &str, size: f32) -> f32 {
         let units: u32 = text.chars().map(|c| u32::from(*self.advances.get(&c).unwrap_or(&self.missing))).sum();
         units as f32 / self.units * size
     }
 
-    fn line_height(&self, size: f32) -> f32 {
+    pub(crate) fn line_height(&self, size: f32) -> f32 {
         (self.line / self.units * size).ceil()
     }
 
-    fn ascent(&self, size: f32) -> f32 {
+    pub(crate) fn ascent(&self, size: f32) -> f32 {
         self.ascender / self.units * size
     }
 }
 
 /// A chord as the PDF's font can print it: Inter has no ♯ or ♭, so "F#m" and "Bb", as chord sheets write them.
-fn printable(chord: &str) -> String {
+pub(crate) fn printable(chord: &str) -> String {
     chord.replace('♯', "#").replace('♭', "b")
 }
 
-fn faces() -> &'static (Face, Face) {
+pub(crate) fn faces() -> &'static (Face, Face) {
     static FACES: OnceLock<(Face, Face)> = OnceLock::new();
     FACES.get_or_init(|| (Face::load(REGULAR), Face::load(BOLD)))
+}
+
+/// Inter's semibold face, for the chord grid.
+pub(crate) fn semibold() -> &'static Face {
+    static FACE: OnceLock<Face> = OnceLock::new();
+    FACE.get_or_init(|| Face::load(crate::style::FONT_FACES[2]))
 }
 
 fn mono_faces() -> &'static (Face, Face) {

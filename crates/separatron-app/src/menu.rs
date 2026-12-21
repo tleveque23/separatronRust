@@ -1,6 +1,7 @@
 //! The menu bar at the top of the window: File, Edit, Song, Playback, Track, View. Every action of the
 //! app is in a menu, with its keyboard shortcut. Port of the Mac app's `commands` in `App.swift`.
 
+use crate::chord_grid::GridMessage;
 use crate::i18n::t;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
@@ -237,12 +238,27 @@ impl App {
                     "Ctrl+Shift+E",
                     id.filter(|id| self.can_export_pdf(*id)).map(Message::OpenPdf),
                 )
+                .item(
+                    t("Export Chord Grid as PDF…"),
+                    "Ctrl+Alt+P",
+                    id.filter(|id| self.can_export_grid_pdf(*id)).map(Message::OpenGridPdf),
+                )
                 .separator()
                 .item(t("Settings…"), "Ctrl+,", Some(Message::Settings(SettingsMessage::Open)))
                 .separator()
                 .item(t("Quit Separatron"), "Ctrl+Q", Some(Message::Quit)),
             MenuId::Edit => builder
                 .item(t("Undo Delete"), "Ctrl+Z", when(self.deleted.is_some(), Message::Undo))
+                .item(
+                    t("Undo Section Change"),
+                    "Ctrl+Z",
+                    self.can_undo_sections().then_some(Message::Grid(GridMessage::Undo)),
+                )
+                .item(
+                    t("Redo Section Change"),
+                    "Ctrl+Shift+Z",
+                    self.can_redo_sections().then_some(Message::Grid(GridMessage::Redo)),
+                )
                 .separator()
                 .item(t("Find"), "Ctrl+F", Some(Message::FocusSearch))
                 .separator()
@@ -303,6 +319,44 @@ impl App {
                         t("Change Chord…"),
                         "Ctrl+Alt+G",
                         when(self.can_change_chord(), Message::Picker(crate::chord_picker::PickerMessage::Open(None))),
+                    )
+                    .separator()
+                    .item(
+                        t("Sections…"),
+                        "",
+                        when(self.can_change_sections(), Message::Grid(GridMessage::OpenMenuHere)),
+                    )
+                    .item(
+                        t("Split Section Here"),
+                        "",
+                        self.can_split_here().then_some(Message::Grid(GridMessage::SplitHere)),
+                    )
+                    .item(
+                        t("Merge with Previous"),
+                        "",
+                        self.section_playing()
+                            .filter(|index| *index > 0)
+                            .map(|index| Message::Grid(GridMessage::MergeWithPrevious(index))),
+                    )
+                    .item(
+                        t("Merge with Next"),
+                        "",
+                        self.section_playing()
+                            .filter(|index| index + 1 < self.grid.data.sections.len())
+                            .map(|index| Message::Grid(GridMessage::MergeWithNext(index))),
+                    )
+                    .item(
+                        t("Rename Section…"),
+                        "",
+                        self.section_playing().map(|index| Message::Grid(GridMessage::Rename(index))),
+                    )
+                    .item(
+                        t("Guess Sections Again…"),
+                        "",
+                        when(
+                            self.can_change_sections() && self.grid.data.saved,
+                            Message::Grid(GridMessage::RequestGuessAgain),
+                        ),
                     )
                     .separator()
                     .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))
@@ -407,13 +461,19 @@ impl App {
                     self.detail_mode == DetailMode::Lyrics,
                     when(separated, Message::ShowDetail(DetailMode::Lyrics)),
                 )
+                .toggle(
+                    t("Chord Grid"),
+                    "Ctrl+3",
+                    self.detail_mode == DetailMode::Grid,
+                    when(separated, Message::ShowDetail(DetailMode::Grid)),
+                )
                 .separator()
                 .toggle(t("Show Chords"), "Ctrl+Shift+K", self.show_chords, Some(Message::ToggleChords))
                 .toggle(
                     t("Show Chord Diagrams"),
                     "Ctrl+Shift+G",
                     self.show_chord_diagrams,
-                    self.show_chords.then_some(Message::ToggleChordDiagrams),
+                    (self.show_chords || self.detail_mode == DetailMode::Grid).then_some(Message::ToggleChordDiagrams),
                 )
                 .separator()
                 .entries_from(self.sort_items())
@@ -425,7 +485,7 @@ impl App {
                     t("Track Controls"),
                     "Ctrl+T",
                     self.show_track_controls,
-                    when(tracks && self.detail_mode == DetailMode::Lyrics, Message::ToggleTrackControls),
+                    when(tracks && self.detail_mode != DetailMode::Tracks, Message::ToggleTrackControls),
                 )
                 .separator()
                 .item(
