@@ -1,8 +1,9 @@
 //! The chords of a song in a grid, as on Chordify (View > Chord Grid, Ctrl+3): a cell per beat, a bar
 //! line between bars, four bars in a row, each section from a new row under its colored label. A chord is
 //! written where it starts. The beat playing is filled with the accent and its row stays in view. A click
-//! goes to a beat, a drag over beats loops them, a double click changes the chord, and a right click on a
-//! bar starts, changes, renames, or removes a section. Port of the Mac app's `ChordGridView`; the rules
+//! goes to a beat, a drag over beats loops them, a double click changes the chord. A right click on a bar
+//! splits, changes, renames, or merges a section; a click on a section's label opens its panel, a drag moves
+//! its start; Ctrl+Z and Ctrl+Shift+Z undo and redo. Port of the Mac app's `ChordGridView`; the rules
 //! are `core::chord_grid` and `core::sections`.
 
 use crate::chord_picker::PickerMessage;
@@ -54,6 +55,8 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// A press that moves this far is a drag (a loop), not a click.
 const DRAG_DISTANCE: f32 = 6.0;
 const MENU_WIDTH: f32 = 240.0;
+/// The most section changes kept to undo.
+const UNDO_DEPTH: usize = 50;
 
 /// The chord grid of the selected song: its beats (the metronome's), bars, and sections, the ones the
 /// person set or else the ones guessed from the lyrics.
@@ -70,12 +73,18 @@ pub struct GridData {
     pub saved: bool,
 }
 
-/// The section menu, open on a bar: at the mouse (a right click), or in the middle (the Song menu).
+/// The section menu, open on a bar: at the mouse (a right click), or in the middle (the Song menu); or a
+/// section's panel, from a click on its label.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SectionMenu {
     pub bar: usize,
     pub at: Option<Point>,
+    /// The section whose label was clicked: its panel, not the bar's menu.
+    pub panel: Option<usize>,
 }
+
+/// The sections before a change: the person's, or `None` for the guessed ones.
+type SectionsState = Option<Vec<SongSection>>;
 
 /// What the grid was made from: the song, its chords' and lyrics' versions, the capo, the sections' version, the
 /// beats' count, and the first and last beats' times (their bits).
@@ -94,6 +103,11 @@ pub struct GridState {
     followed: Option<u32>,
     /// The window's size, for the grid's width outside of its view.
     pub window: Option<Size>,
+    /// The section panel's name, as typed.
+    pub panel_name: String,
+    /// Section changes to undo and redo, for the song they were made on.
+    undo: Vec<SectionsState>,
+    redo: Vec<SectionsState>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,13 +120,26 @@ pub enum GridMessage {
     /// Song > Sections…: the menu on the bar playing.
     OpenMenuHere,
     CloseMenu,
-    Start(SectionKind, usize),
+    /// Split Section Here: a section from this bar.
+    Split(usize),
+    /// Split at Bar Playing.
+    SplitHere,
     Change(usize, SectionKind),
     Rename(usize),
     RenameEdited(String),
     ConfirmRename,
-    Remove(usize),
+    /// The name typed in a section's panel, then saved.
+    PanelName(String),
+    SavePanelName,
+    MergeWithPrevious(usize),
+    MergeWithNext(usize),
+    /// A section's label dragged: it starts on this bar.
+    Move(usize, usize),
+    /// Guess Sections Again…: asks first when the sections were changed.
+    RequestGuessAgain,
     GuessAgain,
+    Undo,
+    Redo,
     Scrolled(iced::widget::scrollable::Viewport),
 }
 
@@ -147,6 +174,8 @@ impl GridState {
         if key.map(|key| key.0) != self.key.map(|key| key.0) {
             self.menu = None;
             self.followed = None;
+            self.undo.clear();
+            self.redo.clear();
         }
         self.key = key;
         let Some(folder) = folder else {
@@ -262,14 +291,21 @@ impl App {
         let playing = ChordGridRules::beat_at(position, &data.beats);
         let shown_loop = self.mixer.loop_region().filter(|_| self.mixer.is_looping());
         let duration = self.mixer.duration();
+        let can_change = self.can_change_sections();
         iced::widget::responsive(move |available| {
             let width = GridState::width_in(available.width);
             let geometry = Arc::new(GridState::geometry(&data, width));
             let height = geometry.height as f32;
-            let grid =
-                canvas::Canvas::new(GridCanvas { data: Arc::clone(&data), geometry, playing, shown_loop, duration })
-                    .width(width)
-                    .height(height);
+            let grid = canvas::Canvas::new(GridCanvas {
+                can_change,
+                data: Arc::clone(&data),
+                geometry,
+                playing,
+                shown_loop,
+                duration,
+            })
+            .width(width)
+            .height(height);
             scrollable(container(grid).padding([space::XL, space::SECTION]).center_x(Length::Fill))
                 .style(style::scrollbar)
                 .id(GRID_SCROLL)
@@ -294,20 +330,51 @@ impl App {
                 let index = ChordDiagramStrip::playing(time + 0.001, &self.texts.diagram_chords);
                 return self.handle(Message::Picker(PickerMessage::Open(Some(index))));
             }
-            GridMessage::OpenMenu(menu) => self.grid.menu = self.can_change_sections().then_some(menu),
+            GridMessage::OpenMenu(menu) => {
+                if let Some(index) = menu.panel {
+                    self.grid.panel_name =
+                        data.sections.get(index).and_then(|section| section.name.clone()).unwrap_or_default();
+                }
+                self.grid.menu = self.can_change_sections().then_some(menu);
+            }
             GridMessage::OpenMenuHere => {
                 self.grid.menu = ChordGridRules::bar_at(self.mixer.position(), &data.bars)
                     .filter(|_| self.can_change_sections())
-                    .map(|bar| SectionMenu { bar, at: None });
+                    .map(|bar| SectionMenu { bar, at: None, panel: None });
             }
-            GridMessage::CloseMenu => self.grid.menu = None,
-            GridMessage::Start(kind, bar) => {
+            GridMessage::CloseMenu => self.close_section_menu(),
+            GridMessage::Split(bar) => {
                 self.grid.menu = None;
-                self.save_sections(SectionRules::starting(kind, bar, &data.sections, &data.bars));
+                self.save_sections(SectionRules::splitting(bar, &data.sections, &data.bars));
+            }
+            GridMessage::SplitHere => {
+                self.grid.menu = None;
+                if let Some(bar) = self.bar_playing() {
+                    self.save_sections(SectionRules::splitting(bar, &data.sections, &data.bars));
+                }
             }
             GridMessage::Change(index, kind) => {
-                self.grid.menu = None;
+                // In a panel, the kind changes and the panel stays.
+                if self.grid.menu.is_none_or(|menu| menu.panel.is_none()) {
+                    self.grid.menu = None;
+                }
                 self.save_sections(SectionRules::changing(index, kind, &data.sections));
+            }
+            GridMessage::PanelName(name) => self.grid.panel_name = name,
+            GridMessage::SavePanelName => {
+                self.save_panel_name();
+                self.grid.menu = None;
+            }
+            GridMessage::MergeWithPrevious(index) => {
+                self.grid.menu = None;
+                self.save_sections(SectionRules::merging_with_previous(index, &data.sections));
+            }
+            GridMessage::MergeWithNext(index) => {
+                self.grid.menu = None;
+                self.save_sections(SectionRules::merging_with_next(index, &data.sections));
+            }
+            GridMessage::Move(index, bar) => {
+                self.save_sections(SectionRules::moving(index, bar, &data.sections, &data.bars));
             }
             GridMessage::Rename(index) => {
                 self.grid.menu = None;
@@ -327,15 +394,40 @@ impl App {
                     self.save_sections(SectionRules::renaming(index, &name, &data.sections));
                 }
             }
-            GridMessage::Remove(index) => {
+            GridMessage::RequestGuessAgain => {
                 self.grid.menu = None;
-                self.save_sections(SectionRules::removing(index, &data.sections));
+                match song {
+                    Some((id, _)) if data.saved => self.dialog = Some(Dialog::GuessSections(id)),
+                    _ => return self.handle_grid(GridMessage::GuessAgain),
+                }
             }
             GridMessage::GuessAgain => {
                 self.grid.menu = None;
-                if let Some((_, folder)) = song {
-                    let _ = std::fs::remove_file(folder.sections());
-                    self.grid.sections_version += 1;
+                if let Some(Dialog::GuessSections(id)) = self.dialog {
+                    self.dialog = None;
+                    if song.as_ref().is_none_or(|(selected, _)| *selected != id) {
+                        return iced::Task::none();
+                    }
+                }
+                if song.is_some() && data.saved {
+                    let before = self.sections_state();
+                    self.grid.undo.push(before);
+                    self.grid.redo.clear();
+                    self.apply_sections(None);
+                }
+            }
+            GridMessage::Undo => {
+                if let Some(state) = self.grid.undo.pop() {
+                    let now = self.sections_state();
+                    self.grid.redo.push(now);
+                    self.apply_sections(state);
+                }
+            }
+            GridMessage::Redo => {
+                if let Some(state) = self.grid.redo.pop() {
+                    let now = self.sections_state();
+                    self.grid.undo.push(now);
+                    self.apply_sections(state);
                 }
             }
             GridMessage::Scrolled(viewport) => {
@@ -365,14 +457,79 @@ impl App {
             && !self.grid.data.bars.is_empty()
     }
 
-    /// Saves the song's sections in `sections.json`: from now on they are the person's, not guessed.
+    /// Saves the song's sections in `sections.json`: from now on they are the person's, not guessed. Undo
+    /// puts back the ones before.
     fn save_sections(&mut self, sections: Vec<SongSection>) {
+        if sections == self.grid.data.sections && self.grid.data.saved {
+            return;
+        }
+        let before = self.sections_state();
+        if self.grid.undo.len() >= UNDO_DEPTH {
+            self.grid.undo.remove(0);
+        }
+        self.grid.undo.push(before);
+        self.grid.redo.clear();
+        self.apply_sections(Some(sections));
+    }
+
+    /// The sections as they are now, to undo a change.
+    fn sections_state(&self) -> SectionsState {
+        self.grid.data.saved.then(|| self.grid.data.sections.clone())
+    }
+
+    /// Writes the sections, or with `None` goes back to the guessed ones.
+    fn apply_sections(&mut self, state: SectionsState) {
         let Some(song) = self.selected_song() else { return };
-        let folder = self.library.folder(song.id);
-        if let Err(error) = SectionRules::save(&sections, &folder.sections()) {
+        let path = self.library.folder(song.id).sections();
+        let result = match state {
+            Some(sections) => SectionRules::save(&sections, &path),
+            None => std::fs::remove_file(&path).or_else(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(error),
+            }),
+        };
+        if let Err(error) = result {
             self.error = Some(error.to_string());
         }
         self.grid.sections_version += 1;
+    }
+
+    /// Edit > Undo and Redo, for the sections while the grid is shown.
+    pub(crate) fn can_undo_sections(&self) -> bool {
+        self.can_change_sections() && !self.grid.undo.is_empty()
+    }
+
+    pub(crate) fn can_redo_sections(&self) -> bool {
+        self.can_change_sections() && !self.grid.redo.is_empty()
+    }
+
+    /// Closes the section menu or panel; a name typed in the panel is kept.
+    fn close_section_menu(&mut self) {
+        self.save_panel_name();
+        self.grid.menu = None;
+    }
+
+    fn save_panel_name(&mut self) {
+        let Some(index) = self.grid.menu.and_then(|menu| menu.panel) else { return };
+        let data = Arc::clone(&self.grid.data);
+        let Some(section) = data.sections.get(index) else { return };
+        let typed = self.grid.panel_name.trim();
+        if section.name.as_deref().unwrap_or("") != typed {
+            self.save_sections(SectionRules::renaming(index, typed, &data.sections));
+        }
+    }
+
+    /// The bar playing, in the grid.
+    fn bar_playing(&self) -> Option<usize> {
+        ChordGridRules::bar_at(self.mixer.position(), &self.grid.data.bars)
+    }
+
+    /// Song > Split Section Here, on the bar playing, where no section starts yet.
+    pub(crate) fn can_split_here(&self) -> bool {
+        self.can_change_sections()
+            && self
+                .bar_playing()
+                .is_some_and(|bar| !SectionRules::starts_at_bar(bar, &self.grid.data.sections, &self.grid.data.bars))
     }
 
     /// The section a bar is in, its index and title.
@@ -382,23 +539,21 @@ impl App {
         Some((index, data.titles.get(index)?.as_str()))
     }
 
-    /// Song > Rename Section… and Remove Section, on the section playing.
+    /// Song > Rename Section… and Merge, on the section playing.
     pub(crate) fn section_playing(&self) -> Option<usize> {
         if !self.can_change_sections() {
             return None;
         }
-        let bar = ChordGridRules::bar_at(self.mixer.position(), &self.grid.data.bars)?;
+        let bar = self.bar_playing()?;
         self.section_of(bar).map(|(index, _)| index)
     }
 
-    /// The section menu over the window, at the mouse; a click elsewhere closes it.
+    /// The section menu over the window, at the mouse; a click elsewhere closes it. From a label, the section's
+    /// panel: its kind, its name, merge, and split.
     pub(crate) fn section_menu_overlay(&self) -> Option<Element<'_, Message>> {
         let menu = self.grid.menu?;
         let data = &self.grid.data;
         let grid = Message::Grid;
-        let starts_here = SectionRules::starts_at_bar(menu.bar, &data.sections, &data.bars);
-        let section = self.section_of(menu.bar);
-        let mut items = Column::new().width(MENU_WIDTH).spacing(2);
         let item = |label: String, message: Option<Message>| {
             button(text(label).size(size::CALLOUT))
                 .width(Length::Fill)
@@ -406,41 +561,105 @@ impl App {
                 .style(crate::menu::item_style)
                 .on_press_maybe(message)
         };
-        items = items.push(
-            text(if starts_here { t("Change Section") } else { t("Start Section Here") })
-                .size(size::CAPTION)
-                .style(style::secondary_text),
-        );
-        for kind in SectionKind::ALL {
-            let message = match section {
-                Some((index, _)) if starts_here => GridMessage::Change(index, kind),
-                _ => GridMessage::Start(kind, menu.bar),
-            };
-            items = items.push(item(t(kind.title()).to_owned(), Some(grid(message))));
-        }
-        items = items.push(container(rule::horizontal(1)).padding([space::XS, space::SM]));
-        let (rename, remove) = match section {
-            Some((_, title)) => {
-                (crate::tr!("Rename “{title}”…", title = title), crate::tr!("Remove “{title}”", title = title))
+        let heading = |label: String| text(label).size(size::CAPTION).style(style::secondary_text);
+        let separator = || container(rule::horizontal(1)).padding([space::XS, space::SM]);
+        let count = data.sections.len();
+        let mut items = Column::new().width(MENU_WIDTH).spacing(2);
+        let rows;
+        match menu.panel {
+            Some(index) => {
+                let section = data.sections.get(index)?;
+                let title = data.titles.get(index).cloned().unwrap_or_default();
+                items = items.push(
+                    container(text(title).size(size::HEADLINE).font(style::semibold())).padding([space::XS, space::SM]),
+                );
+                items = items.push(container(heading(t("Section Kind").to_owned())).padding([0.0, space::SM]));
+                for kind in SectionKind::ALL {
+                    let mark = if kind == section.kind { "✓ " } else { "    " };
+                    items = items
+                        .push(item(format!("{mark}{}", t(kind.title())), Some(grid(GridMessage::Change(index, kind)))));
+                }
+                items = items.push(separator()).push(
+                    container(
+                        iced::widget::text_input(t(section.kind.title()), &self.grid.panel_name)
+                            .style(style::field)
+                            .on_input(|name| Message::Grid(GridMessage::PanelName(name)))
+                            .on_submit(grid(GridMessage::SavePanelName))
+                            .padding([space::XS, space::SM]),
+                    )
+                    .padding([space::XS, space::SM]),
+                );
+                items = items
+                    .push(separator())
+                    .push(item(
+                        t("Merge with Previous").to_owned(),
+                        (index > 0).then_some(grid(GridMessage::MergeWithPrevious(index))),
+                    ))
+                    .push(item(
+                        t("Merge with Next").to_owned(),
+                        (index + 1 < count).then_some(grid(GridMessage::MergeWithNext(index))),
+                    ))
+                    .push(item(
+                        t("Split at Bar Playing").to_owned(),
+                        self.can_split_here().then_some(grid(GridMessage::SplitHere)),
+                    ));
+                rows = SectionKind::ALL.len() as f32 + 7.0;
             }
-            None => (t("Rename Section…").to_owned(), t("Remove Section").to_owned()),
-        };
-        items = items
-            .push(item(rename, section.map(|(index, _)| grid(GridMessage::Rename(index)))))
-            .push(item(remove, section.map(|(index, _)| grid(GridMessage::Remove(index)))))
-            .push(container(rule::horizontal(1)).padding([space::XS, space::SM]))
-            .push(item(t("Guess Sections Again").to_owned(), data.saved.then_some(grid(GridMessage::GuessAgain))));
+            None => {
+                let starts_here = SectionRules::starts_at_bar(menu.bar, &data.sections, &data.bars);
+                let section = self.section_of(menu.bar);
+                items = items.push(item(
+                    t("Split Section Here").to_owned(),
+                    (!starts_here).then_some(grid(GridMessage::Split(menu.bar))),
+                ));
+                if let Some((index, _)) = section {
+                    let current = data.sections.get(index).map(|section| section.kind);
+                    items = items
+                        .push(separator())
+                        .push(container(heading(t("Section Kind").to_owned())).padding([0.0, space::SM]));
+                    for kind in SectionKind::ALL {
+                        let mark = if Some(kind) == current { "✓ " } else { "    " };
+                        items = items.push(item(
+                            format!("{mark}{}", t(kind.title())),
+                            Some(grid(GridMessage::Change(index, kind))),
+                        ));
+                    }
+                }
+                let rename = match section {
+                    Some((_, title)) => crate::tr!("Rename “{title}”…", title = title),
+                    None => t("Rename Section…").to_owned(),
+                };
+                let index = section.map(|(index, _)| index);
+                items = items
+                    .push(separator())
+                    .push(item(rename, index.map(|index| grid(GridMessage::Rename(index)))))
+                    .push(item(
+                        t("Merge with Previous").to_owned(),
+                        index.filter(|index| *index > 0).map(|index| grid(GridMessage::MergeWithPrevious(index))),
+                    ))
+                    .push(item(
+                        t("Merge with Next").to_owned(),
+                        index.filter(|index| index + 1 < count).map(|index| grid(GridMessage::MergeWithNext(index))),
+                    ))
+                    .push(separator())
+                    .push(item(
+                        t("Guess Sections Again…").to_owned(),
+                        data.saved.then_some(grid(GridMessage::RequestGuessAgain)),
+                    ));
+                rows = if section.is_some() { SectionKind::ALL.len() as f32 + 7.0 } else { 6.0 };
+            }
+        }
         let card = opaque(container(items).padding(space::XS).style(style::popover));
         let close = mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(grid(GridMessage::CloseMenu));
         let placed: Element<'_, Message> = match (menu.at, self.grid.window) {
             (Some(at), window) => {
                 // Inside the window: up or left of the mouse when it would go past an edge.
-                let height = 30.0 * (SectionKind::ALL.len() as f32 + 4.0);
+                let height = 30.0 * rows;
                 let (x, y) = match window {
                     Some(window) => (
                         if at.x + MENU_WIDTH + space::SM > window.width { at.x - MENU_WIDTH } else { at.x },
-                        if at.y + height > window.height { (at.y - height).max(space::XS) } else { at.y },
+                        if at.y + height > window.height { (window.height - height).max(space::XS) } else { at.y },
                     ),
                     None => (at.x, at.y),
                 };
@@ -475,6 +694,8 @@ impl App {
 
 /// What the grid's canvas draws, and how it answers the mouse.
 struct GridCanvas {
+    /// Sections can be changed: a label can be clicked or dragged.
+    can_change: bool,
     data: Arc<GridData>,
     geometry: Arc<ChordGridGeometry>,
     playing: Option<usize>,
@@ -488,6 +709,34 @@ struct Press {
     down: Option<(Point, Option<usize>)>,
     dragging: bool,
     last_click: Option<(Instant, usize)>,
+    /// A press on a section's label: a click opens its panel, a drag moves its start to `target`.
+    label: Option<usize>,
+    target: Option<usize>,
+}
+
+impl GridCanvas {
+    /// The section whose label is at `point`.
+    fn label_at(&self, point: Point) -> Option<usize> {
+        let (x, y) = (f64::from(point.x), f64::from(point.y));
+        self.geometry
+            .labels
+            .iter()
+            .find(|label| {
+                x >= label.rect.x
+                    && x <= label.rect.x + label.rect.width
+                    && y >= label.rect.y
+                    && y <= label.rect.y + label.rect.height
+            })
+            .map(|label| label.section)
+    }
+
+    /// The bar a dragged section would start on: the one at the pointer, kept between its neighbors.
+    fn target_bar(&self, section: usize, point: Point) -> Option<usize> {
+        let beat = self.geometry.nearest_beat(f64::from(point.x), f64::from(point.y))?;
+        let (bar, _) = ChordGridRules::place_of_beat(beat, &self.data.bars)?;
+        let (low, high) = SectionRules::movable_bars(section, &self.data.sections, &self.data.bars)?;
+        Some(bar.clamp(low, high))
+    }
 }
 
 impl Program<Message> for GridCanvas {
@@ -508,6 +757,8 @@ impl Program<Message> for GridCanvas {
                 let beat = geometry.nearest_beat(f64::from(point.x), f64::from(point.y));
                 press.down = Some((point, beat));
                 press.dragging = false;
+                press.label = self.label_at(point).filter(|_| self.can_change);
+                press.target = None;
                 Some(Action::capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
@@ -517,13 +768,32 @@ impl Program<Message> for GridCanvas {
                     return None;
                 }
                 press.dragging = true;
+                if let Some(section) = press.label {
+                    let target = self.target_bar(section, point);
+                    if target != press.target {
+                        press.target = target;
+                        return Some(Action::request_redraw().and_capture());
+                    }
+                    return Some(Action::capture());
+                }
                 let last = geometry.nearest_beat(f64::from(point.x), f64::from(point.y))?;
                 let region = ChordGridRules::loop_region(first?, last, &self.data.beats, self.duration)?;
                 Some(Action::publish(grid(GridMessage::Loop(region.start(), region.end()))).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 let (point, _) = press.down.take()?;
-                if std::mem::take(&mut press.dragging) {
+                let dragged = std::mem::take(&mut press.dragging);
+                if let Some(section) = press.label.take() {
+                    let target = press.target.take();
+                    let message = if dragged {
+                        GridMessage::Move(section, target?)
+                    } else {
+                        let bar = geometry.bar_at(f64::from(point.x), f64::from(point.y), &self.data.bars).unwrap_or(0);
+                        GridMessage::OpenMenu(SectionMenu { bar, at: cursor.position(), panel: Some(section) })
+                    };
+                    return Some(Action::publish(grid(message)).and_capture());
+                }
+                if dragged {
                     return Some(Action::capture());
                 }
                 let beat = geometry.beat_at(f64::from(point.x), f64::from(point.y))?;
@@ -543,7 +813,7 @@ impl Program<Message> for GridCanvas {
                 let point = cursor.position_in(bounds)?;
                 let bar = geometry.bar_at(f64::from(point.x), f64::from(point.y), &self.data.bars)?;
                 let at = cursor.position();
-                Some(Action::publish(grid(GridMessage::OpenMenu(SectionMenu { bar, at }))).and_capture())
+                Some(Action::publish(grid(GridMessage::OpenMenu(SectionMenu { bar, at, panel: None }))).and_capture())
             }
             _ => None,
         }
@@ -551,7 +821,7 @@ impl Program<Message> for GridCanvas {
 
     fn draw(
         &self,
-        _press: &Self::State,
+        press: &Self::State,
         renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
@@ -641,12 +911,33 @@ impl Program<Message> for GridCanvas {
                 });
             });
         }
+        // Where a dragged label's section would start: its bar outlined.
+        if let Some(bar) = press.target.and_then(|bar| self.data.bars.get(bar)) {
+            let cells: Vec<Rectangle> =
+                bar.cells.iter().filter_map(|cell| geometry.cells.get(&cell.beat)).map(rect).collect();
+            if let (Some(first), Some(last)) = (cells.first(), cells.last()) {
+                let outline = Rectangle::new(
+                    Point::new(first.x - 2.0, first.y - 2.0),
+                    Size::new(last.x + last.width - first.x + 4.0, first.height + 4.0),
+                );
+                frame.stroke(
+                    &Path::rounded_rectangle(outline.position(), outline.size(), radius::SMALL.into()),
+                    canvas::Stroke::default().with_color(accent).with_width(2.0),
+                );
+            }
+        }
         vec![frame.into_geometry()]
     }
 
-    fn mouse_interaction(&self, _press: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
-        let over =
-            cursor.position_in(bounds).and_then(|point| self.geometry.beat_at(f64::from(point.x), f64::from(point.y)));
+    fn mouse_interaction(&self, press: &Self::State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if press.label.is_some() && press.dragging {
+            return mouse::Interaction::Grabbing;
+        }
+        let Some(point) = cursor.position_in(bounds) else { return mouse::Interaction::default() };
+        if self.can_change && self.label_at(point).is_some() {
+            return mouse::Interaction::Grab;
+        }
+        let over = self.geometry.beat_at(f64::from(point.x), f64::from(point.y));
         if over.is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 }

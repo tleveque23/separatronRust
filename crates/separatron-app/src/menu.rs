@@ -244,6 +244,16 @@ impl App {
                 .item(t("Quit Separatron"), "Ctrl+Q", Some(Message::Quit)),
             MenuId::Edit => builder
                 .item(t("Undo Delete"), "Ctrl+Z", when(self.deleted.is_some(), Message::Undo))
+                .item(
+                    t("Undo Section Change"),
+                    "Ctrl+Z",
+                    self.can_undo_sections().then_some(Message::Grid(GridMessage::Undo)),
+                )
+                .item(
+                    t("Redo Section Change"),
+                    "Ctrl+Shift+Z",
+                    self.can_redo_sections().then_some(Message::Grid(GridMessage::Redo)),
+                )
                 .separator()
                 .item(t("Find"), "Ctrl+F", Some(Message::FocusSearch))
                 .separator()
@@ -312,19 +322,36 @@ impl App {
                         when(self.can_change_sections(), Message::Grid(GridMessage::OpenMenuHere)),
                     )
                     .item(
+                        t("Split Section Here"),
+                        "",
+                        self.can_split_here().then_some(Message::Grid(GridMessage::SplitHere)),
+                    )
+                    .item(
+                        t("Merge with Previous"),
+                        "",
+                        self.section_playing()
+                            .filter(|index| *index > 0)
+                            .map(|index| Message::Grid(GridMessage::MergeWithPrevious(index))),
+                    )
+                    .item(
+                        t("Merge with Next"),
+                        "",
+                        self.section_playing()
+                            .filter(|index| index + 1 < self.grid.data.sections.len())
+                            .map(|index| Message::Grid(GridMessage::MergeWithNext(index))),
+                    )
+                    .item(
                         t("Rename Section…"),
                         "",
                         self.section_playing().map(|index| Message::Grid(GridMessage::Rename(index))),
                     )
                     .item(
-                        t("Remove Section"),
+                        t("Guess Sections Again…"),
                         "",
-                        self.section_playing().map(|index| Message::Grid(GridMessage::Remove(index))),
-                    )
-                    .item(
-                        t("Guess Sections Again"),
-                        "",
-                        when(self.can_change_sections(), Message::Grid(GridMessage::GuessAgain)),
+                        when(
+                            self.can_change_sections() && self.grid.data.saved,
+                            Message::Grid(GridMessage::RequestGuessAgain),
+                        ),
                     )
                     .separator()
                     .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))

@@ -43,6 +43,8 @@ pub enum Dialog {
     Picker(Box<crate::chord_picker::PickerState>),
     /// Find Chords Again on a song whose chords were changed.
     FindChordsAgain(Uuid),
+    /// Guess Sections Again, on sections the person changed.
+    GuessSections(Uuid),
     /// Rename Section, on a section of the chord grid, with the name being typed.
     RenameSection {
         song: Uuid,
@@ -116,6 +118,12 @@ impl App {
                 t("The chords you changed in this song will be lost. The guitar positions you chose stay.").to_owned(),
                 t("Find Again"),
                 Message::ConfirmFindChords(*id),
+            ),
+            Dialog::GuessSections(_) => confirm(
+                t("Guess the sections again?").to_owned(),
+                t("The sections you changed in this song will be lost.").to_owned(),
+                t("Guess Again"),
+                Message::Grid(crate::chord_grid::GridMessage::GuessAgain),
             ),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::RenameSection { name, .. } => self.rename_section_sheet(name),

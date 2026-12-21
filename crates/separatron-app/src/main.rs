@@ -1414,6 +1414,7 @@ impl App {
                         self.update(Message::Grid(chord_grid::GridMessage::ConfirmRename))
                     }
                     Some(Dialog::FindChordsAgain(id)) => self.update(Message::ConfirmFindChords(*id)),
+                    Some(Dialog::GuessSections(_)) => self.update(Message::Grid(chord_grid::GridMessage::GuessAgain)),
                     Some(Dialog::Settings(_) | Dialog::Help(_)) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
@@ -1526,6 +1527,10 @@ impl App {
                 "=" | "+" => Some(mixer(MixerMessage::ZoomIn)),
                 "-" => Some(mixer(MixerMessage::ZoomOut)),
                 "." => self.selection.map(Message::CancelSeparation),
+                "z" | "Z" if modifiers.shift() => {
+                    self.can_redo_sections().then_some(Message::Grid(chord_grid::GridMessage::Redo))
+                }
+                "z" if self.can_undo_sections() => Some(Message::Grid(chord_grid::GridMessage::Undo)),
                 "z" => Some(Message::Undo),
                 "1" => Some(Message::ShowDetail(DetailMode::Tracks)),
                 "2" => Some(Message::ShowDetail(DetailMode::Lyrics)),
