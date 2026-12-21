@@ -4712,7 +4712,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "separatron-app"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "hayro",
  "hound",
@@ -4739,7 +4739,7 @@ dependencies = [
 
 [[package]]
 name = "separatron-audio"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "cc",
  "cpal",
@@ -4754,7 +4754,7 @@ dependencies = [
 
 [[package]]
 name = "separatron-core"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "regex",
  "serde",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "separatron-engine"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "dirs",
  "libc",
@@ -4782,7 +4782,7 @@ dependencies = [
 
 [[package]]
 name = "separatron-library"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "rusqlite",
  "separatron-core",
