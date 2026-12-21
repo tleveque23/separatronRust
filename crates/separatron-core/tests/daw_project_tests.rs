@@ -251,3 +251,46 @@ fn labels_from_chords_and_lyrics() {
     ];
     assert_eq!(DawProject::lyric_labels(&lines), [DawLabel { start: 1.0, end: 2.0, title: "Hello there".to_owned() }]);
 }
+
+/// The project the two apps' fixtures are made from: the Swift app writes the same bytes and JSON.
+fn fixture_project() -> (DawProject, Vec<Vec<AudacityChannel>>, Vec<SoundCraftSource>) {
+    let channel = |blocks: Vec<(i64, usize)>| AudacityChannel { blocks };
+    let channels = vec![
+        vec![channel(vec![(1, 262_144), (3, 1_000)]), channel(vec![(2, 262_144), (4, 1_000)])],
+        vec![channel(vec![(5, 4_410)]), channel(vec![(6, 4_410)])],
+    ];
+    let sources = vec![
+        SoundCraftSource { file: "Vocals.wav".to_owned(), channels: 2, frames: 263_144 },
+        SoundCraftSource { file: "Bass.wav".to_owned(), channels: 2, frames: 4_410 },
+    ];
+    (project(), channels, sources)
+}
+
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+}
+
+/// Compares with a fixture, or writes it with `SEPARATRON_WRITE_FIXTURES=1`. The Swift app's tests read
+/// copies of these files (`Tests/SeparatronKitTests/Fixtures/`).
+fn check_fixture(name: &str, bytes: &[u8]) {
+    let path = fixture(name);
+    if std::env::var_os("SEPARATRON_WRITE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name} changed: write it again and copy it to the Swift app");
+}
+
+#[test]
+fn the_documents_match_the_fixtures_shared_with_the_swift_app() {
+    let (project, channels, sources) = fixture_project();
+    for version in AudacityVersion::ALL {
+        let (dict, doc) = AudacityDocument::build(&project, &channels, version);
+        check_fixture(&format!("audacity-{}.bin", version.file_extension()), &[dict, doc].concat());
+    }
+    check_fixture("soundcraft.scraft", SoundCraftSession::json(&project, &sources).as_bytes());
+    let block: Vec<f32> = (0..70_000).map(|i| ((i * 37 % 1_000) as f32 / 500.0) - 1.0).collect();
+    let block = AudacityBlock::new(&block);
+    let summary = [block.min.to_le_bytes(), block.max.to_le_bytes(), block.rms.to_le_bytes()].concat();
+    check_fixture("audacity-block-summaries.bin", &[summary, block.summary256, block.summary64k].concat());
+}
