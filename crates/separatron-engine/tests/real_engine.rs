@@ -1,12 +1,12 @@
 //! The real engine: installs Python and the packages with uv (a few GB), then
-//! separates a song with the Fast preset. Ignored by `cargo test`; run it with
+//! separates a song with the Fast preset, and splits its guitar track. Ignored by `cargo test`; run it with
 //!
 //!   SEPARATRON_TEST_RUNTIME=/tmp/sep-runtime [SEPARATRON_TEST_AUDIO=song.mp3] \
 //!     cargo test -p separatron-engine --test real_engine -- --ignored --nocapture
 //!
 //! With SEPARATRON_TEST_YOUTUBE=<song link>, it also installs yt-dlp and downloads that song.
 
-use separatron_core::{SeparationPreset, SongFolder, WorkerEvent, WorkerJob};
+use separatron_core::{GuitarSplit, SeparationPreset, SongFolder, WorkerEvent, WorkerJob};
 use separatron_engine::{EnginePaths, EngineRuntime, EngineStatus, Target};
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
@@ -76,4 +76,11 @@ async fn installs_the_engine_and_separates_a_song() {
     for kind in preset.final_stems() {
         assert!(stems.contains(&kind) && folder.stem(kind).is_file(), "{kind:?}");
     }
+
+    // Then its guitar track, with the real model (106 MB): the parts, and the levels written last.
+    let job = WorkerJob::guitars(&folder, &engine.paths().models);
+    let output = engine.run_worker(&job, |event| println!("{event:?}"), &cancel).await.unwrap();
+    assert!(output.success(), "{}", output.error_tail);
+    let split = GuitarSplit::saved(&folder).expect("the parts and their levels");
+    println!("{split:?}");
 }
