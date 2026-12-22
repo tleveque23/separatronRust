@@ -143,12 +143,21 @@ pub struct Stem {
     pub is_muted: bool,
     /// The name the person gave the track, `None` for its own.
     pub name: Option<String>,
+    /// Taken out of its group (Drums, Guitars) by the person.
+    pub is_ungrouped: bool,
 }
 
 impl Stem {
     /// A track at full volume, centered, on.
     pub fn new(kind: StemKind) -> Self {
-        Self { kind_raw: kind.raw_value().to_owned(), volume: 1.0, pan: 0.0, is_muted: false, name: None }
+        Self {
+            kind_raw: kind.raw_value().to_owned(),
+            volume: 1.0,
+            pan: 0.0,
+            is_muted: false,
+            name: None,
+            is_ungrouped: false,
+        }
     }
 
     pub fn kind(&self) -> Option<StemKind> {
@@ -177,6 +186,8 @@ pub struct DeletedSong {
     pub stems: Vec<Stem>,
     /// The names given to its tracks, by kind: also those of tracks it doesn't show now.
     pub track_names: Vec<(String, String)>,
+    /// The kinds of its tracks taken out of their group.
+    pub ungrouped: Vec<String>,
     /// The playlists it was in, with its place in each.
     pub playlists: Vec<(Uuid, i64)>,
 }
@@ -368,6 +379,7 @@ impl Library {
         }
         let stems = read_stems(&transaction, id)?;
         let track_names = read_track_names(&transaction, id)?;
+        let ungrouped = read_ungrouped(&transaction, id)?;
         let playlists = {
             let mut statement =
                 transaction.prepare("SELECT playlist_id, position FROM playlist_song WHERE song_id = ?1")?;
@@ -377,7 +389,7 @@ impl Library {
         };
         transaction.execute("DELETE FROM song WHERE id = ?1", [key(id)])?;
         transaction.commit()?;
-        Ok(Some(DeletedSong { song, stems, track_names, playlists }))
+        Ok(Some(DeletedSong { song, stems, track_names, ungrouped, playlists }))
     }
 
     /// Puts a deleted song back, with its tracks, in the playlists that still exist, at its place.
@@ -390,6 +402,9 @@ impl Library {
         }
         for (kind, name) in &deleted.track_names {
             write_track_name(&transaction, deleted.song.id, kind, Some(name))?;
+        }
+        for kind in &deleted.ungrouped {
+            write_ungrouped(&transaction, deleted.song.id, kind, true)?;
         }
         for (playlist, position) in &deleted.playlists {
             let exists: bool = transaction.query_row(
@@ -502,6 +517,8 @@ impl Library {
         guitar.is_muted = parts.iter().all(|stem| stem.is_muted);
         for part in parts.iter().filter_map(Stem::kind) {
             delete_stem(&transaction, id, part)?;
+            // Split again, they are all in their group.
+            write_ungrouped(&transaction, id, part.raw_value(), false)?;
         }
         insert_stem(&transaction, id, &guitar)?;
         transaction.commit()?;
@@ -522,6 +539,18 @@ impl Library {
     pub fn track_name(&self, id: Uuid, kind: StemKind) -> Result<Option<String>> {
         let names = read_track_names(&self.db(), id)?;
         Ok(names.into_iter().find(|(raw, _)| raw == kind.raw_value()).map(|(_, name)| name))
+    }
+
+    /// Takes tracks out of their group (Drums, Guitars), or puts them back. Like a name, it stays with the
+    /// song: a new separation keeps it.
+    pub fn set_ungrouped(&self, id: Uuid, kinds: &[StemKind], ungrouped: bool) -> Result<()> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        for kind in kinds {
+            write_ungrouped(&transaction, id, kind.raw_value(), ungrouped)?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Sets the state and the error shown for it (`None` clears it).
@@ -732,8 +761,10 @@ fn query_songs(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Res
 
 fn read_stems(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<Stem>> {
     let mut statement = db.prepare(
-        "SELECT kind, volume, pan, is_muted, track_name.name
-         FROM stem LEFT JOIN track_name USING (song_id, kind) WHERE song_id = ?1",
+        "SELECT stem.kind, volume, pan, is_muted, track_name.name, track_ungrouped.kind IS NOT NULL
+         FROM stem LEFT JOIN track_name USING (song_id, kind)
+         LEFT JOIN track_ungrouped ON track_ungrouped.song_id = stem.song_id AND track_ungrouped.kind = stem.kind
+         WHERE stem.song_id = ?1",
     )?;
     let mut stems = statement
         .query_map([key(id)], |row| {
@@ -743,6 +774,7 @@ fn read_stems(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<Stem>> {
                 pan: row.get(2)?,
                 is_muted: row.get(3)?,
                 name: row.get(4)?,
+                is_ungrouped: row.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -768,6 +800,21 @@ fn write_track_name(db: &Connection, id: Uuid, kind: &str, name: Option<&str>) -
         )?,
         None => db.execute("DELETE FROM track_name WHERE song_id = ?1 AND kind = ?2", params![key(id), kind])?,
     };
+    Ok(())
+}
+
+fn read_ungrouped(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare("SELECT kind FROM track_ungrouped WHERE song_id = ?1 ORDER BY kind")?;
+    statement.query_map([key(id)], |row| row.get(0))?.collect()
+}
+
+fn write_ungrouped(db: &Connection, id: Uuid, kind: &str, ungrouped: bool) -> rusqlite::Result<()> {
+    let sql = if ungrouped {
+        "INSERT OR IGNORE INTO track_ungrouped (song_id, kind) VALUES (?1, ?2)"
+    } else {
+        "DELETE FROM track_ungrouped WHERE song_id = ?1 AND kind = ?2"
+    };
+    db.execute(sql, params![key(id), kind])?;
     Ok(())
 }
 

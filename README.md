@@ -41,7 +41,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   ([Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/)). Click or drag in the ruler or a waveform to
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
 - **Split the guitars**: the icon beside the Guitar track makes an acoustic and an electric track of it, and a
-  remainder, so nothing is lost; join them again at any time. Double-click a track's name to rename it.
+  remainder, so nothing is lost; join them again at any time. Right-click any track to rename
+  it (or double-click its name), or to take it out of its group, Drums or Guitars, and put it back.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
   [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
 - **Chord diagrams** under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
@@ -279,6 +280,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Split or join the guitars | Ctrl+Alt+Shift+G |
 | Show or hide the guitar tracks | Ctrl+Shift+J |
 | Rename the chosen track | Ctrl+Alt+N |
+| Take the chosen track out of its group, or put it back | Ctrl+Alt+Shift+J |
 | Zoom in / out | Ctrl++ / Ctrl+- |
 | Tracks / lyrics / chord grid / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+T |
 | Undo / redo a section change | Ctrl+Z / Ctrl+Shift+Z |

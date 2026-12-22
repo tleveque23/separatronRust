@@ -63,6 +63,8 @@ pub enum Dialog {
         kind: StemKind,
         name: String,
         own_name: String,
+        /// The name of a group's row (Drums, Guitars), not of a track.
+        is_group: bool,
     },
 }
 
@@ -157,7 +159,7 @@ impl App {
                 .into(),
             ),
             Dialog::SingleGuitar(id, kind) => single_guitar_sheet(*id, *kind),
-            Dialog::RenameTrack { name, own_name, .. } => rename_track_sheet(name, own_name),
+            Dialog::RenameTrack { name, own_name, is_group, .. } => rename_track_sheet(name, own_name, *is_group),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Help(page) => self.help_sheet(*page),
             Dialog::YouTube(state) => self.youtube_sheet(state),
@@ -370,19 +372,22 @@ fn single_guitar_sheet(id: Uuid, kind: Option<StemKind>) -> Element<'static, Mes
 }
 
 /// Rename Track: an empty name gives the track its own name back, shown in the empty field.
-fn rename_track_sheet<'a>(name: &'a str, own_name: &'a str) -> Element<'a, Message> {
+fn rename_track_sheet<'a>(name: &'a str, own_name: &'a str, is_group: bool) -> Element<'a, Message> {
+    let (title, note) = if is_group {
+        (t("Rename Group"), t("Leave it empty for the group’s own name."))
+    } else {
+        (t("Rename Track"), t("The name is also used in exports. Leave it empty for the track’s own name."))
+    };
     sheet(
         column![
-            text(t("Rename Track")).size(size::HEADLINE),
+            text(title).size(size::HEADLINE),
             text_input(own_name, name)
                 .id(TRACK_NAME_FIELD)
                 .style(style::field)
                 .on_input(Message::TrackNameEdited)
                 .on_submit(Message::ConfirmTrackName)
                 .padding([space::XS, space::SM]),
-            text(t("The name is also used in exports. Leave it empty for the track’s own name."))
-                .size(size::CALLOUT)
-                .style(style::secondary_text),
+            text(note).size(size::CALLOUT).style(style::secondary_text),
             buttons(Some((t("Cancel"), Message::CloseDialog)), (t("Rename"), Some(Message::ConfirmTrackName))),
         ]
         .spacing(space::MD)

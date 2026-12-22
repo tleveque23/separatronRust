@@ -4,6 +4,7 @@
 //! right of the lanes, the level meter (`level_meter.rs`), fed from the player about 30 times a second.
 //! Port of the Mac app's `TransportBar`, `StemList`, `StemRow`, `DrumGroupRow`, `MetronomeRow` and `TempoPopover`.
 
+use crate::context_menu::{Item, context_menu};
 use crate::i18n::t;
 use crate::icons;
 use crate::level_meter::{self, LevelMeter};
@@ -160,6 +161,8 @@ pub enum MixerMessage {
     JoinGuitars,
     /// Names this track.
     Rename(StemKind),
+    /// Puts these tracks back in their group (true), or takes them out.
+    SetGrouped(Vec<StemKind>, bool),
     SelectStem(StemKind),
     PeaksLoaded(Uuid, StemKind, Option<Arc<Peaks>>),
     /// Move the playhead to a time (a chord, a line of the lyrics).
@@ -218,7 +221,28 @@ pub enum TrackGroup {
     Guitars,
 }
 
+/// A line of the mixer, in the order it shows them.
+enum MixerRow<'a> {
+    Group(TrackGroup),
+    /// A track, and the group it is under.
+    Track(&'a Stem, StemKind, Option<TrackGroup>),
+}
+
 impl TrackGroup {
+    /// The kind whose name is the group's: the track these come from.
+    fn whole(self) -> StemKind {
+        match self {
+            TrackGroup::Drums => StemKind::Drums,
+            TrackGroup::Guitars => StemKind::Guitar,
+        }
+    }
+
+    /// The group this track is under now: none once the person took it out.
+    fn holding(stem: &Stem) -> Option<TrackGroup> {
+        stem.kind().filter(|_| !stem.is_ungrouped).and_then(TrackGroup::of)
+    }
+
+    /// The group this kind of track belongs to, whether it is out of it or not.
     fn of(kind: StemKind) -> Option<TrackGroup> {
         if kind.is_drum_part() {
             Some(TrackGroup::Drums)
@@ -255,7 +279,8 @@ pub fn track_name(stem: &Stem) -> String {
 /// The same in the mixer, where the group's row says the rest: "Acoustic" under Guitars.
 fn mixer_name(stem: &Stem) -> String {
     match (&stem.name, stem.kind()) {
-        (None, Some(kind)) => crate::i18n::t_str(kind.mixer_name()),
+        // Out of its group, its whole name: "Acoustic Guitar".
+        (None, Some(kind)) if !stem.is_ungrouped => crate::i18n::t_str(kind.mixer_name()),
         _ => track_name(stem),
     }
 }
@@ -337,6 +362,8 @@ pub struct Mixer {
     pub guitars_expanded: bool,
     /// The name given to the guitar track, for the group once it is split.
     guitar_name: Option<String>,
+    /// The name given to the drums, for the group of their parts.
+    drums_name: Option<String>,
     pub guitars: GuitarStatus,
     /// The track the M and S keys act on.
     pub selected_stem: Option<StemKind>,
@@ -377,6 +404,7 @@ impl Mixer {
             drums_expanded: true,
             guitars_expanded: true,
             guitar_name: None,
+            drums_name: None,
             guitars: GuitarStatus::default(),
             selected_stem: None,
             resume_after_scrub: None,
@@ -450,7 +478,7 @@ impl Mixer {
         if self.selected_stem.is_some_and(|kind| !key.stems.iter().any(|raw| raw == kind.raw_value())) {
             self.selected_stem = None;
         }
-        self.guitar_name = library.track_name(song.id, StemKind::Guitar).unwrap_or_default();
+        self.read_group_names(song.id, library);
         self.loaded = Some(key);
         self.stems.clear();
         self.peaks.clear();
@@ -592,10 +620,7 @@ impl Mixer {
                     TrackGroup::Drums => self.drums_expanded = !self.drums_expanded,
                     TrackGroup::Guitars => self.guitars_expanded = !self.guitars_expanded,
                 }
-                // A hidden track can't stay chosen.
-                if self.selected_stem.is_some_and(|kind| !self.is_shown(kind)) {
-                    self.selected_stem = None;
-                }
+                self.unselect_hidden();
             }
             MixerMessage::SplitGuitars => {
                 if let Some(id) = self.song().filter(|_| self.can_split_guitars()) {
@@ -615,6 +640,18 @@ impl Mixer {
             MixerMessage::Rename(kind) => {
                 if let Some(id) = self.song() {
                     request = MixerRequest::Rename(id, kind);
+                }
+            }
+            MixerMessage::SetGrouped(kinds, grouped) => {
+                if let Some(id) = self.song()
+                    && library.set_ungrouped(id, &kinds, !grouped).is_ok()
+                {
+                    for stem in
+                        self.stems.iter_mut().filter(|stem| stem.kind().is_some_and(|kind| kinds.contains(&kind)))
+                    {
+                        stem.is_ungrouped = !grouped;
+                    }
+                    self.unselect_hidden();
                 }
             }
             MixerMessage::SelectStem(kind) => self.selected_stem = Some(kind),
@@ -962,7 +999,104 @@ impl Mixer {
 
     /// The song's tracks under this group's row.
     fn parts(&self, group: TrackGroup) -> Vec<StemKind> {
-        self.all_kinds().into_iter().filter(|kind| TrackGroup::of(*kind) == Some(group)).collect()
+        self.stems.iter().filter(|stem| TrackGroup::holding(stem) == Some(group)).filter_map(Stem::kind).collect()
+    }
+
+    /// The tracks taken out of this group.
+    fn parts_out(&self, group: TrackGroup) -> Vec<StemKind> {
+        let out = self.stems.iter().filter(|stem| stem.is_ungrouped).filter_map(Stem::kind);
+        out.filter(|kind| TrackGroup::of(*kind) == Some(group)).collect()
+    }
+
+    pub fn has_group(&self, group: TrackGroup) -> bool {
+        !self.parts(group).is_empty()
+    }
+
+    /// The lines of the mixer: a group's row, its tracks unless it is folded, then those taken out of it.
+    fn rows(&self) -> Vec<MixerRow<'_>> {
+        let mut rows = Vec::new();
+        let mut done = Vec::new();
+        for stem in &self.stems {
+            let Some(kind) = stem.kind() else { continue };
+            let Some(group) = TrackGroup::of(kind) else {
+                rows.push(MixerRow::Track(stem, kind, None));
+                continue;
+            };
+            if done.contains(&group) {
+                continue;
+            }
+            done.push(group);
+            let family = || self.stems.iter().filter_map(|stem| stem.kind().map(|kind| (stem, kind)));
+            if self.has_group(group) {
+                rows.push(MixerRow::Group(group));
+                if self.is_expanded(group) {
+                    let inside = family().filter(|(stem, _)| TrackGroup::holding(stem) == Some(group));
+                    rows.extend(inside.map(|(stem, kind)| MixerRow::Track(stem, kind, Some(group))));
+                }
+            }
+            let outside = family().filter(|(stem, kind)| stem.is_ungrouped && TrackGroup::of(*kind) == Some(group));
+            rows.extend(outside.map(|(stem, kind)| MixerRow::Track(stem, kind, None)));
+        }
+        rows
+    }
+
+    /// The tracks on screen, in order.
+    fn shown_kinds(&self) -> Vec<StemKind> {
+        let track = |row| if let MixerRow::Track(_, kind, _) = row { Some(kind) } else { None };
+        self.rows().into_iter().filter_map(track).collect()
+    }
+
+    /// A hidden track can't stay chosen.
+    fn unselect_hidden(&mut self) {
+        if self.selected_stem.is_some_and(|kind| !self.shown_kinds().contains(&kind)) {
+            self.selected_stem = None;
+        }
+    }
+
+    /// Whether the chosen track can go out of its group (true) or back in it (false).
+    pub fn selected_grouping(&self) -> Option<bool> {
+        let kind = self.selected_stem.filter(|kind| TrackGroup::of(*kind).is_some())?;
+        self.stems.iter().find(|stem| stem.kind() == Some(kind)).map(|stem| !stem.is_ungrouped)
+    }
+
+    /// Track > Take Track Out of Group, or Put Track Back in Group.
+    pub fn grouping_action(&self) -> Option<MixerMessage> {
+        let grouped = self.selected_grouping()?;
+        Some(MixerMessage::SetGrouped(vec![self.selected_stem?], !grouped))
+    }
+
+    /// The menu of a right click on a track.
+    fn track_menu(&self, stem: &Stem, kind: StemKind) -> Vec<Item<MixerMessage>> {
+        let mut items = vec![Item::new(t("Rename Track…"), MixerMessage::Rename(kind))];
+        if let Some(group) = TrackGroup::of(kind) {
+            let name = self.group_name(group);
+            let label = if stem.is_ungrouped {
+                crate::tr!("Put Back in “{group}”", group = name)
+            } else {
+                crate::tr!("Take Out of “{group}”", group = name)
+            };
+            items.push(Item::new(label, MixerMessage::SetGrouped(vec![kind], stem.is_ungrouped)));
+        }
+        if kind == StemKind::Guitar && self.can_split_guitars() {
+            items.push(Item::new(t("Split the Guitars…"), MixerMessage::SplitGuitars));
+        }
+        if kind.is_guitar_part() && self.can_join_guitars() {
+            items.push(Item::new(t("Join the Guitars"), MixerMessage::JoinGuitars));
+        }
+        items
+    }
+
+    /// The menu of a right click on a group's row.
+    fn group_menu(&self, group: TrackGroup) -> Vec<Item<MixerMessage>> {
+        let mut items = vec![Item::new(t("Rename Group…"), MixerMessage::Rename(group.whole()))];
+        let out = self.parts_out(group);
+        if !out.is_empty() {
+            items.push(Item::new(t("Put All Tracks Back"), MixerMessage::SetGrouped(out, true)));
+        }
+        if group == TrackGroup::Guitars && self.can_join_guitars() {
+            items.push(Item::new(t("Join the Guitars"), MixerMessage::JoinGuitars));
+        }
+        items
     }
 
     fn is_expanded(&self, group: TrackGroup) -> bool {
@@ -972,17 +1106,27 @@ impl Mixer {
         }
     }
 
-    /// False for a track under a folded group.
-    fn is_shown(&self, kind: StemKind) -> bool {
-        TrackGroup::of(kind).is_none_or(|group| self.is_expanded(group))
+    fn group_name(&self, group: TrackGroup) -> String {
+        let (given, own) = self.group_names(group);
+        given.clone().unwrap_or_else(|| own.to_owned())
     }
 
-    fn group_name(&self, group: TrackGroup) -> String {
-        match (group, &self.guitar_name) {
-            (TrackGroup::Drums, _) => t("Drums").to_owned(),
-            (TrackGroup::Guitars, Some(name)) => name.clone(),
-            (TrackGroup::Guitars, None) => t("Guitars").to_owned(),
+    /// The name the person gave the group, and its own.
+    fn group_names(&self, group: TrackGroup) -> (&Option<String>, &'static str) {
+        match group {
+            TrackGroup::Drums => (&self.drums_name, t("Drums")),
+            TrackGroup::Guitars => (&self.guitar_name, t("Guitars")),
         }
+    }
+
+    /// The group this kind names, when the song has the group's parts in place of that track.
+    fn group_named(&self, kind: StemKind) -> Option<TrackGroup> {
+        let group = [TrackGroup::Drums, TrackGroup::Guitars].into_iter().find(|group| group.whole() == kind)?;
+        self.all_kinds().into_iter().any(|kind| TrackGroup::of(kind) == Some(group)).then_some(group)
+    }
+
+    pub fn names_group(&self, kind: StemKind) -> bool {
+        self.group_named(kind).is_some()
     }
 
     pub fn has_split_guitars(&self) -> bool {
@@ -1009,8 +1153,9 @@ impl Mixer {
     /// The name a track shows, and the name it has when the person gives it none.
     pub fn names_of(&self, kind: StemKind) -> Option<(String, String)> {
         let own = crate::i18n::t_str(kind.display_name());
-        if kind == StemKind::Guitar && self.has_split_guitars() {
-            return Some((self.guitar_name.clone().unwrap_or_default(), t("Guitars").to_owned()));
+        if let Some(group) = self.group_named(kind) {
+            let (given, own) = self.group_names(group);
+            return Some((given.clone().unwrap_or_default(), own.to_owned()));
         }
         let stem = self.stems.iter().find(|stem| stem.kind() == Some(kind))?;
         Some((stem.name.clone().unwrap_or_default(), own))
@@ -1024,7 +1169,12 @@ impl Mixer {
                 shown.name = stem.name;
             }
         }
+        self.read_group_names(id, library);
+    }
+
+    fn read_group_names(&mut self, id: Uuid, library: &Library) {
         self.guitar_name = library.track_name(id, StemKind::Guitar).unwrap_or_default();
+        self.drums_name = library.track_name(id, StemKind::Drums).unwrap_or_default();
     }
 
     /// Turns every track (or every track of a group) on or off.
@@ -1072,7 +1222,7 @@ impl Mixer {
 
     /// The up and down keys: the track above or below. Starts at the first one.
     pub fn move_selection(&mut self, offset: isize) {
-        let kinds: Vec<StemKind> = self.all_kinds().into_iter().filter(|kind| self.is_shown(*kind)).collect();
+        let kinds = self.shown_kinds();
         if kinds.is_empty() {
             return;
         }
@@ -1556,65 +1706,55 @@ impl Mixer {
         ]
         .spacing(space::SM)
         .width(TRACK_CONTROLS_WIDTH);
-        let mut last_group = None;
-        for stem in &self.stems {
-            let Some(kind) = stem.kind() else { continue };
-            let group = TrackGroup::of(kind);
-            if let Some(group) = group {
-                let expanded = self.is_expanded(group);
-                if last_group != Some(group) {
-                    last_group = Some(group);
+        for line in self.rows() {
+            let (stem, kind, group) = match line {
+                MixerRow::Track(stem, kind, group) => (stem, kind, group),
+                MixerRow::Group(group) => {
+                    let expanded = self.is_expanded(group);
                     let parts = self.parts(group);
                     let any_on = self.is_group_on(group);
                     let chevron = icons::icon(if expanded { icons::CHEVRON_DOWN } else { icons::CHEVRON_RIGHT }, 14.0);
-                    list = list.push(
-                        row![
-                            toggler(any_on)
-                                .style(style::switch)
-                                .on_toggle(move |on| MixerMessage::GroupOn(group, on))
-                                .size(16),
-                            solo_button(self.is_solo(&parts), parts),
-                            button(
-                                row![text(self.group_name(group)), chevron]
-                                    .spacing(space::SM)
-                                    .align_y(Alignment::Center)
-                            )
-                            .style(style::toolbar)
-                            .padding(0)
-                            .on_press(MixerMessage::ToggleGroup(group)),
-                        ]
-                        .spacing(space::MD)
-                        .align_y(Alignment::Center),
-                    );
-                }
-                if !expanded {
+                    let line = row![
+                        toggler(any_on)
+                            .style(style::switch)
+                            .on_toggle(move |on| MixerMessage::GroupOn(group, on))
+                            .size(16),
+                        solo_button(self.is_solo(&parts), parts),
+                        button(
+                            row![text(self.group_name(group)), chevron].spacing(space::SM).align_y(Alignment::Center)
+                        )
+                        .style(style::toolbar)
+                        .padding(0)
+                        .on_press(MixerMessage::ToggleGroup(group)),
+                        Space::new().width(Length::Fill),
+                    ]
+                    .spacing(space::MD)
+                    .align_y(Alignment::Center);
+                    list = list.push(context_menu(line, self.group_menu(group)));
                     continue;
                 }
-            }
+            };
             let audible = !stem.is_muted;
             let indent = if group.is_some() { GROUP_INDENT } else { 0.0 };
-            list = list.push(
-                row![
-                    toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
-                    solo_button(self.is_solo(&[kind]), vec![kind]),
-                    container(text(mixer_name(stem)).wrapping(text::Wrapping::None).style(
-                        move |theme: &iced::Theme| {
-                            let color = theme.palette().text;
-                            text::Style { color: Some(if audible { color } else { color.scale_alpha(0.45) }) }
-                        }
-                    ))
-                    .padding(iced::Padding::default().left(indent))
-                    .width(Length::Fill)
-                    .clip(true),
-                    slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
-                        .style(style::slider)
-                        .step(0.01)
-                        .on_release(MixerMessage::SaveTrack(kind))
-                        .width(96),
-                ]
-                .spacing(space::MD)
-                .align_y(Alignment::Center),
-            );
+            let line = row![
+                toggler(audible).style(style::switch).on_toggle(move |on| MixerMessage::TrackOn(kind, on)).size(16),
+                solo_button(self.is_solo(&[kind]), vec![kind]),
+                container(text(mixer_name(stem)).wrapping(text::Wrapping::None).style(move |theme: &iced::Theme| {
+                    let color = theme.palette().text;
+                    text::Style { color: Some(if audible { color } else { color.scale_alpha(0.45) }) }
+                }))
+                .padding(iced::Padding::default().left(indent))
+                .width(Length::Fill)
+                .clip(true),
+                slider(0.0..=1.0, stem.volume, move |volume| MixerMessage::Volume(kind, volume))
+                    .style(style::slider)
+                    .step(0.01)
+                    .on_release(MixerMessage::SaveTrack(kind))
+                    .width(96),
+            ]
+            .spacing(space::MD)
+            .align_y(Alignment::Center);
+            list = list.push(context_menu(line, self.track_menu(stem, kind)));
         }
         list.into()
     }
@@ -1639,19 +1779,13 @@ impl Mixer {
         .spacing(space::MD)
         .align_y(Alignment::End);
         let mut list = column![container(header).padding([0.0, space::XS])].spacing(space::XS);
-        let mut last_group = None;
-        for stem in &self.stems {
-            let Some(kind) = stem.kind() else { continue };
-            if let Some(group) = TrackGroup::of(kind) {
-                if last_group != Some(group) {
-                    last_group = Some(group);
-                    list = list.push(self.group_row(group, window));
+        for line in self.rows() {
+            list = list.push(match line {
+                MixerRow::Group(group) => context_menu(self.group_row(group, window), self.group_menu(group)),
+                MixerRow::Track(stem, kind, _) => {
+                    context_menu(self.stem_row(stem, kind, window), self.track_menu(stem, kind))
                 }
-                if !self.is_expanded(group) {
-                    continue;
-                }
-            }
-            list = list.push(self.stem_row(stem, kind, window));
+            });
         }
         if self.player.has_tracks() {
             list = list.push(self.metronome_row(window));
@@ -1704,7 +1838,7 @@ impl Mixer {
     fn stem_row(&self, stem: &Stem, kind: StemKind, window: View) -> Element<'_, MixerMessage> {
         let audible = !stem.is_muted;
         let selected = self.selected_stem == Some(kind);
-        let indent = if TrackGroup::of(kind).is_some() { GROUP_INDENT } else { 0.0 };
+        let indent = if TrackGroup::holding(stem).is_some() { GROUP_INDENT } else { 0.0 };
         let name = mouse_area(
             container(text(mixer_name(stem)).wrapping(text::Wrapping::None).style(move |theme: &iced::Theme| {
                 let color = theme.palette().text;
@@ -1863,7 +1997,7 @@ impl Mixer {
     }
 
     fn is_group_on(&self, group: TrackGroup) -> bool {
-        self.stems.iter().any(|stem| stem.kind().and_then(TrackGroup::of) == Some(group) && !stem.is_muted)
+        self.stems.iter().any(|stem| TrackGroup::holding(stem) == Some(group) && !stem.is_muted)
     }
 
     /// The guitar track's lane while it is split: how far it is, and Cancel.
@@ -1923,6 +2057,10 @@ impl Mixer {
                 MixerMessage::JoinGuitars,
             ));
         }
+        let count = match parts.len() {
+            1 => t("1 track").to_owned(),
+            count => crate::tr!("{count} tracks", count = count),
+        };
         let header = row![
             toggler(self.is_group_on(group))
                 .style(style::switch)
@@ -1930,7 +2068,7 @@ impl Mixer {
                 .size(16),
             solo_button(self.is_solo(&parts), parts.clone()),
             label,
-            text(crate::tr!("{count} tracks", count = parts.len())).size(size::CALLOUT).style(style::secondary_text),
+            text(count).size(size::CALLOUT).style(style::secondary_text),
         ]
         .spacing(space::MD)
         .align_y(Alignment::Center)
@@ -1941,9 +2079,8 @@ impl Mixer {
             let on: Vec<StemKind> = self
                 .stems
                 .iter()
-                .filter(|stem| !stem.is_muted)
+                .filter(|stem| !stem.is_muted && TrackGroup::holding(stem) == Some(group))
                 .filter_map(Stem::kind)
-                .filter(|kind| TrackGroup::of(*kind) == Some(group))
                 .collect();
             self.lane_view(&on, window, false)
         };

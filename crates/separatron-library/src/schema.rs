@@ -82,6 +82,14 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (song_id, kind)
     ) STRICT;
     ",
+    // 6: the tracks the person took out of their group (Drums, Guitars), by kind of track.
+    "
+    CREATE TABLE track_ungrouped (
+        song_id TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE,
+        kind    TEXT NOT NULL,
+        PRIMARY KEY (song_id, kind)
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this app writes.

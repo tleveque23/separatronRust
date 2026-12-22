@@ -508,3 +508,34 @@ fn a_track_keeps_the_name_given_through_everything() {
     library.rename_track(id, StemKind::Guitar, &"é".repeat(90)).unwrap();
     assert_eq!(name(StemKind::Guitar).unwrap().chars().count(), 60);
 }
+
+#[test]
+fn a_track_taken_out_of_its_group_stays_out_until_it_is_put_back() {
+    let (_dir, library) = library();
+    let id = song(&library, "Mother", 1.0).id;
+    let kinds = [StemKind::Kick, StemKind::Snare, StemKind::Guitar];
+    library.set_separated_stems(id, &kinds, 10.0).unwrap();
+    let out = || -> Vec<StemKind> {
+        library.stems(id).unwrap().iter().filter(|stem| stem.is_ungrouped).filter_map(Stem::kind).collect()
+    };
+    assert_eq!(out(), []);
+    library.set_ungrouped(id, &[StemKind::Snare], true).unwrap();
+    library.set_ungrouped(id, &[StemKind::Snare], true).unwrap();
+    assert_eq!(out(), [StemKind::Snare]);
+    library.set_separated_stems(id, &kinds, 10.0).unwrap();
+    assert_eq!(out(), [StemKind::Snare], "a new separation keeps it");
+    let deleted = library.delete_song(id).unwrap().unwrap();
+    library.restore_song(&deleted).unwrap();
+    assert_eq!(out(), [StemKind::Snare], "Undo too");
+    library.set_ungrouped(id, &[StemKind::Kick, StemKind::Snare], false).unwrap();
+    assert_eq!(out(), []);
+
+    // The guitars joined, then split again: all in their group.
+    let parts = [StemKind::AcousticGuitar, StemKind::ElectricGuitar];
+    library.split_guitar(id, &parts).unwrap();
+    library.set_ungrouped(id, &[StemKind::ElectricGuitar], true).unwrap();
+    assert_eq!(out(), [StemKind::ElectricGuitar]);
+    library.join_guitars(id).unwrap();
+    library.split_guitar(id, &parts).unwrap();
+    assert_eq!(out(), []);
+}

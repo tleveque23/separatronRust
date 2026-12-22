@@ -451,6 +451,15 @@ impl App {
                         "Ctrl+Alt+N",
                         self.mixer.selected_stem.and_then(|kind| on(MixerMessage::Rename(kind))),
                     )
+                    .item(
+                        if self.mixer.selected_grouping() == Some(false) {
+                            t("Put Track Back in Group")
+                        } else {
+                            t("Take Track Out of Group")
+                        },
+                        "Ctrl+Alt+Shift+J",
+                        self.mixer.grouping_action().and_then(on),
+                    )
                     .separator()
                     .item(
                         if self.mixer.has_split_guitars() { t("Join the Guitars") } else { t("Split the Guitars…") },
@@ -461,7 +470,7 @@ impl App {
                         if self.mixer.guitars_expanded { t("Hide Guitar Tracks") } else { t("Show Guitar Tracks") },
                         "Ctrl+Shift+J",
                         when(
-                            tracks && self.mixer.has_split_guitars(),
+                            tracks && self.mixer.has_group(TrackGroup::Guitars),
                             Message::Mixer(MixerMessage::ToggleGroup(TrackGroup::Guitars)),
                         ),
                     )

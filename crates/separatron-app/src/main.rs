@@ -8,6 +8,7 @@ mod chord_diagrams;
 mod chord_grid;
 mod chord_lane;
 mod chord_picker;
+mod context_menu;
 mod detail;
 mod dialogs;
 mod editor_lines;
@@ -945,7 +946,8 @@ impl App {
 
     fn open_track_name(&mut self, song: Uuid, kind: StemKind) -> Task<Message> {
         let Some((name, own_name)) = self.mixer.names_of(kind) else { return Task::none() };
-        self.dialog = Some(Dialog::RenameTrack { song, kind, name, own_name });
+        let is_group = self.mixer.names_group(kind);
+        self.dialog = Some(Dialog::RenameTrack { song, kind, name, own_name, is_group });
         iced::widget::operation::focus(dialogs::TRACK_NAME_FIELD)
     }
 
@@ -1577,6 +1579,9 @@ impl App {
             let other = match key.as_ref() {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
                 Key::Character("g" | "G") if modifiers.shift() => self.mixer.guitar_action().map(Message::Mixer),
+                Key::Character("j" | "J") if modifiers.shift() && self.editing.is_none() => {
+                    self.mixer.grouping_action().map(Message::Mixer)
+                }
                 Key::Character("n" | "N") if self.editing.is_none() => {
                     self.mixer.selected_stem.map(|kind| Message::Mixer(MixerMessage::Rename(kind)))
                 }
@@ -1671,7 +1676,7 @@ impl App {
                 },
                 "r" | "R" if modifiers.shift() => self.selection.map(Message::ShowInFolder),
                 "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleGroup(TrackGroup::Drums))),
-                "j" | "J" if modifiers.shift() && self.mixer.has_split_guitars() => {
+                "j" | "J" if modifiers.shift() && self.mixer.has_group(TrackGroup::Guitars) => {
                     Some(mixer(MixerMessage::ToggleGroup(TrackGroup::Guitars)))
                 }
                 "t" if self.detail_mode != DetailMode::Tracks => Some(Message::ToggleTrackControls),
