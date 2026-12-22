@@ -101,9 +101,10 @@ pub fn track_color(kind: StemKind) -> [u8; 3] {
         Drums | Kick | Snare | Toms => [255, 149, 0],
         Hihat | Ride | Crash => [255, 204, 0],
         Bass => [88, 86, 214],
-        Guitar => [52, 199, 89],
+        Guitar | AcousticGuitar => [52, 199, 89],
+        ElectricGuitar => [0, 199, 190],
         Piano => [48, 176, 199],
-        Other => [142, 142, 147],
+        OtherGuitar | Other => [142, 142, 147],
     }
 }
 

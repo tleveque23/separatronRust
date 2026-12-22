@@ -137,6 +137,15 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `SHA256SUMS.txt`. uv is the latest release, downloaded by the workflow. Linux builds run on ubuntu-22.04 and
   ubuntu-22.04-arm (glibc 2.35); the `.rpm` is installed in a Fedora container. `.github/workflows/engine.yml` runs the
   real engine test (install and a Fast separation of a generated WAV) on Windows with RedirectionGuard on and on Linux aarch64.
+- Splitting the guitars (Track > Split the Guitars…, Ctrl+Alt+Shift+G, or the icon beside the Guitar track):
+  `worker/separatron_guitar.py`, the same file as the Swift app's, runs from `separatron_worker.py` when the step's model is
+  `GuitarSplit::MODEL`: MVSep Mega 53's two guitar outputs, 102 MB read by HTTP ranges out of the author's 1.4 GB release, on the
+  Guitar track. It writes `acousticGuitar`, `electricGuitar`, `otherGuitar` (the guitar less the two: 24-bit, the sum is exact) and, last,
+  `<song>/guitar-split.json` (their levels). `core::guitar_split` says which tracks show (a nearly silent one doesn't) and when one
+  sort only was found. It is an `Analysis` of the queue, so the song plays meanwhile; `Library::split_guitar` and `join_guitars` swap the
+  tracks, `guitar.flac` stays, so splitting again is immediate. A track's own name is `Stem.name` (table `track_name`, migration 5; it
+  survives splits and new separations): show tracks with `mixer::track_name`. Sample: `seed_library -- 0 guitars`.
+  `SEPARATRON_GUITAR_CHECKPOINT=<the author's file>` skips the download.
 - `worker/` the Python workers, copied from the Swift repo's `Worker/` (`separatron_download.py`: one song from
   YouTube with yt-dlp, AAC kept, Opus made FLAC; a real download: `SEPARATRON_TEST_YOUTUBE=<link>` with the real
   engine test); one fix since: `separatron_lyrics.py`

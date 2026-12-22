@@ -40,6 +40,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   when it is too loud, with a light that stays red two seconds), loop, and speed from 50 % to 150 % with the same pitch
   ([Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/)). Click or drag in the ruler or a waveform to
   move the playhead, Shift-scroll to move along the song, Ctrl-scroll to zoom. The drum parts fold under one Drums row.
+- **Split the guitars**: the icon beside the Guitar track makes an acoustic and an electric track of it, and a
+  remainder, so nothing is lost; join them again at any time. Double-click a track's name to rename it.
 - **Chords** under the tracks (View > Show Chords, Ctrl+Shift+K), found on your computer by
   [lv-chordia](https://github.com/openmirlab/lv-chordia) after each separation. Click a chord to go there.
 - **Chord diagrams** under the tracks, with the chords shown (View > Show Chord Diagrams, Ctrl+Shift+G, or their checkbox): how to play each
@@ -274,6 +276,9 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Chosen track on or off / solo | M / S |
 | All tracks off / on | Ctrl+Alt+Shift+M / Ctrl+Shift+M |
 | Show or hide the drum parts | Ctrl+Shift+D |
+| Split or join the guitars | Ctrl+Alt+Shift+G |
+| Show or hide the guitar tracks | Ctrl+Shift+J |
+| Rename the chosen track | Ctrl+Alt+N |
 | Zoom in / out | Ctrl++ / Ctrl+- |
 | Tracks / lyrics / chord grid / track controls over the lyrics | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+T |
 | Undo / redo a section change | Ctrl+Z / Ctrl+Shift+Z |
@@ -357,7 +362,8 @@ The app sends each worker a JSON job on stdin and reads JSON events on stdout, o
 Separatron is under the [MIT license](LICENSE). What it includes, and the licenses of those parts, are in
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); the packages carry them in their `licenses` folder.
 
-Separatron builds on audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT). Some community models,
+Separatron builds on audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT), and
+MVSep Mega 53 Stems by Roman Solovyev for the guitars. Some community models,
 such as the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal. Lyrics from LRCLIB belong to their authors and are for personal use. The packages include
 [uv](https://github.com/astral-sh/uv) (MIT or Apache 2.0); the engine installs FFmpeg (LGPL or GPL) from PyPI, which is

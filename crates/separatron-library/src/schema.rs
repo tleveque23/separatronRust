@@ -72,6 +72,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE song DROP COLUMN capo;
     ALTER TABLE song RENAME COLUMN new_capo TO capo;
     ",
+    // 5: the names the person gives to tracks, by kind of track. Apart from `stem`, whose rows a separation
+    // or a split of the guitars replaces.
+    "
+    CREATE TABLE track_name (
+        song_id TEXT NOT NULL REFERENCES song(id) ON DELETE CASCADE,
+        kind    TEXT NOT NULL,
+        name    TEXT NOT NULL,
+        PRIMARY KEY (song_id, kind)
+    ) STRICT;
+    ",
 ];
 
 /// The schema version this app writes.

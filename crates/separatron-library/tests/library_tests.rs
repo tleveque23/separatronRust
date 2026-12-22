@@ -449,3 +449,62 @@ fn a_library_from_before_the_negative_capo_keeps_everything() {
     connection.execute("DELETE FROM song WHERE title = 'Vieux'", []).unwrap();
     assert_eq!((count("SELECT count(*) FROM stem"), count("SELECT count(*) FROM playlist_song")), (0, 1));
 }
+
+#[test]
+fn a_split_guitar_keeps_its_place_and_its_settings_and_can_be_joined() {
+    let (_dir, library) = library();
+    let id = song(&library, "Mother", 1.0).id;
+    library.set_separated_stems(id, &[StemKind::Vocals, StemKind::Guitar, StemKind::Other], 10.0).unwrap();
+    let mut guitar = Stem::new(StemKind::Guitar);
+    (guitar.volume, guitar.pan) = (0.6, -0.5);
+    library.update_stem(id, &guitar).unwrap();
+    let kinds =
+        |library: &Library| -> Vec<StemKind> { library.stems(id).unwrap().iter().filter_map(Stem::kind).collect() };
+
+    assert!(!library.join_guitars(id).unwrap(), "nothing to join");
+    assert!(!library.split_guitar(id, &[]).unwrap());
+    assert!(library.split_guitar(id, &[StemKind::AcousticGuitar, StemKind::ElectricGuitar]).unwrap());
+    let split = [StemKind::Vocals, StemKind::AcousticGuitar, StemKind::ElectricGuitar, StemKind::Other];
+    let mut sorted = split.to_vec();
+    sorted.sort_by_key(|kind| kind.sort_index());
+    assert_eq!(kinds(&library), sorted);
+    for stem in library.stems(id).unwrap().iter().filter(|stem| stem.kind().unwrap().is_guitar_part()) {
+        assert_eq!((stem.volume, stem.pan, stem.is_muted), (0.6, -0.5, false));
+    }
+    assert!(!library.split_guitar(id, &[StemKind::AcousticGuitar]).unwrap(), "already split");
+
+    assert!(library.join_guitars(id).unwrap());
+    let joined = library.stems(id).unwrap().into_iter().find(|stem| stem.kind() == Some(StemKind::Guitar)).unwrap();
+    assert_eq!((joined.volume, joined.pan), (0.6, -0.5));
+    assert!(!kinds(&library).iter().any(|kind| kind.is_guitar_part()));
+}
+
+#[test]
+fn a_track_keeps_the_name_given_through_everything() {
+    let (_dir, library) = library();
+    let id = song(&library, "Mother", 1.0).id;
+    let stems = [StemKind::Vocals, StemKind::Guitar];
+    library.set_separated_stems(id, &stems, 10.0).unwrap();
+    library.rename_track(id, StemKind::Guitar, "  David’s   guitar ").unwrap();
+    let name = |kind| library.stems(id).unwrap().into_iter().find(|stem| stem.kind() == Some(kind)).unwrap().name;
+    assert_eq!(name(StemKind::Guitar).as_deref(), Some("David’s guitar"));
+    assert_eq!(name(StemKind::Vocals), None);
+
+    library.split_guitar(id, &[StemKind::AcousticGuitar, StemKind::ElectricGuitar]).unwrap();
+    assert_eq!(library.track_name(id, StemKind::Guitar).unwrap().as_deref(), Some("David’s guitar"));
+    library.rename_track(id, StemKind::ElectricGuitar, "Solo").unwrap();
+    library.join_guitars(id).unwrap();
+    assert_eq!(name(StemKind::Guitar).as_deref(), Some("David’s guitar"));
+
+    library.set_separated_stems(id, &stems, 10.0).unwrap();
+    assert_eq!(name(StemKind::Guitar).as_deref(), Some("David’s guitar"), "a new separation keeps it");
+    let deleted = library.delete_song(id).unwrap().unwrap();
+    library.restore_song(&deleted).unwrap();
+    assert_eq!(name(StemKind::Guitar).as_deref(), Some("David’s guitar"));
+    assert_eq!(library.track_name(id, StemKind::ElectricGuitar).unwrap().as_deref(), Some("Solo"));
+
+    library.rename_track(id, StemKind::Guitar, "  ").unwrap();
+    assert_eq!(name(StemKind::Guitar), None, "an empty name gives its own back");
+    library.rename_track(id, StemKind::Guitar, &"é".repeat(90)).unwrap();
+    assert_eq!(name(StemKind::Guitar).unwrap().chars().count(), 60);
+}

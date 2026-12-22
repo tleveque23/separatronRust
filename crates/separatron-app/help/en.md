@@ -20,6 +20,8 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - The bar at the top plays the song: back to start, play or pause, loop, the playhead, the volume, and the speed (slower or faster without changing the pitch). It stays at the top over the tracks and over the lyrics.
 - The volume goes up to 200%: above 100% it amplifies a song recorded too softly. The **level meter** at the right of the tracks shows what you hear: green, yellow near the top, red when it is too loud. In the red, a limiter squeezes the loudest moments so they don't crackle, but the sound loses its punch: lower the volume. The light on top stays red two seconds after; click it to turn it off.
 - Each track has its switch (on or off), **S** (solo: only this track), its volume and its pan. The drum parts are grouped under Drums, and can be shown one by one.
+- The icon beside the **Guitar** track (or **Track > Split the Guitars…**, Ctrl+Alt+Shift+G) splits it into **Acoustic** and **Electric** guitars, with a third track, **Remainder**, for what belongs to neither when it can be heard: together they are the Guitar track again. It takes a few minutes, more without a graphics card, and you can listen to the song meanwhile. The icon beside **Guitars** joins them again; splitting once more is then immediate. The result depends on the song: two guitars of the same sort stay together.
+- To rename a track, double-click its name, or choose **Track > Rename Track…** (Ctrl+Alt+N). The name is also used in exports. Leave it empty to get the track's own name back.
 - Click or drag on a waveform to move the playhead. Zoom in and out to see a part of the song closely.
 - The **Playback** and **Track** menus do all of this from the keyboard.
 

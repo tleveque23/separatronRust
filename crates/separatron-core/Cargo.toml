@@ -13,3 +13,6 @@ regex.workspace = true
 unicode-segmentation.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

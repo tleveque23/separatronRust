@@ -127,6 +127,9 @@ impl Song {
     }
 }
 
+/// The longest name of a track, in letters.
+const MAX_TRACK_NAME: usize = 60;
+
 /// One separated track of a song, with its mixer settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stem {
@@ -138,19 +141,22 @@ pub struct Stem {
     /// -1 (left) ... 1 (right)
     pub pan: f64,
     pub is_muted: bool,
+    /// The name the person gave the track, `None` for its own.
+    pub name: Option<String>,
 }
 
 impl Stem {
     /// A track at full volume, centered, on.
     pub fn new(kind: StemKind) -> Self {
-        Self { kind_raw: kind.raw_value().to_owned(), volume: 1.0, pan: 0.0, is_muted: false }
+        Self { kind_raw: kind.raw_value().to_owned(), volume: 1.0, pan: 0.0, is_muted: false, name: None }
     }
 
     pub fn kind(&self) -> Option<StemKind> {
         StemKind::from_raw(&self.kind_raw)
     }
 
-    /// The track's name, or its raw kind when this version doesn't know it.
+    /// The track's own name, or its raw kind when this version doesn't know it. Shown only when the
+    /// person gave it no `name`.
     pub fn title(&self) -> &str {
         self.kind().map(StemKind::display_name).unwrap_or(&self.kind_raw)
     }
@@ -169,6 +175,8 @@ pub struct Playlist {
 pub struct DeletedSong {
     pub song: Song,
     pub stems: Vec<Stem>,
+    /// The names given to its tracks, by kind: also those of tracks it doesn't show now.
+    pub track_names: Vec<(String, String)>,
     /// The playlists it was in, with its place in each.
     pub playlists: Vec<(Uuid, i64)>,
 }
@@ -359,6 +367,7 @@ impl Library {
             song.state = SeparationState::NotSeparated;
         }
         let stems = read_stems(&transaction, id)?;
+        let track_names = read_track_names(&transaction, id)?;
         let playlists = {
             let mut statement =
                 transaction.prepare("SELECT playlist_id, position FROM playlist_song WHERE song_id = ?1")?;
@@ -368,7 +377,7 @@ impl Library {
         };
         transaction.execute("DELETE FROM song WHERE id = ?1", [key(id)])?;
         transaction.commit()?;
-        Ok(Some(DeletedSong { song, stems, playlists }))
+        Ok(Some(DeletedSong { song, stems, track_names, playlists }))
     }
 
     /// Puts a deleted song back, with its tracks, in the playlists that still exist, at its place.
@@ -378,6 +387,9 @@ impl Library {
         insert_song(&transaction, &deleted.song)?;
         for stem in &deleted.stems {
             insert_stem(&transaction, deleted.song.id, stem)?;
+        }
+        for (kind, name) in &deleted.track_names {
+            write_track_name(&transaction, deleted.song.id, kind, Some(name))?;
         }
         for (playlist, position) in &deleted.playlists {
             let exists: bool = transaction.query_row(
@@ -450,6 +462,66 @@ impl Library {
         transaction.execute("UPDATE song SET processing_seconds = ?2 WHERE id = ?1", params![key(id), seconds])?;
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Splits the guitar track: these parts take its place, each with its volume, pan and mute, so the
+    /// song sounds the same. Nothing for a song without a guitar track.
+    pub fn split_guitar(&self, id: Uuid, parts: &[StemKind]) -> Result<bool> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        let Some(guitar) = read_stems(&transaction, id)?.into_iter().find(|stem| stem.kind() == Some(StemKind::Guitar))
+        else {
+            return Ok(false);
+        };
+        if parts.is_empty() {
+            return Ok(false);
+        }
+        delete_stem(&transaction, id, StemKind::Guitar)?;
+        for part in parts {
+            insert_stem(&transaction, id, &Stem { kind_raw: part.raw_value().to_owned(), ..guitar.clone() })?;
+        }
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Joins the parts of a split guitar track again: the guitar track is back. It keeps their volume
+    /// and pan when they all have the same, and is off only when they all are.
+    pub fn join_guitars(&self, id: Uuid) -> Result<bool> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        let parts: Vec<Stem> = read_stems(&transaction, id)?
+            .into_iter()
+            .filter(|stem| stem.kind().is_some_and(StemKind::is_guitar_part))
+            .collect();
+        let Some(first) = parts.first() else { return Ok(false) };
+        let mut guitar = Stem::new(StemKind::Guitar);
+        if parts.iter().all(|stem| stem.volume == first.volume && stem.pan == first.pan) {
+            guitar.volume = first.volume;
+            guitar.pan = first.pan;
+        }
+        guitar.is_muted = parts.iter().all(|stem| stem.is_muted);
+        for part in parts.iter().filter_map(Stem::kind) {
+            delete_stem(&transaction, id, part)?;
+        }
+        insert_stem(&transaction, id, &guitar)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
+    /// Names a track of the song; an empty name gives it its own name back. The name stays with the
+    /// song: a new separation or a split keeps it for the track of the same kind.
+    pub fn rename_track(&self, id: Uuid, kind: StemKind, name: &str) -> Result<()> {
+        let name = LibraryRules::clean_text(name);
+        let name = text::prefix(&name, MAX_TRACK_NAME);
+        let name = Some(name.trim()).filter(|name| !name.is_empty());
+        write_track_name(&self.db(), id, kind.raw_value(), name)?;
+        Ok(())
+    }
+
+    /// The name the person gave this kind of track in the song.
+    pub fn track_name(&self, id: Uuid, kind: StemKind) -> Result<Option<String>> {
+        let names = read_track_names(&self.db(), id)?;
+        Ok(names.into_iter().find(|(raw, _)| raw == kind.raw_value()).map(|(_, name)| name))
     }
 
     /// Sets the state and the error shown for it (`None` clears it).
@@ -605,6 +677,10 @@ impl SongStore for Library {
     fn replace_stems(&self, id: Uuid, stems: Vec<StemKind>, seconds: f64) {
         report(self.set_separated_stems(id, &stems, seconds));
     }
+
+    fn split_guitar(&self, id: Uuid, parts: Vec<StemKind>) {
+        report(Library::split_guitar(self, id, &parts));
+    }
 }
 
 fn report<T>(result: Result<T>) -> Option<T> {
@@ -655,14 +731,44 @@ fn query_songs(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Res
 }
 
 fn read_stems(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<Stem>> {
-    let mut statement = db.prepare("SELECT kind, volume, pan, is_muted FROM stem WHERE song_id = ?1")?;
+    let mut statement = db.prepare(
+        "SELECT kind, volume, pan, is_muted, track_name.name
+         FROM stem LEFT JOIN track_name USING (song_id, kind) WHERE song_id = ?1",
+    )?;
     let mut stems = statement
         .query_map([key(id)], |row| {
-            Ok(Stem { kind_raw: row.get(0)?, volume: row.get(1)?, pan: row.get(2)?, is_muted: row.get(3)? })
+            Ok(Stem {
+                kind_raw: row.get(0)?,
+                volume: row.get(1)?,
+                pan: row.get(2)?,
+                is_muted: row.get(3)?,
+                name: row.get(4)?,
+            })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     stems.sort_by_key(|stem| stem.kind().map_or(usize::MAX, StemKind::sort_index));
     Ok(stems)
+}
+
+fn delete_stem(db: &Connection, id: Uuid, kind: StemKind) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM stem WHERE song_id = ?1 AND kind = ?2", params![key(id), kind.raw_value()])?;
+    Ok(())
+}
+
+fn read_track_names(db: &Connection, id: Uuid) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut statement = db.prepare("SELECT kind, name FROM track_name WHERE song_id = ?1 ORDER BY kind")?;
+    statement.query_map([key(id)], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+}
+
+fn write_track_name(db: &Connection, id: Uuid, kind: &str, name: Option<&str>) -> rusqlite::Result<()> {
+    match name {
+        Some(name) => db.execute(
+            "INSERT OR REPLACE INTO track_name (song_id, kind, name) VALUES (?1, ?2, ?3)",
+            params![key(id), kind, name],
+        )?,
+        None => db.execute("DELETE FROM track_name WHERE song_id = ?1 AND kind = ?2", params![key(id), kind])?,
+    };
+    Ok(())
 }
 
 fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
