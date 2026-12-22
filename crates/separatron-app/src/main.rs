@@ -562,9 +562,13 @@ impl App {
 
     /// With a test library, `SEPARATRON_SELECT=<title>` chooses that song and `SEPARATRON_POSITION=<seconds>`
     /// moves the playhead there, so a copy of a real library is shot without touching the screen.
+    /// `SEPARATRON_VOLUME=0` sets the master volume, so a test on someone's computer makes no sound.
     fn screenshot_song(&mut self) -> Task<Message> {
         if std::env::var_os("SEPARATRON_LIBRARY").is_none_or(|value| value.is_empty()) {
             return Task::none();
+        }
+        if let Some(volume) = std::env::var("SEPARATRON_VOLUME").ok().and_then(|value| value.parse().ok()) {
+            let _ = self.mixer.update(MixerMessage::MasterVolume(volume), &self.library);
         }
         let Ok(title) = std::env::var("SEPARATRON_SELECT") else { return Task::none() };
         let Some(id) = self.songs.iter().find(|song| song.title == title).map(|song| song.id) else {
