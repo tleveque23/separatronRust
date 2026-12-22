@@ -8,6 +8,7 @@ author's release, and kept in the models folder.
 separatron_worker.py calls `split` in the child process of a step, on the GPU or, when that
 failed, on the processor. The same file is in the Swift app and the Rust app.
 """
+import bisect
 import hashlib
 import io
 import json
@@ -15,7 +16,9 @@ import os
 import pickle
 import re
 import sys
+import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 MODEL = "mvsep_mega53_guitars.pt"
 URL = (
@@ -23,10 +26,10 @@ URL = (
     "mvsep_mega_model_bs_roformer_53_stems_v1.ckpt"
 )
 FILE_SIZE = 1_368_919_887
-# What the kept tensors take, for the progress of the download.
-KEPT_SIZE = 102_400_000
+# What is downloaded of it, for the progress.
+DOWNLOAD_SIZE = 106_460_000
 # The kept tensors' SHA-256 (`fingerprint`), None to accept any.
-FINGERPRINT = None
+FINGERPRINT = "781d0e8f8a398671deee1c393b93de124e400ec0802922569ee817d614b05144"
 # The two guitars' places in the model's 53 outputs, in the order they are kept.
 OUTPUTS = {"acoustic-guitar": 1, "electric-guitar": 16}
 
@@ -51,14 +54,43 @@ CONFIG = dict(
 class RemoteFile(io.RawIOBase):
     """A file on a server read in pieces, so only the pieces asked for are downloaded."""
 
-    BLOCK = 4 * 1024 * 1024
+    # What a read outside the pieces downloaded ahead asks for: the file's index is small.
+    BLOCK = 256 * 1024
+    # The pieces downloaded ahead: at most this long, and joined over gaps up to this one, which
+    # cost less than one more request.
+    PIECE = 4 * 1024 * 1024
+    GAP = 64 * 1024
+    CONNECTIONS = 8
 
     def __init__(self, url, size, on_bytes=lambda count: None):
-        import requests
-
-        self.session = requests.Session()
+        self.local = threading.local()
         self.url, self.size, self.on_bytes = url, size, on_bytes
-        self.position, self.start, self.block = 0, 0, b""
+        self.position = 0
+        self.pieces = {}  # where each piece downloaded starts, and its bytes
+        self.starts = []
+
+    def download(self, spans):
+        """Downloads these parts of the file (start, end) ahead of their reading, several at once: the
+        tensors kept are scattered all over it."""
+        joined = []
+        for start, end in sorted(spans):
+            if joined and start - joined[-1][1] <= self.GAP:
+                joined[-1][1] = max(end, joined[-1][1])
+            else:
+                joined.append([start, end])
+        parts = [(at, min(at + self.PIECE, end)) for start, end in joined for at in range(start, end, self.PIECE)]
+        pool = ThreadPoolExecutor(self.CONNECTIONS)
+        try:
+            for (start, _), data in zip(parts, pool.map(lambda part: self.fetch(*part), parts)):
+                self.on_bytes(len(data))
+                self.keep(start, data)
+        finally:
+            pool.shutdown(cancel_futures=True)
+
+    def keep(self, start, data):
+        if start not in self.pieces:
+            bisect.insort(self.starts, start)
+        self.pieces[start] = data
 
     def readable(self):
         return True
@@ -76,28 +108,40 @@ class RemoteFile(io.RawIOBase):
     def readinto(self, buffer):
         if self.position >= self.size:
             return 0
-        if not self.start <= self.position < self.start + len(self.block):
-            self.start, self.block = self.position, self.fetch(self.position)
-        offset = self.position - self.start
-        part = self.block[offset:offset + len(buffer)]
+        start, data = self.piece_at(self.position)
+        offset = self.position - start
+        part = data[offset:offset + len(buffer)]
         buffer[: len(part)] = part
         self.position += len(part)
         return len(part)
 
-    def fetch(self, start):
-        end = min(start + self.BLOCK, self.size) - 1
+    def piece_at(self, position):
+        # The last piece that starts before may be a short one, over a longer one: look at two.
+        place = bisect.bisect_right(self.starts, position)
+        for start in reversed(self.starts[max(place - 2, 0):place]):
+            if position < start + len(self.pieces[start]):
+                return start, self.pieces[start]
+        data = self.fetch(position, min(position + self.BLOCK, self.size))
+        self.on_bytes(len(data))
+        self.keep(position, data)
+        return position, data
+
+    def fetch(self, start, end):
+        import requests
+
+        if not hasattr(self.local, "session"):
+            self.local.session = requests.Session()  # one per connection
         for attempt in range(4):
             try:
-                answer = self.session.get(self.url, headers={"Range": f"bytes={start}-{end}"}, timeout=60, stream=True)
+                answer = self.local.session.get(self.url, headers={"Range": f"bytes={start}-{end - 1}"}, timeout=60, stream=True)
                 with answer:
                     if answer.status_code != 206:
                         raise OSError(f"the server answered {answer.status_code}")
                     if not answer.headers.get("Content-Range", "").endswith(f"/{self.size}"):
                         raise OSError("the model's file has changed")
                     data = answer.content
-                if len(data) != end - start + 1:
+                if len(data) != end - start:
                     raise OSError("the download stopped")
-                self.on_bytes(len(data))
                 return data
             except OSError as error:  # requests' errors are OSErrors
                 failure = error
@@ -145,8 +189,11 @@ def read_kept(file):
         table = TensorIndex(io.BytesIO(archive.read(index_name))).load()
         wanted = {name: kept_name(name) for name in table}
         wanted = {name: kept for name, kept in wanted.items() if kept}
-        # In the order of the file, so the pieces downloaded follow each other.
         place = {name: archive.getinfo(f"{folder}data/{table[name][0][1]}").header_offset for name in wanted}
+        download = getattr(getattr(file, "raw", None), "download", None)
+        if download:
+            starts = sorted(item.header_offset for item in archive.infolist()) + [archive.start_dir]
+            download((start, starts[bisect.bisect_right(starts, start)]) for start in place.values())
         tensors = {}
         for name in sorted(wanted, key=place.get):
             (dtype, key, count), offset, size, stride = table[name]
@@ -175,7 +222,7 @@ def model_file(folder, emit):
 
     def on_bytes(count):
         done[0] += count
-        emit(event="progress", fraction=round(min(done[0] / KEPT_SIZE, 1.0), 4))
+        emit(event="progress", fraction=round(min(done[0] / DOWNLOAD_SIZE, 1.0), 4))
 
     # SEPARATRON_GUITAR_CHECKPOINT: the author's file already on this computer, for tests.
     local = os.environ.get("SEPARATRON_GUITAR_CHECKPOINT")
