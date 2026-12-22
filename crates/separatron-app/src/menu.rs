@@ -1,4 +1,4 @@
-//! The menu bar at the top of the window: File, Edit, Song, Playback, Track, View. Every action of the
+//! The menu bar at the top of the window: File, Edit, Song, Playback, Track, View, Tools, Help. Every action of the
 //! app is in a menu, with its keyboard shortcut. Port of the Mac app's `commands` in `App.swift`.
 
 use crate::chord_grid::GridMessage;
@@ -25,12 +25,21 @@ pub enum MenuId {
     Playback,
     Track,
     View,
+    Tools,
     Help,
 }
 
 impl MenuId {
-    pub const ALL: [MenuId; 7] =
-        [MenuId::File, MenuId::Edit, MenuId::Song, MenuId::Playback, MenuId::Track, MenuId::View, MenuId::Help];
+    pub const ALL: [MenuId; 8] = [
+        MenuId::File,
+        MenuId::Edit,
+        MenuId::Song,
+        MenuId::Playback,
+        MenuId::Track,
+        MenuId::View,
+        MenuId::Tools,
+        MenuId::Help,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -42,6 +51,7 @@ impl MenuId {
             MenuId::Playback => t("Playback"),
             MenuId::Track => t("Track"),
             MenuId::View => t("View"),
+            MenuId::Tools => t("Tools"),
             MenuId::Help => t("Help"),
         }
     }
@@ -505,6 +515,9 @@ impl App {
                     "Ctrl+I",
                     Some(Message::ToggleInspector),
                 ),
+            MenuId::Tools => {
+                builder.item(t("Tuner"), "Ctrl+Shift+T", Some(Message::Tuner(crate::tuner::TunerMessage::Toggle)))
+            }
             MenuId::Help => builder
                 .item(t("Separatron Help"), "F1", Some(Message::OpenHelp(crate::help::HelpPage::Guide)))
                 .item(t("Keyboard Shortcuts"), "Ctrl+/", Some(Message::OpenHelp(crate::help::HelpPage::Shortcuts)))

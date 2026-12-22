@@ -113,6 +113,55 @@ pub fn play<'a, M: Clone + 'a>(
     )
 }
 
+/// The tuner's button: a tuning fork, as in the Mac app (Lucide has none), in Lucide's line.
+pub fn tuning_fork<'a, M: Clone + 'a>(tip: &'a str, message: Option<M>) -> iced::Element<'a, M> {
+    tip_over(
+        iced::widget::button(iced::widget::canvas(TuningFork).width(SIZE).height(SIZE))
+            .style(crate::style::toolbar)
+            .padding(PADDING)
+            .on_press_maybe(message),
+        tip,
+        TipPosition::Bottom,
+    )
+}
+
+struct TuningFork;
+
+impl<M> iced::widget::canvas::Program<M> for TuningFork {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::Point;
+        use iced::widget::canvas::{Frame, LineCap, Path, Stroke};
+        let mut frame = Frame::new(renderer, bounds.size());
+        // Lucide's square of 24, its lines 2 wide.
+        let unit = bounds.width / 24.0;
+        let at = |x: f32, y: f32| Point::new(x * unit, y * unit);
+        let fork = Path::new(|path| {
+            path.move_to(at(8.0, 2.5));
+            path.line_to(at(8.0, 10.0));
+            path.bezier_curve_to(at(8.0, 15.0), at(16.0, 15.0), at(16.0, 10.0));
+            path.line_to(at(16.0, 2.5));
+            path.move_to(at(12.0, 13.75));
+            path.line_to(at(12.0, 21.5));
+        });
+        frame.stroke(
+            &fork,
+            Stroke { line_cap: LineCap::Round, ..Stroke::default() }
+                .with_width(2.0 * unit)
+                .with_color(theme.palette().text),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
 /// The size of an icon in a button.
 pub const SIZE: f32 = 18.0;
 const PADDING: [f32; 2] = [5.0, 7.0];

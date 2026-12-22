@@ -118,6 +118,7 @@ pub struct Settings {
     /// What the songs are sorted by, everywhere but Recent (View > Sort By).
     pub song_sort: SongSortField,
     pub song_sort_ascending: bool,
+    pub tuner: crate::tuner::TunerSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +170,7 @@ impl Default for Settings {
             whats_new_seen: None,
             song_sort: SongSortField::DateAdded,
             song_sort_ascending: false,
+            tuner: crate::tuner::TunerSettings::default(),
         }
     }
 }

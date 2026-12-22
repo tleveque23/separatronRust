@@ -33,6 +33,11 @@ pub mod stem_kind;
 pub mod tempo;
 pub mod text;
 pub mod timeline;
+pub mod tuner_engine;
+pub mod tuner_headstock;
+mod tuner_headstock_paths;
+pub mod tuner_pitch;
+pub mod tuner_tuning;
 pub mod worker_protocol;
 
 pub use chord_grid::{
@@ -70,4 +75,8 @@ pub use sections::{SectionKind, SectionRules, SectionsFile, SongSection};
 pub use stem_kind::StemKind;
 pub use tempo::{Beat, BeatsFile, LoopRegion, MetronomeSound, TempoJob, TempoRules};
 pub use timeline::TimelineWindow;
+pub use tuner_engine::{TunerAdvice, TunerEngine, TunerNeedle, TunerNeedleSpring};
+pub use tuner_headstock::{HeadstockPlace, HeadstockStep, TunerHeadstock};
+pub use tuner_pitch::{TunerChime, TunerFilter, TunerListener, TunerPitch, TunerReading};
+pub use tuner_tuning::{InstrumentTuning, TunerInstrument, TunerString};
 pub use worker_protocol::{SeparationProgress, WorkerEvent, WorkerFailure, WorkerJob, WorkerStep};

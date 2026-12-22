@@ -60,6 +60,13 @@ Separatron sépare un morceau en ses instruments, trouve ses accords et ses paro
 - Cliquez sur un accord pour le renommer, le déplacer ou le supprimer ; glissez un accord sur n’importe quelle lettre. Enregistrer garde les changements.
 - **Revenir aux paroles et accords d’origine…** remet les paroles ou les accords tels qu’ils ont été trouvés.
 
+## Accordeur
+
+- **Outils > Accordeur** (Ctrl+Maj+T, ou le diapason dans la barre d’outils) accorde une guitare ou un ukulélé avec le micro de l’ordinateur ou une interface audio. Le morceau se met en pause, et le micro n’est ouvert que pendant que l’accordeur est affiché : rien n’est enregistré.
+- Choisissez l’accordage en haut : standard, drop D, DADGAD, accordages ouverts, un demi-ton plus bas… et quatre pour le ukulélé. Jouez une corde : l’aiguille montre l’écart, en cents, et l’accordeur dit s’il faut tendre ou détendre la corde. Quand elle est juste, la zone du milieu se remplit en vert, puis une cloche sonne.
+- Avec **Auto**, l’accordeur trouve la corde que vous jouez. Cliquez sur une corde à côté de la tête pour rester sur elle.
+- Le bouton à côté d’Auto choisit le micro, la tête dessinée, la précision demandée, la durée à tenir la note et la vitesse de l’aiguille.
+
 ## Exporter
 
 - **Exporter…** enregistre les pistes une à une ou le mixage des pistes actives, en WAV, FLAC ou AAC.

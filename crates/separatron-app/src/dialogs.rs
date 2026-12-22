@@ -37,6 +37,8 @@ pub enum Dialog {
     YouTube(Box<crate::youtube_sheet::YouTubeState>),
     /// Help > Separatron Help or Keyboard Shortcuts.
     Help(crate::help::HelpPage),
+    /// Tools > Tuner.
+    Tuner,
     /// A newer version is out on GitHub.
     Update(separatron_engine::updates::Release),
     /// Change Chord, from a chord diagram.
@@ -129,6 +131,7 @@ impl App {
             Dialog::RenameSection { name, .. } => self.rename_section_sheet(name),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Help(page) => self.help_sheet(*page),
+            Dialog::Tuner => self.tuner_sheet(),
             Dialog::YouTube(state) => self.youtube_sheet(state),
             Dialog::Update(release) => sheet(
                 column![

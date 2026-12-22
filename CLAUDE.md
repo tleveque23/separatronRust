@@ -118,6 +118,14 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `Xvfb :99 &` then `DISPLAY=:99` (needs `libxkbcommon-x11-0`), `xdotool` to click (`windowfocus` before keys),
   `import -window root shot.png` to look at it. Install `mesa-vulkan-drivers` first: without a GPU iced falls
   back to its tiny-skia renderer, which draws sheets under the dimmed window and text past its clip (not seen with wgpu).
+- The tuner (Tools > Tuner, Ctrl+Shift+T), from FretBinder (the same developer's app, Swift and Flutter), as in the Mac app:
+  `core::tuner_tuning` (16 tunings), `tuner_pitch` (85 ms frames, band-pass, McLeod Pitch Method, the bell's samples),
+  `tuner_engine` (the string followed, AUTO, the countdown and the lock; clock and sound from outside, same numbers as
+  FretBinder's), `tuner_headstock` (drawings and places); `separatron_audio::microphone` (a thread opens the input, sends
+  readings, opens it again while it gives only zeros: macOS does that until the person allows it; `ring_bell`);
+  `tuner.rs` in the app (`Dialog::Tuner`; the microphone closes whenever that dialog is gone, see `App::update`; the needle
+  moves in its canvas, with no message). Pictures of its states without a window:
+  `SEPARATRON_TUNER_OUT=<folder> [SEPARATRON_TUNER_FRENCH=1] cargo test -p separatron-app tuner`.
 - `packaging/macos/bundle.sh` builds `dist/Separatron.app` on a Mac (`--open` opens it): release binary,
   Info.plist (`com.separatron.rust`), the Swift app's icon (`AppIcon.icon` compiled by actool, else the flat
   `AppIcon-1024.png`), `worker/` in `Contents/Resources/worker`, uv beside the binary, signed ad hoc. Same data

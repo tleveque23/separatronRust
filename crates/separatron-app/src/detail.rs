@@ -203,6 +203,10 @@ impl App {
                     Some(Message::ToggleChords),
                 ))
                 .push(self.capo_button(song))
+                .push(icons::tuning_fork(
+                    t("Tune a guitar or a ukulele with the microphone (Ctrl/⌘ Shift T)"),
+                    Some(Message::Tuner(crate::tuner::TunerMessage::Toggle)),
+                ))
                 .push(icons::toggle(
                     icons::PANEL_RIGHT,
                     if self.show_inspector {
@@ -324,12 +328,12 @@ impl App {
         let menu = self.toolbar_menu?;
         let icon_button = icons::SIZE + 14.0;
         let (content, right) = match menu {
-            // Export, Chords, Capo and the inspector are to the right of Separate.
+            // Export, Chords, Capo, the tuner and the inspector are to the right of Separate.
             ToolbarMenu::Separate => {
-                (self.separate_menu(song), space::LG + 3.0 * icon_button + CAPO_WIDTH + 4.0 * space::SM)
+                (self.separate_menu(song), space::LG + 4.0 * icon_button + CAPO_WIDTH + 5.0 * space::SM)
             }
-            // The inspector is to the right of Capo.
-            ToolbarMenu::Capo => (self.capo_menu(song), space::LG + icon_button + space::SM),
+            // The tuner and the inspector are to the right of Capo.
+            ToolbarMenu::Capo => (self.capo_menu(song), space::LG + 2.0 * (icon_button + space::SM)),
         };
         let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::ToolbarMenu(None));
