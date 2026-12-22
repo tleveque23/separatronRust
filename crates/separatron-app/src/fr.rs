@@ -272,7 +272,7 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Whole Page", "Page entière"),
     ("Light", "Clair"),
     ("Dark", "Sombre"),
-    ("System Default", "Langue du système"),
+    ("System Default", "Par défaut du système"),
     (
         "Only the title and the artist are sent to lrclib.net. Songs it doesn’t know are heard in the vocals on your computer.",
         "Seuls le titre et l’artiste sont envoyés à lrclib.net. Les morceaux qu’il ne connaît pas sont écoutées dans les voix, sur votre ordinateur.",
