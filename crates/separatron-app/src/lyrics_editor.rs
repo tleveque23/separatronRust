@@ -138,8 +138,8 @@ impl App {
                 let Some(lyrics) = LyricsFile::load(&folder.lyrics()) else { return Task::none() };
                 let chords =
                     ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
-                let capo = self.song(id).map_or(0, |song| song.capo);
-                let draft = LyricsDraft::with_capo(&lyrics, &chords.unwrap_or_default(), capo);
+                let offset = self.song(id).map_or(0, separatron_library::Song::chord_offset);
+                let draft = LyricsDraft::with_capo(&lyrics, &chords.unwrap_or_default(), offset);
                 // It opens at the first line the lyrics showed.
                 let scroll_to = self.lyrics_top.filter(|(song, line)| *song == id && *line > 0).map(|(_, line)| line);
                 self.editor_top = None;

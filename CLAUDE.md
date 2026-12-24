@@ -104,6 +104,12 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   app's: Tracks | Lyrics, Edit and PDF on the Lyrics page, Separate (a menu under it), Export, Chords, inspector.
   The library column hides (Ctrl+Alt+S, kept in the settings); the Lyrics page's Tracks button (Ctrl+T) opens the
   track controls over the lyrics.
+  The song in another key (the toolbar's Key menu, Song > Raise Key, Lower Key, Original Key, Ctrl+Alt+Shift+↑/↓/0): `Song.key_shift` (migration 7), -6 to 6
+  semitones; `core::key_rules` guesses the key's name from all the chords. `chords.json` stays as recorded: every view shows chord + key - capo, so give
+  `Song::chord_offset` (never `Song.capo`) to `ChordRules::shapes` and `LyricsDraft::with_capo`. `Renderer::set_key` mixes the drums (`StemKind::keeps_pitch`,
+  `TrackSource::keeps_pitch`) apart, each side through its own `Stretch`, so they stay in step and the drums keep their pitch. Exports take a `key`
+  (`ExportReader` gives a whole track moved, with no delay and the same length). In a narrow window the Key and Capo buttons get shorter (`App::is_narrow`).
+  `SEED_KEY=2` before the `seed_library` command moves its 12-track song.
   Try it with real songs in a test library:
   `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-library --example import_song -- <song folder> "Title"`,
   then `SEPARATRON_LIBRARY=/tmp/sep/Separatron.sqlite cargo run -p separatron-app`.

@@ -60,6 +60,8 @@ const SHORT_MASTER_SLIDER_WIDTH: f32 = 48.0;
 const MASTER_LABEL_WIDTH: f32 = 44.0;
 /// A time: the position, and the song's length.
 const TIME_WIDTH: f32 = 48.0;
+/// The loop's checkbox with its label (in French, the longest).
+const LOOP_WIDTH: f32 = 116.0;
 /// The count-in with its label (in French, the longest) or its icon, and its menu's button.
 const COUNT_IN_WIDTH: f32 = 112.0;
 const COUNT_IN_ICON_WIDTH: f32 = ICON_BUTTON + space::XS + 22.0;
@@ -68,12 +70,13 @@ const COUNT_IN_MENU_WIDTH: f32 = 184.0;
 const COUNT_NUMBER_SIZE: f32 = 200.0;
 
 /// What the transport bar shows in the room it has. The position slider takes what is left, so the rest gives
-/// way in steps: the volume gets short, then the count-in is an icon, then what the Playback and View menus
+/// way in steps: the volume gets short, then the loop is an icon, then the count-in too, then what the Playback and View menus
 /// also have (slower, faster, normal speed, zoom) and the song's length go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BarForm {
     zoom: bool,
     long_volume: bool,
+    loop_label: bool,
     count_label: bool,
     speed_buttons: bool,
     length: bool,
@@ -82,12 +85,14 @@ pub struct BarForm {
 impl BarForm {
     /// The form for a page this wide; `zoom` when the page has something to zoom.
     pub fn fit(page_width: f32, zoom: bool) -> Self {
-        let full = Self { zoom, long_volume: true, count_label: true, speed_buttons: true, length: true };
+        let full =
+            Self { zoom, long_volume: true, loop_label: true, count_label: true, speed_buttons: true, length: true };
         let short_volume = Self { long_volume: false, ..full };
-        let icon = Self { count_label: false, ..short_volume };
+        let loop_icon = Self { loop_label: false, ..short_volume };
+        let icon = Self { count_label: false, ..loop_icon };
         let few_buttons = Self { zoom: false, speed_buttons: false, ..icon };
         let least = Self { length: false, ..few_buttons };
-        [(full, 120.0), (short_volume, 64.0), (icon, 64.0), (few_buttons, 64.0)]
+        [(full, 120.0), (short_volume, 64.0), (loop_icon, 64.0), (icon, 64.0), (few_buttons, 64.0)]
             .into_iter()
             .find(|(form, slider)| form.slider_width(page_width) >= *slider)
             .map_or(least, |(form, _)| form)
@@ -96,7 +101,8 @@ impl BarForm {
     /// What is left for the position slider.
     fn slider_width(self, page_width: f32) -> f32 {
         let times = if self.length { 2.0 * (TIME_WIDTH + space::SM) } else { TIME_WIDTH + space::SM };
-        let left = 2.0 * ICON_BUTTON + PLAY_SIZE + 3.0 * space::SM + times;
+        let looping = if self.loop_label { LOOP_WIDTH } else { ICON_BUTTON };
+        let left = ICON_BUTTON + looping + PLAY_SIZE + 3.0 * space::SM + times;
         let count = if self.count_label { COUNT_IN_WIDTH } else { COUNT_IN_ICON_WIDTH };
         page_width - space::LG - left - space::SM - count - self.count_in_right()
     }
@@ -450,6 +456,8 @@ impl Mixer {
             return Task::none();
         };
         self.fallback_duration = song.duration;
+        // Before the tracks are loaded, which starts them in this key.
+        self.player.set_key(song.key_shift);
         let stems = if song.state == SeparationState::Separated {
             library.stems(song.id).unwrap_or_default()
         } else {
@@ -493,6 +501,7 @@ impl Mixer {
                 path: folder.stem(kind),
                 gain: MixRules::gain(stem.volume, stem.is_muted) as f32,
                 pan: stem.pan as f32,
+                keeps_pitch: kind.keeps_pitch(),
             });
             let (audio, cache, id) = (folder.stem(kind), folder.peaks_of(kind), song.id);
             reads.push(Task::perform(
@@ -512,7 +521,13 @@ impl Mixer {
         if sources.is_empty() {
             let name =
                 if song.source_file_name.is_empty() { song.title.clone() } else { song.source_file_name.clone() };
-            sources.push(TrackSource { name, path: folder.original(&song.source_extension), gain: 1.0, pan: 0.0 });
+            sources.push(TrackSource {
+                name,
+                path: folder.original(&song.source_extension),
+                gain: 1.0,
+                pan: 0.0,
+                keeps_pitch: false,
+            });
         }
         self.missing = self.player.load(&sources);
         if let Some((position, was_playing, region, looping)) = playing_on {
@@ -531,6 +546,11 @@ impl Mixer {
             self.taps.clear();
         }
         Task::batch(reads)
+    }
+
+    /// Moves the song loaded to another key, while it plays too.
+    pub fn set_key(&mut self, semitones: i32) {
+        self.player.set_key(semitones);
     }
 
     /// Lets go of the song's files (before it is deleted or separated again).
@@ -1325,7 +1345,7 @@ impl Mixer {
                 icons::TipPosition::Bottom,
                 on(MixerMessage::TogglePlayback)
             ),
-            self.loop_control(form.count_label),
+            self.loop_control(form.loop_label),
             text(MixRules::timecode(shown)).width(TIME_WIDTH).align_x(Alignment::End),
             position,
         ]
@@ -2176,10 +2196,10 @@ mod tests {
 
     #[test]
     fn the_bar_gives_way_in_steps_and_keeps_its_slider() {
-        // The first window, 1440 wide with the library: the count-in keeps its label.
+        // The first window, 1440 wide with the library: the count-in keeps its label, the loop is an icon.
         let first = BarForm::fit(978.0, true);
-        assert!(first.count_label && first.speed_buttons && !first.long_volume);
-        assert!(BarForm::fit(1300.0, true).long_volume);
+        assert!(first.count_label && first.speed_buttons && !first.long_volume && !first.loop_label);
+        assert!(BarForm::fit(1300.0, true).long_volume && BarForm::fit(1300.0, true).loop_label);
         assert!(!BarForm::fit(900.0, true).count_label);
         for width in (640..1600).map(|width| width as f32) {
             for zoom in [false, true] {

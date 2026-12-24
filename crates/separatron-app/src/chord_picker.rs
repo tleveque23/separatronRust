@@ -315,7 +315,7 @@ impl App {
         state.index = state.positions.iter().position(|p| p.shape.same_position(&editor.shape)).unwrap_or(0);
     }
 
-    /// Saves the chord in the song (as it sounds, with a capo), and the position chosen when it isn't the
+    /// Saves the chord in the song (as recorded, whatever the key and the capo), and the position chosen when it isn't the
     /// one its diagrams would show anyway.
     fn save_picked(&mut self, state: &PickerState) {
         let Some(song) = self.song(state.song) else { return };
@@ -326,7 +326,7 @@ impl App {
             .map(|found| {
                 let cleaned = ChordRules::clean(&found, ChordRules::SHORTEST);
                 let flats = ChordRules::uses_flats(&cleaned, 0);
-                let sounding = ChordRules::transpose(&state.chord, song.capo, flats);
+                let sounding = ChordRules::transpose(&state.chord, song.chord_offset(), flats);
                 match state.adding {
                     Some(length) => ChordEdit::insert(&cleaned, state.start, &sounding, length),
                     None => ChordEdit::replace(&cleaned, state.start, &sounding, state.everywhere),

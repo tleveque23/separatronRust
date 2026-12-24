@@ -66,6 +66,7 @@ fn every_field_of_a_song_round_trips() {
     original.processing_seconds = Some(42.5);
     original.capo = 4;
     original.bpm = Some(92.5);
+    original.key_shift = -3;
     library.update_song(&original).unwrap();
     assert_eq!(library.song(original.id).unwrap(), Some(original.clone()));
     assert_eq!(library.songs().unwrap(), vec![original]);
@@ -334,6 +335,22 @@ fn the_capo_is_kept_with_the_song_and_stays_on_the_neck() {
 }
 
 #[test]
+fn the_key_is_kept_with_the_song_and_stays_in_range() {
+    let (_dir, library) = library();
+    let id = song(&library, "Key", 1.0).id;
+    let shift = |library: &Library| library.song(id).unwrap().unwrap().key_shift;
+    assert_eq!(shift(&library), 0);
+    for (asked, kept) in [(2, 2), (40, 6), (-40, -6), (0, 0)] {
+        library.set_key_shift(id, asked).unwrap();
+        assert_eq!(shift(&library), kept, "{asked}");
+    }
+    // Up a tone with the capo on 3: the chords as recorded, one semitone lower.
+    library.set_capo(id, 3).unwrap();
+    library.set_key_shift(id, 2).unwrap();
+    assert_eq!(library.song(id).unwrap().unwrap().chord_offset(), 1);
+}
+
+#[test]
 fn the_tempo_set_is_kept_with_the_song_and_stays_in_range() {
     let (_dir, library) = library();
     let id = song(&library, "Tempo", 1.0).id;
@@ -420,7 +437,7 @@ fn a_library_from_before_the_negative_capo_keeps_everything() {
     assert_eq!((song.created_at, song.duration, song.processing_seconds), (1.5, 61.0, Some(12.0)));
     assert_eq!((song.source_file_name.as_str(), song.source_extension.as_str()), ("vieux.mp3", "mp3"));
     assert_eq!((song.state, song.preset), (SeparationState::Separated, Some(SeparationPreset::Standard)));
-    assert_eq!((song.capo, song.bpm), (3, Some(92.5)));
+    assert_eq!((song.capo, song.bpm, song.key_shift), (3, Some(92.5), 0));
     let stems = library.stems(id).unwrap();
     assert_eq!(stems.len(), 2);
     let vocals = stems.iter().find(|stem| stem.kind_raw == "vocals").unwrap();
@@ -441,7 +458,7 @@ fn a_library_from_before_the_negative_capo_keeps_everything() {
     assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_list('stem') WHERE \"table\" = 'song'"), 1);
     assert_eq!(count("SELECT count(*) FROM sqlite_master WHERE name = 'playlist_song_by_song'"), 1);
     // The limits still hold in the file itself.
-    for wrong in ["capo = -5", "capo = 12", "capo = NULL", "bpm = 900"] {
+    for wrong in ["capo = -5", "capo = 12", "capo = NULL", "bpm = 900", "key_shift = 7", "key_shift = -7"] {
         assert!(connection.execute(&format!("UPDATE song SET {wrong}"), []).is_err(), "{wrong}");
     }
     // Deleting a song still takes its tracks and its place in the playlist.

@@ -247,14 +247,15 @@ impl Metrics<'_> {
     }
 }
 
-/// The PDF of these lyrics. `chords` as they sound: with a capo, they are printed as the shapes
-/// played, and the capo under the title.
+/// The PDF of these lyrics. `chords` as recorded: they are printed `offset` semitones lower
+/// (`Song::chord_offset`), and `details` (the key's change and the capo) under the title.
 pub fn make(
     title: &str,
     artist: &str,
     lines: &[LyricLine],
     chords: &[ChordSpan],
-    capo: i32,
+    offset: i32,
+    details: &str,
     options: &PdfOptions,
 ) -> PdfDocument {
     let (regular, bold) = faces();
@@ -263,7 +264,7 @@ pub fn make(
     let (paper_width, paper_height) = options.paper.size();
     let columns = options.columns.max(1);
     let width = (paper_width - MARGIN * 2.0 - COLUMN_GAP * (columns - 1) as f32) / columns as f32;
-    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, capo));
+    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, offset));
     let letters = options.docx().letters_per_column();
     let laid: Vec<Laid> = blocks
         .iter()
@@ -276,9 +277,8 @@ pub fn make(
     let footer_size = (size * 0.8).max(9.0);
     let header = bold.line_height(title_size)
         + if artist.is_empty() { 0.0 } else { regular.line_height(artist_size) }
-        + if capo == 0 { 0.0 } else { bold.line_height(artist_size) }
+        + if details.is_empty() { 0.0 } else { bold.line_height(artist_size) }
         + size * 1.5;
-    let capo_text = crate::tr!("Capo {fret}", fret = capo);
     let footer = regular.line_height(footer_size) + size;
     let (top, bottom) = (options.top_margin, options.bottom_margin);
     let column = paper_height - top - bottom - footer;
@@ -308,8 +308,8 @@ pub fn make(
                 draw(&mut surface, regular, artist_size, MARGIN, y, artist);
                 y += regular.line_height(artist_size);
             }
-            if capo != 0 {
-                draw(&mut surface, bold, artist_size, MARGIN, y, &capo_text);
+            if !details.is_empty() {
+                draw(&mut surface, bold, artist_size, MARGIN, y, details);
             }
             first += header;
         }
@@ -449,19 +449,18 @@ fn layout_word(block: &SheetBlock, letters: usize, metrics: &Metrics) -> Laid {
     Laid { height: y, items }
 }
 
-/// The Word document of these lyrics: the same blocks as the PDF, the chords as the shapes played
-/// with the capo.
+/// The Word document of these lyrics: the same blocks as the PDF, the chords and the `details` too.
 pub fn make_docx(
     title: &str,
     artist: &str,
     lines: &[LyricLine],
     chords: &[ChordSpan],
-    capo: i32,
+    offset: i32,
+    details: &str,
     options: &PdfOptions,
 ) -> Vec<u8> {
-    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, capo));
-    let capo_text = crate::tr!("Capo {fret}", fret = capo);
-    LyricsDocx::document(title, artist, capo, &capo_text, &blocks, &options.docx())
+    let blocks = LyricsSheet::blocks(lines, &ChordRules::shapes(chords, offset));
+    LyricsDocx::document(title, artist, details, &blocks, &options.docx())
 }
 
 /// The pages of a PDF as pictures, `scale` pixels per point, RGBA.
@@ -514,12 +513,12 @@ mod tests {
     #[test]
     fn short_lyrics_fit_on_one_page_and_long_ones_get_more() {
         let (lines, chords) = song(8);
-        let short = make("Take Five", "Dave Brubeck", &lines, &chords, 0, &PdfOptions::default());
+        let short = make("Take Five", "Dave Brubeck", &lines, &chords, 0, "", &PdfOptions::default());
         assert_eq!(short.pages, 1);
         assert!(short.data.starts_with(b"%PDF"));
         let (lines, chords) = song(120);
         let options = PdfOptions { columns: 1, font_size: 16.0, ..PdfOptions::default() };
-        let long = make("Take Five", "", &lines, &chords, 0, &options);
+        let long = make("Take Five", "", &lines, &chords, 0, "", &options);
         assert!(long.pages > 2, "{} pages", long.pages);
     }
 
@@ -527,7 +526,7 @@ mod tests {
     fn the_preview_draws_the_pages() {
         let (lines, chords) = song(12);
         let options = PdfOptions { paper: Paper::Letter, ..PdfOptions::default() };
-        let document = make("Take Five", "Dave Brubeck", &lines, &chords, 3, &options);
+        let document = make("Take Five", "Dave Brubeck", &lines, &chords, 1, "Transposed +2 · Capo 3", &options);
         let pages = render(&document.data, 1.0);
         assert_eq!(pages.len(), document.pages);
         let (width, height, pixels) = &pages[0];

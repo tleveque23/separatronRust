@@ -14,7 +14,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Alignment, Element, Length};
-use separatron_core::{ChordRules, SeparationPreset, SeparationState};
+use separatron_core::{ChordRules, KeyRules, SeparationPreset, SeparationState};
 use separatron_engine::EngineStatus;
 use separatron_library::Song;
 use uuid::Uuid;
@@ -26,6 +26,7 @@ pub const TOOLBAR_HEIGHT: f32 = 52.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolbarMenu {
     Separate,
+    Key,
     Capo,
 }
 
@@ -35,6 +36,36 @@ const CAPO_WIDTH: f32 = 112.0;
 /// "No Capo", "Capo 3".
 pub fn capo_title(fret: i32) -> String {
     if fret == 0 { t("No Capo").to_owned() } else { crate::tr!("Capo {fret}", fret = fret) }
+}
+
+/// The Key button's width: the same for "Key" and "Key +2", so the toolbar doesn't move.
+const KEY_WIDTH: f32 = 104.0;
+
+/// Both buttons' width in a narrow window: a shorter title, without the arrow.
+const SHORT_WIDTH: f32 = 68.0;
+
+/// The room the toolbar keeps for the song's title before its buttons get shorter.
+const TITLE_ROOM: f32 = 100.0;
+
+/// "+2 (A)", "Original Key (G)": the key a song recorded in `recorded` is in, `semitones` from its own.
+fn key_title(semitones: i32, recorded: Option<(i32, bool)>) -> String {
+    let label = if semitones == 0 { t("Original Key").to_owned() } else { KeyRules::label(semitones) };
+    match recorded {
+        Some(key) => format!("{label} ({})", KeyRules::name(key, semitones)),
+        None => label,
+    }
+}
+
+/// Printed under the artist: "Transposed +2 · Capo 3"; empty with neither.
+pub fn printed_details(song: &Song) -> String {
+    let mut details = Vec::new();
+    if song.key_shift != 0 {
+        details.push(crate::tr!("Transposed {key}", key = KeyRules::label(song.key_shift)));
+    }
+    if song.capo != 0 {
+        details.push(capo_title(song.capo));
+    }
+    details.join(" · ")
 }
 
 /// Tracks, Lyrics, or Chord Grid: icons in one outline, like the Mac app's segmented picker.
@@ -80,6 +111,24 @@ impl std::fmt::Display for PlaylistChoice {
     }
 }
 
+/// A toolbar menu of choices, a check on the one in use: (title, in use, what it does).
+fn checked_list<'a>(choices: impl Iterator<Item = (String, bool, Message)>) -> Element<'a, Message> {
+    let mut list = Column::new().width(180).spacing(2);
+    for (title, current, message) in choices {
+        let line = row![icons::icon(if current { icons::CHECK } else { ' ' }, 14.0), text(title).size(size::CALLOUT)]
+            .spacing(space::SM)
+            .align_y(Alignment::Center);
+        list = list.push(
+            button(line)
+                .width(Length::Fill)
+                .padding([space::XS, space::SM])
+                .style(crate::menu::item_style)
+                .on_press(Message::ToolbarChoose(Box::new(message))),
+        );
+    }
+    container(list).padding(space::XS).style(style::popover).into()
+}
+
 impl App {
     pub(crate) fn detail(&self) -> Element<'_, Message> {
         let Some(song) = self.selected_song() else {
@@ -107,7 +156,7 @@ impl App {
             _ => column![self.mixer.transport().map(Message::Mixer), rule::horizontal(1), self.separate_view(song),]
                 .into(),
         };
-        let page = column![self.toolbar(song), rule::horizontal(1), body];
+        let page = column![self.toolbar_bar(song), rule::horizontal(1), body];
         // The count before the song, over the page; the clicks go through it.
         let page: Element<'_, Message> = match self.mixer.count_number() {
             Some(number) if !busy => iced::widget::stack![page, number.map(Message::Mixer)].into(),
@@ -125,7 +174,27 @@ impl App {
         page
     }
 
-    fn toolbar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+    fn toolbar_bar<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        container(iced::widget::responsive(move |page| self.toolbar(song, self.is_narrow(song, page.width))))
+            .height(TOOLBAR_HEIGHT)
+            .into()
+    }
+
+    /// The Key and Capo buttons get shorter when the toolbar has no room for them and the song's title.
+    fn is_narrow(&self, song: &Song, width: f32) -> bool {
+        // Separate, Export, Chords, the tuner and the inspector; Edit and PDF, or PDF alone.
+        let icons = match self.detail_mode {
+            _ if song.state != SeparationState::Separated => 5.0,
+            DetailMode::Tracks => 5.0,
+            DetailMode::Lyrics => 7.0,
+            DetailMode::Grid => 6.0,
+        };
+        let modes = 3.0 * (16.0 + 2.0 * 12.0);
+        let buttons = modes + icons * (icons::SIZE + 14.0) + KEY_WIDTH + CAPO_WIDTH + (icons + 2.0) * space::SM;
+        width < 2.0 * space::LG + TITLE_ROOM + space::MD + buttons
+    }
+
+    fn toolbar<'a>(&'a self, song: &'a Song, narrow: bool) -> Element<'a, Message> {
         let titles = column![
             text(song.title.as_str()).size(size::HEADLINE).wrapping(text::Wrapping::None),
             text(song.artist.as_str()).size(size::CALLOUT).style(style::secondary_text).wrapping(text::Wrapping::None),
@@ -202,7 +271,8 @@ impl App {
                     self.show_chords,
                     Some(Message::ToggleChords),
                 ))
-                .push(self.capo_button(song))
+                .push(self.key_button(song, narrow))
+                .push(self.capo_button(song, narrow))
                 .push(icons::tuning_fork(
                     t("Tune a guitar or a ukulele with the microphone (Ctrl/⌘ Shift T)"),
                     Some(Message::Tuner(crate::tuner::TunerMessage::Toggle)),
@@ -285,63 +355,128 @@ impl App {
     }
 
     /// The Capo button: where the capo is, in words, and a menu of the frets under it.
-    fn capo_button<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
-        let open = self.toolbar_menu == Some(ToolbarMenu::Capo);
-        let label = row![text(capo_title(song.capo)).size(size::CALLOUT), icons::icon(icons::CHEVRON_DOWN, 12.0)]
-            .spacing(space::XS)
-            .align_y(Alignment::Center);
+    fn capo_button<'a>(&'a self, song: &'a Song, narrow: bool) -> Element<'a, Message> {
+        self.word_button(
+            if narrow && song.capo == 0 { t("Capo").to_owned() } else { capo_title(song.capo) },
+            if narrow { None } else { Some(CAPO_WIDTH) },
+            ToolbarMenu::Capo,
+            self.can_set_capo(song.id),
+            t("Put a capo on a fret: the chords show the shapes to play (Ctrl/⌘ Alt ↑ ↓)"),
+        )
+    }
+
+    /// A toolbar button in words that opens a menu; without a `width`, the short one of a narrow window.
+    fn word_button<'a>(
+        &self,
+        title: String,
+        width: Option<f32>,
+        menu: ToolbarMenu,
+        enabled: bool,
+        tip: &'a str,
+    ) -> Element<'a, Message> {
+        let open = self.toolbar_menu == Some(menu);
+        let mut label = row![text(title).size(size::CALLOUT)].spacing(space::XS).align_y(Alignment::Center);
+        if width.is_some() {
+            label = label.push(icons::icon(icons::CHEVRON_DOWN, 12.0));
+        }
         let button = button(container(label).center_x(Length::Fill))
-            .width(CAPO_WIDTH)
+            .width(width.unwrap_or(SHORT_WIDTH))
             .padding([5.0, 7.0])
             .style(style::icon_toggle(open))
-            .on_press_maybe(self.can_set_capo(song.id).then_some(Message::ToolbarMenu(Some(ToolbarMenu::Capo))));
-        icons::tip_over(
-            button,
-            t("Put a capo on a fret: the chords show the shapes to play (Ctrl/⌘ Alt ↑ ↓)"),
-            icons::TipPosition::Bottom,
-        )
+            .on_press_maybe(enabled.then_some(Message::ToolbarMenu(Some(menu))));
+        icons::tip_over(button, tip, icons::TipPosition::Bottom)
     }
 
     /// The frets under the Capo button, with a check on the capo's.
     fn capo_menu<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
-        let mut list = Column::new().width(160).spacing(2);
-        for fret in ChordRules::CAPO_FRETS {
-            let line = row![
-                icons::icon(if song.capo == fret { icons::CHECK } else { ' ' }, 14.0),
-                text(capo_title(fret)).size(size::CALLOUT)
-            ]
-            .spacing(space::SM)
-            .align_y(Alignment::Center);
-            list = list.push(
-                button(line)
-                    .width(Length::Fill)
-                    .padding([space::XS, space::SM])
-                    .style(crate::menu::item_style)
-                    .on_press(Message::ToolbarChoose(Box::new(Message::SetCapo(song.id, fret)))),
-            );
+        let frets = ChordRules::CAPO_FRETS;
+        checked_list(frets.map(|fret| (capo_title(fret), fret == song.capo, Message::SetCapo(song.id, fret))))
+    }
+
+    // Key
+
+    /// Song > Raise Key (+1) and Lower Key (-1), on the selected song.
+    pub(crate) fn can_move_key(&self, semitones: i32) -> bool {
+        self.selected_song()
+            .is_some_and(|song| self.can_set_capo(song.id) && KeyRules::RANGE.contains(&(song.key_shift + semitones)))
+    }
+
+    /// Moves a song `semitones` from its own key, its chords with it; it plays on in the new key. Like the
+    /// capo, not while lyrics are edited: their chords are shown in that key.
+    pub(crate) fn set_key(&mut self, id: Uuid, semitones: i32) {
+        if !self.can_set_capo(id) {
+            return;
         }
-        container(list).padding(space::XS).style(style::popover).into()
+        let semitones = KeyRules::clamped(semitones);
+        if self.library.set_key_shift(id, semitones).is_ok()
+            && let Some(song) = self.songs.iter_mut().find(|song| song.id == id)
+        {
+            song.key_shift = semitones;
+            if self.mixer.song() == Some(id) {
+                self.mixer.set_key(semitones);
+            }
+        }
+    }
+
+    pub(crate) fn move_key(&mut self, semitones: i32) {
+        if let Some(song) = self.selected_song().filter(|_| self.can_move_key(semitones)) {
+            let (id, moved) = (song.id, song.key_shift + semitones);
+            self.set_key(id, moved);
+        }
+    }
+
+    /// The Key button: how far the song is from its own key, and a menu of the keys under it.
+    fn key_button<'a>(&'a self, song: &'a Song, narrow: bool) -> Element<'a, Message> {
+        let title = match song.key_shift {
+            0 => t("Key").to_owned(),
+            key if narrow => KeyRules::label(key),
+            key => crate::tr!("Key {key}", key = KeyRules::label(key)),
+        };
+        self.word_button(
+            title,
+            if narrow { None } else { Some(KEY_WIDTH) },
+            ToolbarMenu::Key,
+            self.can_set_capo(song.id),
+            t("Play the song in another key, its chords too; the drums stay as they are (Ctrl/⌘ Alt Shift ↑ ↓)"),
+        )
+    }
+
+    /// The keys under the Key button, the highest first, with a check on the song's.
+    fn key_menu<'a>(&'a self, song: &'a Song) -> Element<'a, Message> {
+        let keys = KeyRules::RANGE.rev();
+        checked_list(
+            keys.map(|key| {
+                (key_title(key, self.texts.recorded_key), key == song.key_shift, Message::SetKey(song.id, key))
+            }),
+        )
     }
 
     /// The toolbar's open menu over the page, under its button; a click elsewhere closes it.
     fn toolbar_overlay<'a>(&'a self, song: &'a Song) -> Option<Element<'a, Message>> {
         let menu = self.toolbar_menu?;
-        let icon_button = icons::SIZE + 14.0;
-        let (content, right) = match menu {
-            // Export, Chords, Capo, the tuner and the inspector are to the right of Separate.
-            ToolbarMenu::Separate => {
-                (self.separate_menu(song), space::LG + 4.0 * icon_button + CAPO_WIDTH + 5.0 * space::SM)
-            }
-            // The tuner and the inspector are to the right of Capo.
-            ToolbarMenu::Capo => (self.capo_menu(song), space::LG + 2.0 * (icon_button + space::SM)),
-        };
-        let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
-            .on_press(Message::ToolbarMenu(None));
-        let placed = container(iced::widget::opaque(content))
-            .width(Length::Fill)
-            .align_right(Length::Fill)
-            .padding(iced::Padding::default().right(right).top(TOOLBAR_HEIGHT));
-        Some(iced::widget::stack![iced::widget::opaque(close), placed].into())
+        let overlay = iced::widget::responsive(move |page| {
+            let icon_button = icons::SIZE + 14.0;
+            let narrow = self.is_narrow(song, page.width);
+            let (key, capo) = if narrow { (SHORT_WIDTH, SHORT_WIDTH) } else { (KEY_WIDTH, CAPO_WIDTH) };
+            let (content, right) = match menu {
+                // Export, Chords, Key, Capo, the tuner and the inspector are to the right of Separate.
+                ToolbarMenu::Separate => {
+                    (self.separate_menu(song), space::LG + 4.0 * icon_button + key + capo + 6.0 * space::SM)
+                }
+                // Capo, the tuner and the inspector are to the right of Key.
+                ToolbarMenu::Key => (self.key_menu(song), space::LG + 2.0 * icon_button + capo + 3.0 * space::SM),
+                // The tuner and the inspector are to the right of Capo.
+                ToolbarMenu::Capo => (self.capo_menu(song), space::LG + 2.0 * (icon_button + space::SM)),
+            };
+            let close = iced::widget::mouse_area(gap::Space::new().width(Length::Fill).height(Length::Fill))
+                .on_press(Message::ToolbarMenu(None));
+            let placed = container(iced::widget::opaque(content))
+                .width(Length::Fill)
+                .align_right(Length::Fill)
+                .padding(iced::Padding::default().right(right).top(TOOLBAR_HEIGHT));
+            iced::widget::stack![iced::widget::opaque(close), placed].into()
+        });
+        Some(overlay.into())
     }
 
     /// The tempo panel over the page, under the tempo in the transport bar; a click elsewhere closes it.

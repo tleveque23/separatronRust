@@ -2,6 +2,7 @@
 //! each change, then Export. Port of the Mac app's `LyricsPDFSheet`.
 
 use crate::chord_grid::GridData;
+use crate::detail::printed_details;
 use crate::dialogs::buttons;
 use crate::grid_pdf;
 use crate::i18n::t;
@@ -38,8 +39,9 @@ pub struct PdfState {
     artist: String,
     lines: Arc<Vec<separatron_core::LyricLine>>,
     chords: Arc<Vec<separatron_core::ChordSpan>>,
-    /// The capo's fret: the chords are printed as the shapes played with it.
-    capo: i32,
+    /// What is taken off the chords as recorded (`Song::chord_offset`), and the line that says why.
+    offset: i32,
+    details: String,
     /// The chord grid, when this exports the grid instead of the lyrics.
     grid: Option<GridPrint>,
     /// The PDF as last drawn, and the pictures of its pages.
@@ -104,7 +106,8 @@ impl App {
             artist: song.artist.clone(),
             lines: Arc::new(lines),
             chords: Arc::new(chords),
-            capo: song.capo,
+            offset: song.chord_offset(),
+            details: printed_details(song),
             grid: None,
             document: None,
             pages: Vec::new(),
@@ -132,8 +135,9 @@ impl App {
         if !self.can_export_grid_pdf(id) {
             return Task::none();
         }
-        let Some((title, artist, capo)) =
-            self.song(id).map(|song| (song.title.clone(), song.artist.clone(), song.capo))
+        let Some((title, artist, offset, details)) = self
+            .song(id)
+            .map(|song| (song.title.clone(), song.artist.clone(), song.chord_offset(), printed_details(song)))
         else {
             return Task::none();
         };
@@ -143,7 +147,8 @@ impl App {
             artist,
             lines: Arc::default(),
             chords: Arc::default(),
-            capo,
+            offset,
+            details,
             grid: Some(GridPrint { data: Arc::clone(&self.grid.data), bpm: self.mixer.tempo() }),
             document: None,
             pages: Vec::new(),
@@ -159,18 +164,18 @@ impl App {
         let Some(crate::Dialog::Pdf(state)) = &mut self.dialog else { return Task::none() };
         state.generation += 1;
         let generation = state.generation;
-        let (title, artist) = (state.title.clone(), state.artist.clone());
-        let (lines, chords, capo, options) =
-            (Arc::clone(&state.lines), Arc::clone(&state.chords), state.capo, self.pdf_options);
+        let (title, artist, details) = (state.title.clone(), state.artist.clone(), state.details.clone());
+        let (lines, chords, offset, options) =
+            (Arc::clone(&state.lines), Arc::clone(&state.chords), state.offset, self.pdf_options);
         let grid = state.grid.clone();
         let grid_options = self.grid_pdf_options;
         Task::perform(
             blocking(move || {
                 let document = match grid {
                     Some(grid) => {
-                        grid_pdf::make(&title, &artist, capo, grid.bpm, &grid.data, &grid_options, options.paper)
+                        grid_pdf::make(&title, &artist, &details, grid.bpm, &grid.data, &grid_options, options.paper)
                     }
-                    None => lyrics_pdf::make(&title, &artist, &lines, &chords, capo, &options),
+                    None => lyrics_pdf::make(&title, &artist, &lines, &chords, offset, &details, &options),
                 };
                 let pages = lyrics_pdf::render(&document.data, PREVIEW_SCALE)
                     .into_iter()
@@ -270,15 +275,16 @@ impl App {
                         state.artist.clone(),
                         Arc::clone(&state.lines),
                         Arc::clone(&state.chords),
-                        state.capo,
+                        state.offset,
+                        state.details.clone(),
                     )
                 });
                 let options = *options;
                 return Task::perform(
                     blocking(move || {
                         let data = match word {
-                            Some((title, artist, lines, chords, capo)) => {
-                                lyrics_pdf::make_docx(&title, &artist, &lines, &chords, capo, &options)
+                            Some((title, artist, lines, chords, offset, details)) => {
+                                lyrics_pdf::make_docx(&title, &artist, &lines, &chords, offset, &details, &options)
                             }
                             None => document.data.clone(),
                         };

@@ -90,6 +90,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (song_id, kind)
     ) STRICT;
     ",
+    // 7: how far the song is moved from its own key, in semitones; 0 as recorded.
+    "
+    ALTER TABLE song ADD COLUMN key_shift INTEGER NOT NULL DEFAULT 0 CHECK (key_shift BETWEEN -6 AND 6);
+    ",
 ];
 
 /// The schema version this app writes.

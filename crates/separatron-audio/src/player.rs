@@ -11,7 +11,7 @@ use crate::render::{MetronomeControl, OpenedTracks, Renderer, TrackSource};
 use crate::resample::Linear;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
-use separatron_core::{Beat, CountIn, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
+use separatron_core::{Beat, CountIn, KeyRules, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -103,6 +103,7 @@ enum Command {
     Pause,
     Seek(f64),
     Rate(f64),
+    Key(i32),
     /// The loop that plays now (the region, the whole song, or none).
     Loop(Option<LoopRegion>),
     Beats(Vec<Beat>),
@@ -119,6 +120,8 @@ pub struct Player {
     controls: Vec<Option<Arc<TrackControl>>>,
     duration: f64,
     rate: f64,
+    /// Semitones from the song's own key.
+    key: i32,
     master_volume: f64,
     /// The part of the song Loop plays, chosen on the time ruler; `None`: the whole song.
     loop_region: Option<LoopRegion>,
@@ -172,6 +175,7 @@ impl Player {
             controls: Vec::new(),
             duration: 0.0,
             rate: PlaybackSpeed::NORMAL,
+            key: 0,
             master_volume: 1.0,
             loop_region: None,
             metronome: Arc::new(MetronomeControl::default()),
@@ -228,7 +232,8 @@ impl Player {
         renderer.set_metronome_sound(self.metronome_sound);
         renderer.set_count_gain(Arc::clone(&self.count_gain));
         renderer.set_loop(self.active_loop());
-        if let Err(error) = renderer.set_rate(self.rate) {
+        renderer.set_keeps_pitch(opened.keeps_pitch);
+        if let Err(error) = renderer.set_rate(self.rate).and_then(|()| renderer.set_key(self.key)) {
             self.shared.set_error(Some(error.to_string()));
         }
         self.send(Command::Load(Box::new(renderer)));
@@ -433,6 +438,20 @@ impl Player {
         self.send(Command::Rate(self.rate));
     }
 
+    /// How far the song is moved from its own key, in semitones (`KeyRules`).
+    pub fn key(&self) -> i32 {
+        self.key
+    }
+
+    /// Moves every track but the drums to another key, while playing too. Kept for the next `load`.
+    pub fn set_key(&mut self, semitones: i32) {
+        let semitones = KeyRules::clamped(semitones);
+        if semitones != self.key {
+            self.key = semitones;
+            self.send(Command::Key(semitones));
+        }
+    }
+
     /// The volume of the whole mix, 0...2 (`MixRules::MAX_MASTER_VOLUME`), squared like a track's: above 1 it
     /// amplifies, and the limiter keeps the loudest moments under full scale.
     pub fn master_volume(&self) -> f64 {
@@ -619,6 +638,16 @@ impl AudioThread {
             Command::Rate(rate) => {
                 if let Some(renderer) = &mut self.renderer
                     && let Err(error) = renderer.set_rate(rate)
+                {
+                    self.shared.set_error(Some(error.to_string()));
+                }
+                if self.counting.is_some() {
+                    self.count_again();
+                }
+            }
+            Command::Key(semitones) => {
+                if let Some(renderer) = &mut self.renderer
+                    && let Err(error) = renderer.set_key(semitones)
                 {
                     self.shared.set_error(Some(error.to_string()));
                 }

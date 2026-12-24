@@ -369,6 +369,17 @@ impl App {
                         ),
                     )
                     .separator()
+                    .item(t("Raise Key"), "Ctrl+Alt+Shift+↑", self.can_move_key(1).then_some(Message::MoveKey(1)))
+                    .item(t("Lower Key"), "Ctrl+Alt+Shift+↓", self.can_move_key(-1).then_some(Message::MoveKey(-1)))
+                    .item(
+                        t("Original Key"),
+                        "Ctrl+Alt+Shift+0",
+                        id.filter(|id| {
+                            self.can_set_capo(*id) && self.song(*id).is_some_and(|song| song.key_shift != 0)
+                        })
+                        .map(|id| Message::SetKey(id, 0)),
+                    )
+                    .separator()
                     .item(t("Raise Capo"), "Ctrl+Alt+↑", self.can_move_capo(1).then_some(Message::MoveCapo(1)))
                     .item(t("Lower Capo"), "Ctrl+Alt+↓", self.can_move_capo(-1).then_some(Message::MoveCapo(-1)))
                     .item(
