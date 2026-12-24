@@ -446,6 +446,16 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> imp
     async move { handle.await.ok() }
 }
 
+/// Validates that a URL uses http(s) with no control characters or whitespace before opening it externally.
+fn open_url(page: String) -> Task<Message> {
+    let valid = (page.starts_with("https://") || page.starts_with("http://"))
+        && !page.chars().any(|c| c.is_control() || c.is_whitespace());
+    if !valid {
+        return Task::none();
+    }
+    Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing)
+}
+
 /// At launch, the latest release on GitHub, in the background. Not with a test library
 /// (`SEPARATRON_LIBRARY`), so screenshots and tests never show it.
 fn check_for_update() -> Task<Message> {
@@ -790,7 +800,13 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let is_tick =
+            matches!(message, Message::Mixer(MixerMessage::Tick) | Message::Tuner(crate::tuner::TunerMessage::Tick));
         let task = self.handle(message);
+        if is_tick {
+            let follow = self.follow_playback();
+            return Task::batch([task, follow]);
+        }
         // However the tuner was closed, the microphone closes with it.
         if self.tuner.is_open() && !matches!(self.dialog, Some(Dialog::Tuner)) {
             self.tuner.close();
@@ -798,6 +814,26 @@ impl App {
         self.save_settings();
         let follow = self.after_update();
         Task::batch([task, follow])
+    }
+
+    /// Lightweight playhead-following run on 30 Hz ticks (no settings clone, no disk `stat()` syscalls).
+    fn follow_playback(&mut self) -> Task<Message> {
+        match self.detail_mode {
+            DetailMode::Grid => self.follow_grid(),
+            DetailMode::Lyrics => {
+                let row = self.texts.current_row(self.mixer.position());
+                if row.is_none() || row == self.followed_row {
+                    return Task::none();
+                }
+                self.followed_row = row;
+                let y = self.texts.offset_for(row.unwrap_or(0), self.lyrics_viewport);
+                iced::widget::operation::scroll_to(
+                    lyrics_view::LYRICS_SCROLL,
+                    iced::widget::scrollable::AbsoluteOffset { x: None, y: Some(y) },
+                )
+            }
+            DetailMode::Tracks => Task::none(),
+        }
     }
 
     /// Reads the song's chords and lyrics when they changed, asks for the missing ones the page shows,
@@ -1326,11 +1362,11 @@ impl App {
                 self.dialog = Some(Dialog::Help(page));
             }
             Message::OpenLink(page) => {
-                return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
+                return open_url(page);
             }
             Message::OpenRelease(page) => {
                 self.dialog = None;
-                return Task::perform(blocking(move || open::that_detached(page)), |_| Message::Nothing);
+                return open_url(page);
             }
             Message::DismissError => self.error = None,
             Message::ShowDetail(mode) => {

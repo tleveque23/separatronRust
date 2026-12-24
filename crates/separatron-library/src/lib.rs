@@ -253,6 +253,7 @@ impl Library {
 
     fn prepare(mut connection: Connection, root: PathBuf) -> Result<Self> {
         connection.pragma_update(None, "foreign_keys", true)?;
+        let _ = connection.pragma_update(None, "synchronous", "NORMAL");
         connection.busy_timeout(std::time::Duration::from_secs(5))?;
         schema::migrate(&mut connection)?;
         Ok(Self { connection: Mutex::new(connection), root })
@@ -692,7 +693,14 @@ impl SongStore for Library {
     }
 
     fn song_ids(&self) -> Vec<Uuid> {
-        report(self.songs()).unwrap_or_default().into_iter().map(|song| song.id).collect()
+        let db = self.db();
+        let Ok(mut stmt) = db.prepare_cached("SELECT id FROM song") else {
+            return Vec::new();
+        };
+        let Ok(rows) = stmt.query_map([], |row| read_uuid(row, 0)) else {
+            return Vec::new();
+        };
+        rows.flatten().collect()
     }
 
     fn set_preset(&self, id: Uuid, preset: SeparationPreset) {

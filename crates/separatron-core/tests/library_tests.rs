@@ -140,3 +140,22 @@ fn sorts_songs() {
     assert_eq!(titles(SongSortField::DateAdded, false), ["Song 10", "Été", "song 2"]);
     assert!(!SongSortField::DateAdded.starts_ascending() && SongSortField::Title.starts_ascending());
 }
+
+#[test]
+fn patch_release_includes_earlier_notes_in_same_minor_series() {
+    let releases = [
+        ("v1.5.1", "Fix metronome.\n\n## Installer\n| OS | File |"),
+        ("v1.5.0", "## Nouveau\n- Accordeur\n\n## Limites connues\n- None"),
+        ("v1.4.1", "Older series"),
+    ];
+    let notes = UpdateRules::collect_notes(&releases, "v1.5.1");
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].version, "1.5.1");
+    assert_eq!(notes[0].body, "Fix metronome.");
+    assert_eq!(notes[1].version, "1.5.0");
+    assert_eq!(notes[1].body, "## Nouveau\n- Accordeur");
+
+    let major = UpdateRules::collect_notes(&releases[1..], "v1.5.0");
+    assert_eq!(major.len(), 1);
+    assert_eq!(major[0].version, "1.5.0");
+}

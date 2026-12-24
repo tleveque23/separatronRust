@@ -777,9 +777,12 @@ impl AudioThread {
         let rendered = renderer.position();
         let mut heard = rendered - behind;
         // Just after the loop went back to its start, what is heard is still before its end.
+        // Only apply wrap compensation if playback did not just enter the loop from before `region.start()`.
         if let Some(region) = renderer.loop_region()
             && rendered >= region.start()
+            && rendered < region.start() + behind
             && heard < region.start()
+            && self.shared.position() >= region.start()
         {
             heard = region.end() - (region.start() - heard);
         }
@@ -790,9 +793,8 @@ impl AudioThread {
 /// The names of the outputs that can play, for the settings.
 pub fn output_devices() -> Vec<String> {
     let Ok(devices) = cpal::default_host().output_devices() else { return Vec::new() };
-    let mut names: Vec<String> = devices.map(|device| device.to_string()).collect();
-    names.dedup();
-    names
+    let mut seen = std::collections::HashSet::new();
+    devices.map(|device| device.to_string()).filter(|name| seen.insert(name.clone())).collect()
 }
 
 /// Opens the chosen (or the default) output device, at the rate of the mix when it takes it.

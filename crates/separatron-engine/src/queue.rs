@@ -905,7 +905,11 @@ async fn find_lyrics<E: Engine>(
     let mut found = None;
     if options.searches_lyrics_online {
         let _ = reports.send(Report::LyricsStage("Looking for the lyrics online…".to_owned()));
-        found = engine.find_lyrics_online(&song.title, &song.artist, song.duration).await;
+        found = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(EngineError::Cancelled),
+            res = engine.find_lyrics_online(&song.title, &song.artist, song.duration) => res,
+        };
     }
     let (text, line_times) = found.map_or((None, None), |found| (Some(found.text), found.line_times));
     if cancel.is_cancelled() {
@@ -996,8 +1000,10 @@ pub fn save_edit(folder: &SongFolder, mut draft: LyricsDraft) -> (bool, bool) {
     if draft.is_text_changed()
         && let Some(found) = LyricsFile::load(&folder.lyrics())
     {
-        if !folder.lyrics_original().exists() {
-            let _ = std::fs::copy(folder.lyrics(), folder.lyrics_original());
+        if !folder.lyrics_original().exists()
+            && std::fs::copy(folder.lyrics(), folder.lyrics_original()).is_err()
+        {
+            return (false, false);
         }
         let edited = LyricsFile::new(LyricsSource::Edited, found.language, draft.timed());
         words = edited.save(&folder.lyrics()).is_ok();
@@ -1011,10 +1017,13 @@ pub fn save_edit(folder: &SongFolder, mut draft: LyricsDraft) -> (bool, bool) {
 fn save_edited_chords(folder: &SongFolder, chords: &[ChordSpan]) -> bool {
     if !folder.chords_original().exists() {
         // No chords before: an empty copy, so Revert takes the chords out.
-        if folder.chords().exists() {
-            let _ = std::fs::copy(folder.chords(), folder.chords_original());
+        let backed_up = if folder.chords().exists() {
+            std::fs::copy(folder.chords(), folder.chords_original()).is_ok()
         } else {
-            let _ = ChordRules::save(&[], &folder.chords_original());
+            ChordRules::save(&[], &folder.chords_original()).is_ok()
+        };
+        if !backed_up {
+            return false;
         }
     }
     ChordRules::save(chords, &folder.chords()).is_ok()
@@ -1042,20 +1051,31 @@ pub fn revert(folder: &SongFolder, parts: &[LyricsPart]) -> (bool, bool) {
     let mut words = false;
     let mut chords = false;
     if parts.contains(&LyricsPart::Words) && folder.lyrics_original().exists() {
-        let _ = std::fs::remove_file(folder.lyrics());
-        words = std::fs::rename(folder.lyrics_original(), folder.lyrics()).is_ok();
+        words = replace_file(&folder.lyrics_original(), &folder.lyrics());
     }
     if parts.contains(&LyricsPart::Chords) && folder.guitar().exists() {
         chords = std::fs::remove_file(folder.guitar()).is_ok();
     }
     if parts.contains(&LyricsPart::Chords) && folder.chords_original().exists() {
-        let _ = std::fs::remove_file(folder.chords());
         if ChordRules::load(&folder.chords_original()).is_some_and(|spans| !spans.is_empty()) {
-            let _ = std::fs::rename(folder.chords_original(), folder.chords());
+            chords |= replace_file(&folder.chords_original(), &folder.chords());
         } else {
+            let _ = std::fs::remove_file(folder.chords());
             let _ = std::fs::remove_file(folder.chords_original());
+            chords = true;
         }
-        chords = true;
     }
     (words, chords)
+}
+
+fn replace_file(from: &std::path::Path, to: &std::path::Path) -> bool {
+    if std::fs::rename(from, to).is_ok() {
+        return true;
+    }
+    // Windows does not overwrite an existing target with `rename`: copy then remove source.
+    if std::fs::copy(from, to).is_ok() {
+        let _ = std::fs::remove_file(from);
+        return true;
+    }
+    false
 }

@@ -166,26 +166,50 @@ impl App {
             Dialog::Help(page) => self.help_sheet(*page),
             Dialog::Tuner => self.tuner_sheet(),
             Dialog::YouTube(state) => self.youtube_sheet(state),
-            Dialog::Update(release) => sheet(
-                column![
-                    text(crate::tr!(
-                        "Separatron {version} is available",
-                        version = release.tag.trim_start_matches(['v', 'V'])
-                    ))
-                    .size(size::HEADLINE),
-                    text(crate::tr!(
-                        "You have version {installed}. Download the new one from its page on GitHub.",
-                        installed = env!("CARGO_PKG_VERSION")
-                    ))
-                    .style(style::secondary_text),
-                    buttons(
-                        Some((t("Later"), Message::CloseDialog)),
-                        (t("Download"), Some(Message::OpenRelease(release.page.clone())))
-                    ),
-                ]
-                .spacing(space::MD)
-                .into(),
-            ),
+            Dialog::Update(release) => {
+                let mut body = Column::new()
+                    .push(
+                        text(crate::tr!(
+                            "Separatron {version} is available",
+                            version = release.tag.trim_start_matches(['v', 'V'])
+                        ))
+                        .size(size::HEADLINE),
+                    )
+                    .push(
+                        text(crate::tr!(
+                            "You have version {installed}. Download the new one from its page on GitHub.",
+                            installed = env!("CARGO_PKG_VERSION")
+                        ))
+                        .style(style::secondary_text),
+                    )
+                    .spacing(space::MD);
+                if !release.notes.is_empty() {
+                    let mut notes_col = Column::new().spacing(space::MD);
+                    for note in &release.notes {
+                        if release.notes.len() > 1 {
+                            notes_col = notes_col.push(
+                                text(crate::tr!("Version {version}", version = note.version.as_str()))
+                                    .size(size::HEADLINE),
+                            );
+                        }
+                        notes_col = notes_col.push(crate::help::markdown_view(&note.body));
+                    }
+                    body = body.push(iced::widget::rule::horizontal(1)).push(
+                        scrollable(container(notes_col).padding([space::SM, space::SM]))
+                            .style(style::scrollbar)
+                            .height(Length::Shrink),
+                    );
+                }
+                body = body.push(buttons(
+                    Some((t("Later"), Message::CloseDialog)),
+                    (t("Download"), Some(Message::OpenRelease(release.page.clone()))),
+                ));
+                if release.notes.is_empty() {
+                    sheet(body.into())
+                } else {
+                    container(body).padding(space::XL).width(540).max_height(560).style(style::dialog).into()
+                }
+            }
             Dialog::Alert { title, message } => sheet(
                 column![
                     text(title.as_str()).size(size::HEADLINE),

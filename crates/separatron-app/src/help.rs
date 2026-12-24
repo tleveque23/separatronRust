@@ -56,6 +56,11 @@ pub fn whats_new_blocks(french: bool) -> Vec<HelpBlock> {
     parse(&(if french { WHATS_NEW_FRENCH } else { WHATS_NEW_ENGLISH }).replace("{version}", env!("CARGO_PKG_VERSION")))
 }
 
+/// Renders a markdown string (headings, bullets, bold, links) using the same layout as What's New.
+pub(crate) fn markdown_view<'a>(source: &str) -> Element<'a, Message> {
+    text_page(parse(source))
+}
+
 fn parse(source: &str) -> Vec<HelpBlock> {
     source
         .lines()

@@ -123,7 +123,7 @@ pub fn terminate_all() {
         .map(|set| set.iter().copied().collect())
         .unwrap_or_default();
     for pid in pids {
-        signal_stop(pid);
+        signal_stop_sync(pid);
     }
 }
 
@@ -186,15 +186,18 @@ pub async fn run(
     let stdout = child.stdout.take().expect("stdout is piped");
     let mut lines = BufReader::new(stdout);
     let mut line = Vec::new();
+    const MAX_LINE_BYTES: usize = 1024 * 1024;
     loop {
         line.clear();
         let read = tokio::select! {
             biased;
             _ = cancel.cancelled() => {
                 stop(&mut child).await;
+                if let Some(writer) = writer { writer.abort(); }
+                if let Some(reader) = reader { reader.abort(); }
                 return Err(RunError::Cancelled);
             }
-            read = lines.read_until(b'\n', &mut line) => read,
+            read = read_bounded_line(&mut lines, &mut line, MAX_LINE_BYTES) => read,
         };
         match read {
             Ok(0) => break,
@@ -204,6 +207,8 @@ pub async fn run(
             }
             Err(error) => {
                 stop(&mut child).await;
+                if let Some(writer) = writer { writer.abort(); }
+                if let Some(reader) = reader { reader.abort(); }
                 return Err(RunError::Io(error));
             }
         }
@@ -213,6 +218,8 @@ pub async fn run(
         biased;
         _ = cancel.cancelled() => {
             stop(&mut child).await;
+            if let Some(writer) = writer { writer.abort(); }
+            if let Some(reader) = reader { reader.abort(); }
             return Err(RunError::Cancelled);
         }
         status = child.wait() => status.map_err(RunError::Io)?,
@@ -228,37 +235,77 @@ pub async fn run(
     Ok(ProcessOutput { code: status.code(), error_tail })
 }
 
+async fn read_bounded_line<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    out: &mut Vec<u8>,
+    max_bytes: usize,
+) -> std::io::Result<usize> {
+    let mut total = 0usize;
+    loop {
+        let buf = reader.fill_buf().await?;
+        if buf.is_empty() {
+            return Ok(total);
+        }
+        let (consume, done) = match buf.iter().position(|&b| b == b'\n') {
+            Some(pos) => (pos + 1, true),
+            None => (buf.len(), false),
+        };
+        let room = max_bytes.saturating_sub(out.len());
+        let copy = consume.min(room);
+        if copy > 0 {
+            out.extend_from_slice(&buf[..copy]);
+        }
+        reader.consume(consume);
+        total += consume;
+        if done {
+            return Ok(total);
+        }
+    }
+}
+
 /// Asks the tool and its children to stop, then kills them after the grace time.
 async fn stop(child: &mut Child) {
     let Some(pid) = child.id() else { return };
-    signal_stop(pid);
+    signal_stop(pid).await;
     if tokio::time::timeout(GRACE, child.wait()).await.is_err() {
-        signal_kill(pid);
+        signal_kill(pid).await;
         let _ = child.kill().await;
     }
 }
 
 #[cfg(unix)]
-fn signal_stop(pid: u32) {
+fn signal_stop_sync(pid: u32) {
+    let Ok(pgid) = libc::pid_t::try_from(pid) else { return };
+    if pgid <= 0 {
+        return;
+    }
     // SAFETY: kill only sends a signal; a negative pid names the tool's process group.
     unsafe {
-        libc::kill(-(pid as libc::pid_t), libc::SIGTERM);
+        libc::kill(-pgid, libc::SIGTERM);
     }
 }
 
 #[cfg(unix)]
-fn signal_kill(pid: u32) {
+async fn signal_stop(pid: u32) {
+    signal_stop_sync(pid);
+}
+
+#[cfg(unix)]
+async fn signal_kill(pid: u32) {
+    let Ok(pgid) = libc::pid_t::try_from(pid) else { return };
+    if pgid <= 0 {
+        return;
+    }
     // SAFETY: as above.
     unsafe {
-        libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
+        libc::kill(-pgid, libc::SIGKILL);
     }
 }
 
 #[cfg(windows)]
-fn signal_stop(pid: u32) {
+fn signal_stop_sync(pid: u32) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // Windows has no SIGTERM: end the tool and every process it started.
     let _ = std::process::Command::new("taskkill")
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdin(Stdio::null())
@@ -269,6 +316,20 @@ fn signal_stop(pid: u32) {
 }
 
 #[cfg(windows)]
-fn signal_kill(pid: u32) {
-    signal_stop(pid);
+async fn signal_stop(pid: u32) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Windows has no SIGTERM: end the tool and every process it started asynchronously.
+    let _ = tokio::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .await;
+}
+
+#[cfg(windows)]
+async fn signal_kill(pid: u32) {
+    signal_stop(pid).await;
 }

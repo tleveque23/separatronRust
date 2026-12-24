@@ -322,7 +322,8 @@ impl EngineRuntime {
             return Err(EngineError::InstallFailed(last_chars(&output.error_tail, 600)));
         };
         self.paths.remove_minor_version_links();
-        let _ = std::fs::remove_dir_all(self.paths.venv());
+        let venv = self.paths.venv();
+        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(venv)).await;
         for arguments in [InstallPlan::venv_arguments(&self.paths.venv(), &python), add] {
             let output = process::run(&self.command(&uv).args(&arguments), |_| {}, cancel).await?;
             if !output.success() {
@@ -394,11 +395,12 @@ impl EngineRuntime {
     /// Installs yt-dlp when it is missing, else updates it once a day. An update that fails keeps
     /// the version there.
     pub async fn ensure_downloader(&self, cancel: &CancellationToken) -> Result<(), EngineError> {
+        let _busy = self.busy.lock().await;
         if self.downloader_version(cancel).await.is_none() {
-            return self.update_downloader(cancel).await;
+            return self.update_downloader_locked(cancel).await;
         }
         if DownloaderUpdates::is_due(self.downloader_updated(), now()) {
-            match self.update_downloader(cancel).await {
+            match self.update_downloader_locked(cancel).await {
                 Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
                 _ => return Ok(()),
             }
@@ -408,6 +410,11 @@ impl EngineRuntime {
 
     /// Installs or updates yt-dlp and Deno to their latest release (YouTube changes often).
     pub async fn update_downloader(&self, cancel: &CancellationToken) -> Result<(), EngineError> {
+        let _busy = self.busy.lock().await;
+        self.update_downloader_locked(cancel).await
+    }
+
+    async fn update_downloader_locked(&self, cancel: &CancellationToken) -> Result<(), EngineError> {
         let Some(uv) = self.uv.clone() else {
             return Err(EngineError::ToolMissing { tool: "uv", install: uv_install_hint(self.paths.target) });
         };

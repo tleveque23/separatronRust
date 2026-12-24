@@ -16,8 +16,12 @@ pub struct LevelTap {
 impl LevelTap {
     /// Adds the highest amplitude of a block of each channel.
     pub fn record(&self, left: f32, right: f32) {
-        self.left.fetch_max(left.abs().to_bits(), Ordering::Relaxed);
-        self.right.fetch_max(right.abs().to_bits(), Ordering::Relaxed);
+        if left.is_finite() {
+            self.left.fetch_max(left.abs().to_bits(), Ordering::Relaxed);
+        }
+        if right.is_finite() {
+            self.right.fetch_max(right.abs().to_bits(), Ordering::Relaxed);
+        }
     }
 
     /// The highest amplitude of each channel since the last call, and starts again from silence.
@@ -48,6 +52,8 @@ impl Limiter {
     /// One stereo frame.
     #[inline]
     pub fn process(&mut self, left: f32, right: f32) -> (f32, f32) {
+        let left = if left.is_finite() { left } else { 0.0 };
+        let right = if right.is_finite() { right } else { 0.0 };
         let peak = left.abs().max(right.abs());
         let needed = if peak > Self::CEILING { Self::CEILING / peak } else { 1.0 };
         if needed < self.gain {

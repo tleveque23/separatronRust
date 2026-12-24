@@ -132,7 +132,13 @@ impl App {
     }
 
     pub(crate) fn can_export(&self, song: Uuid) -> bool {
-        !self.snapshot.is_busy(song) && !self.export_tracks(song).is_empty()
+        if self.snapshot.is_busy(song) {
+            return false;
+        }
+        if self.selection == Some(song) {
+            return self.mixer.has_tracks();
+        }
+        self.songs.iter().any(|s| s.id == song && s.state == separatron_core::SeparationState::Separated)
     }
 
     pub(crate) fn handle_export(&mut self, message: ExportMessage) -> Task<Message> {

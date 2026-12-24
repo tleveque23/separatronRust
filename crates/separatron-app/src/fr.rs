@@ -644,6 +644,7 @@ pub static FRENCH: &[(&str, &str)] = &[
     ("Set Tempo…", "Choisir le tempo…"),
     ("Set Loop Start", "Placer le début de la boucle"),
     ("Set Loop End", "Placer la fin de la boucle"),
+    ("Turn Loop Off", "Désactiver la boucle"),
     ("Clear Loop", "Effacer la boucle"),
     ("Click", "Clic"),
     ("Wood Block", "Bloc de bois"),

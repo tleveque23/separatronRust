@@ -19,9 +19,9 @@ const LV_CHORDIA: &str =
 /// Silicon the Swift app's wheel, built once, means no compiler.
 const DIFFQ_MAC_ARM64: &str = "diffq @ https://raw.githubusercontent.com/tleveque23/separatron/8aecd8bf911a9fa9840c9f80615549af6bc15ac3/Worker/wheels/diffq-0.2.4-cp312-cp312-macosx_11_0_arm64.whl";
 
-/// The Python modules the workers import: the engine is ready when they all load.
+/// Checks package presence via importlib.util.find_spec (~50 ms) instead of importing PyTorch at launch.
 pub const CHECK_IMPORTS: &str =
-    "import audio_separator.separator, audioread, lv_chordia, stable_whisper, beat_this.inference";
+    "import importlib.util, sys; mods = ['audio_separator', 'audioread', 'lv_chordia', 'stable_whisper', 'beat_this']; sys.exit(0 if all(importlib.util.find_spec(m) is not None for m in mods) else 1)";
 
 /// The Python version of the runtime, the same on every computer (one of uv's own).
 pub const PYTHON_VERSION: &str = "3.12";

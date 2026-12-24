@@ -274,25 +274,19 @@ fn download_folder() -> PathBuf {
 
 /// Names the file after the song, so the library shows where it came from.
 fn rename(file: &Path, title: &str) -> PathBuf {
-    let safe: String =
-        title
-            .chars()
-            .map(|c| {
-                if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
-                    '-'
-                } else {
-                    c
-                }
-            })
-            .take(120)
-            .collect();
-    let safe = safe.trim().trim_end_matches('.');
+    if title.trim().is_empty() {
+        return file.to_path_buf();
+    }
+    let safe = separatron_core::ExportNaming::safe(title);
     if safe.is_empty() {
         return file.to_path_buf();
     }
     let mut target = file.with_file_name(safe);
     if let Some(extension) = file.extension() {
         target.set_extension(extension);
+    }
+    if target == file {
+        return file.to_path_buf();
     }
     if std::fs::rename(file, &target).is_ok() { target } else { file.to_path_buf() }
 }

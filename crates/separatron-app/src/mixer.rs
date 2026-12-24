@@ -584,10 +584,6 @@ impl Mixer {
             MixerMessage::ToggleLoop => {
                 let looping = !self.player.is_looping();
                 self.player.set_looping(looping);
-                // Turning the loop off takes the part chosen away too.
-                if !looping {
-                    self.player.set_loop_region(None);
-                }
             }
             MixerMessage::PositionSlid(seconds) => self.scrub = Some(seconds),
             MixerMessage::PositionReleased => {
@@ -1329,12 +1325,7 @@ impl Mixer {
                 icons::TipPosition::Bottom,
                 on(MixerMessage::TogglePlayback)
             ),
-            icons::toggle(
-                icons::REPEAT,
-                if self.loop_tip.is_empty() { t("Loop (Ctrl/⌘ L)") } else { &self.loop_tip },
-                self.player.is_looping(),
-                on(MixerMessage::ToggleLoop)
-            ),
+            self.loop_control(form.count_label),
             text(MixRules::timecode(shown)).width(TIME_WIDTH).align_x(Alignment::End),
             position,
         ]
@@ -1389,6 +1380,37 @@ impl Mixer {
                 ));
         }
         bar.into()
+    }
+
+    /// Loop toggle: a labeled checkbox in normal widths, or a repeat icon when the bar is narrow.
+    fn loop_control(&self, label: bool) -> Element<'_, MixerMessage> {
+        let enabled = self.player.has_tracks();
+        let on = self.player.is_looping();
+        let tip = if self.loop_tip.is_empty() { t("Loop (Ctrl/⌘ L)") } else { &self.loop_tip };
+        if !label {
+            icons::toggle(icons::REPEAT, tip, on, enabled.then_some(MixerMessage::ToggleLoop))
+        } else {
+            icons::tip_over(
+                checkbox(on)
+                    .label(t("Loop"))
+                    .text_wrapping(text::Wrapping::None)
+                    .on_toggle_maybe(enabled.then_some(|_| MixerMessage::ToggleLoop)),
+                tip,
+                icons::TipPosition::Bottom,
+            )
+        }
+    }
+
+    /// Context menu shown on right-click over the time ruler / loop header.
+    fn loop_menu(&self) -> Vec<Item<MixerMessage>> {
+        let mut items = vec![Item::new(
+            if self.player.is_looping() { t("Turn Loop Off") } else { t("Loop") },
+            MixerMessage::ToggleLoop,
+        )];
+        if self.player.loop_region().is_some() {
+            items.push(Item::new(t("Clear Loop"), MixerMessage::ClearLoop));
+        }
+        items
     }
 
     /// The count before the song: its checkbox, or an icon like Loop's in a narrow window, then the button of
@@ -1780,7 +1802,10 @@ impl Mixer {
             .spacing(space::SM)
             .align_y(Alignment::Center)
             .width(HEADER_WIDTH),
-            canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(RULER_HEIGHT),
+            context_menu(
+                canvas(Ruler { view: window, on_event: MixerMessage::Lane }).width(Length::Fill).height(RULER_HEIGHT),
+                self.loop_menu(),
+            ),
         ]
         .spacing(space::MD)
         .align_y(Alignment::End);
