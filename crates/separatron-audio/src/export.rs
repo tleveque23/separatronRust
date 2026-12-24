@@ -143,7 +143,7 @@ impl Exporter {
 
 /// A whole track to write to a file, as recorded or moved to another key.
 pub(crate) enum ExportReader {
-    AsRecorded(TrackReader),
+    AsRecorded(Box<TrackReader>),
     Moved {
         renderer: Box<Renderer>,
         /// Frames left to give.
@@ -158,7 +158,7 @@ impl ExportReader {
         let rate = rate.unwrap_or(reader.sample_rate());
         if semitones == 0 {
             reader.set_output_rate(rate);
-            return Ok(Self::AsRecorded(reader));
+            return Ok(Self::AsRecorded(Box::new(reader)));
         }
         let mut renderer = Renderer::at_rate(vec![reader], vec![Arc::new(TrackControl::new(1.0, 0.0))], rate);
         renderer.set_key(semitones)?;

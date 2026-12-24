@@ -597,6 +597,7 @@ pub static FRENCH: &[(&str, &str)] = &[
     ),
     ("Apply the key change ({key})", "Appliquer le changement de tonalité ({key})"),
     ("The drums keep their pitch.", "La batterie garde sa hauteur."),
+    ("Capo", "Capo"),
     ("No Capo", "Sans capo"),
     ("Capo {fret}", "Capo {fret}"),
     ("Raise Capo", "Monter le capo"),
