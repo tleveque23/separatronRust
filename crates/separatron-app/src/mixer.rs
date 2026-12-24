@@ -552,6 +552,12 @@ impl Mixer {
         self.state.position
     }
 
+    /// Pauses the song (the tuner opens).
+    pub fn pause(&mut self) {
+        self.player.pause();
+        self.state = self.player.state();
+    }
+
     pub fn is_playing(&self) -> bool {
         self.state.is_playing
     }

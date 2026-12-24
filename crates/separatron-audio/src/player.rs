@@ -861,7 +861,7 @@ fn open_output(shared: &Arc<Shared>, mix_rate: u32) -> Result<Output, AudioError
 
 /// The block the device is asked for: on Linux about what browsers ask for (a device that can't is then
 /// opened with its own choice); elsewhere the device's own choice.
-fn block_size(sample_rate: u32) -> cpal::BufferSize {
+pub(crate) fn block_size(sample_rate: u32) -> cpal::BufferSize {
     #[cfg(target_os = "linux")]
     return cpal::BufferSize::Fixed((f64::from(sample_rate) * LINUX_BLOCK_SECONDS) as u32);
     #[cfg(not(target_os = "linux"))]

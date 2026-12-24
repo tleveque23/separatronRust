@@ -56,6 +56,9 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
 - **Count-in** (its checkbox right of the playhead slider, or Ctrl+Alt+Shift+B): 4, 3, 2, 1 with drumsticks before the
   song starts, a large number over the page, one bar or two at the song's tempo and the speed you play it.
+- **Tuner** (Tools > Tuner, Ctrl+Shift+T, or the tuning fork in the toolbar) for guitar and ukulele, from
+  [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428): 16 tunings, finds the string you play, a needle in cents, and a bell when it is
+  in tune. It listens to the microphone or an audio interface only while it is open.
 - **Lyrics with chords**, **a capo**, **an editor** and **a PDF**: see below.
 - **Export** the tracks one by one, or the mix as you hear it, as 24-bit WAV, FLAC or AAC (Ctrl+E) Or open them in another audio app: an **Audacity** project (.aup3 for Audacity 3 and 4, or .aup4) or a **SoundCraft** session, a track for each with the mixer's volume and pan, and the chords and lyrics as labels or markers.
 - **What’s New** opens by itself the first time a newer version starts (Help > What’s New in Separatron), and the app
@@ -322,6 +325,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Revert to the original lyrics and chords | Ctrl+Alt+Shift+E |
 | Library column / inspector | Ctrl+Alt+S / Ctrl+I |
 | Settings / quit | Ctrl+, / Ctrl+Q |
+| Tuner | Ctrl+Shift+T |
 | Help / keyboard shortcuts | F1 / Ctrl+/ |
 
 ## Known limits
