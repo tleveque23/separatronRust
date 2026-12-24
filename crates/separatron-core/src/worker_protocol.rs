@@ -1,3 +1,4 @@
+use crate::guitar_split::GuitarSplit;
 use crate::library::SongFolder;
 use crate::preset::SeparationPreset;
 use crate::stem_kind::StemKind;
@@ -29,6 +30,9 @@ pub struct WorkerJob {
     pub steps: Vec<WorkerStep>,
     /// Track kinds copied to `stems_dir` at the end.
     pub keep: Vec<String>,
+    /// Where the levels of the tracks are written (`GuitarSplit`), only when the guitars are split.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levels: Option<String>,
 }
 
 fn path_text(path: &Path) -> String {
@@ -56,6 +60,27 @@ impl WorkerJob {
                 })
                 .collect(),
             keep: preset.final_stems().into_iter().map(|kind| kind.raw_value().to_owned()).collect(),
+            levels: None,
+        }
+    }
+
+    /// Splits the song's guitar track into its parts. The guitar track itself stays.
+    pub fn guitars(folder: &SongFolder, model_dir: &Path) -> Self {
+        Self {
+            input: path_text(&folder.stem(StemKind::Guitar)),
+            work_dir: path_text(&folder.work()),
+            stems_dir: path_text(&folder.stems()),
+            model_dir: path_text(model_dir),
+            steps: vec![WorkerStep {
+                input: None,
+                model: GuitarSplit::MODEL.to_owned(),
+                stems: GuitarSplit::MODEL_STEMS
+                    .iter()
+                    .map(|(stem, kind)| ((*stem).to_owned(), kind.raw_value().to_owned()))
+                    .collect(),
+            }],
+            keep: GuitarSplit::PARTS.iter().map(|kind| kind.raw_value().to_owned()).collect(),
+            levels: Some(path_text(&folder.guitar_split())),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! The queue with a fake engine and a library in memory: order, cancel, failures, analyses.
 
-use separatron_core::{SeparationPreset, SeparationState, SongFolder, StemKind, WorkerEvent};
+use separatron_core::{GuitarSplit, SeparationPreset, SeparationState, SongFolder, StemKind, WorkerEvent};
 use separatron_engine::{
     Analysis, Engine, EngineError, ProcessOutput, QueueHandle, QueueOptions, QueueSnapshot, SongInfo, SongStore,
     WorkerScript, start_queue,
@@ -22,6 +22,8 @@ enum Behavior {
     Hang,
     /// Prints these lines, then waits until it is cancelled.
     PrintThenHang(Vec<String>),
+    /// Writes the parts of the guitar track and their levels.
+    SplitGuitars([f64; 4]),
 }
 
 fn separation_lines(preset: SeparationPreset, seconds: f64) -> Behavior {
@@ -61,6 +63,11 @@ impl FakeEngine {
         let engine = Self::default();
         engine.ready.store(true, Ordering::SeqCst);
         engine
+    }
+
+    /// The next split of a guitar track leaves these levels: guitar, acoustic, electric, remainder.
+    fn then_guitars(&self, levels: [f64; 4]) {
+        self.then(WorkerScript::Separation, Behavior::SplitGuitars(levels));
     }
 
     fn then(&self, script: WorkerScript, behavior: Behavior) {
@@ -107,6 +114,17 @@ impl Engine for FakeEngine {
                 }
                 cancel.cancelled().await;
                 Err(EngineError::Cancelled)
+            }
+            Behavior::SplitGuitars([guitar, acoustic, electric, rest]) => {
+                let stems = PathBuf::from(job["stemsDir"].as_str().unwrap());
+                for part in GuitarSplit::PARTS {
+                    std::fs::write(stems.join(format!("{}.flac", part.raw_value())), "").unwrap();
+                }
+                let levels = serde_json::json!({ "loudest": {
+                    "guitar": guitar, "acousticGuitar": acoustic, "electricGuitar": electric, "otherGuitar": rest,
+                } });
+                std::fs::write(job["levels"].as_str().unwrap(), levels.to_string()).unwrap();
+                Ok(ProcessOutput { code: Some(0), error_tail: String::new() })
             }
             Behavior::Run { lines, writes_output, code, stderr } => {
                 for line in lines {
@@ -199,6 +217,13 @@ impl SongStore for MemoryStore {
             song.stems = stems;
         }
         self.seconds.lock().unwrap().insert(id, seconds);
+    }
+
+    fn split_guitar(&self, id: Uuid, parts: Vec<StemKind>) {
+        if let Some(song) = self.songs.lock().unwrap().get_mut(&id) {
+            song.stems.retain(|kind| *kind != StemKind::Guitar);
+            song.stems.extend(parts);
+        }
     }
 }
 
@@ -529,4 +554,75 @@ async fn dropping_the_last_handle_stops_the_running_job() {
     .await
     .expect("the job stops");
     assert_eq!(s.store.get(id).state, SeparationState::NotSeparated);
+}
+
+const WITH_GUITAR: [StemKind; 3] = [StemKind::Vocals, StemKind::Guitar, StemKind::Other];
+
+#[tokio::test]
+async fn splitting_the_guitars_puts_the_parts_in_place_of_the_track() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    s.engine.then_guitars([-20.0, -24.0, -22.0, -25.0]);
+    let id = s.store.add(s.root.path(), &WITH_GUITAR);
+    s.queue.split_guitars(id);
+    let snapshot = until(&s.queue, |q| q.guitars_version == 1 && q.is_idle()).await;
+    assert!(!snapshot.is_splitting_guitars(id) && snapshot.single_guitars.is_empty());
+    assert_eq!(s.store.get(id).state, SeparationState::Separated, "the song can be played all along");
+    assert_eq!(s.store.get(id).stems[2..], GuitarSplit::PARTS);
+    let folder = s.store.get(id).folder;
+    let job = &s.engine.runs(WorkerScript::Separation)[0];
+    assert_eq!(job["input"], folder.stem(StemKind::Guitar).to_string_lossy().as_ref());
+    assert_eq!(job["steps"][0]["model"], GuitarSplit::MODEL);
+}
+
+#[tokio::test]
+async fn one_sort_of_guitar_keeps_the_track_and_says_so() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    s.engine.then_guitars([-20.0, -20.5, -70.0, -40.0]);
+    let id = s.store.add(s.root.path(), &WITH_GUITAR);
+    s.queue.split_guitars(id);
+    let snapshot = until(&s.queue, |q| q.guitars_version == 1).await;
+    assert_eq!(snapshot.single_guitars[&id], Some(StemKind::AcousticGuitar));
+    assert_eq!(s.store.get(id).stems, WITH_GUITAR);
+}
+
+#[tokio::test]
+async fn a_failed_split_says_why_and_a_cancelled_one_nothing() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    let id = s.store.add(s.root.path(), &WITH_GUITAR);
+    // Levels left by an older split don't make a failed one look done.
+    std::fs::write(s.store.get(id).folder.guitar_split(), r#"{"loudest":{}}"#).unwrap();
+    s.engine.then(
+        WorkerScript::Separation,
+        Behavior::Run { lines: vec![], writes_output: false, code: 1, stderr: "OSError: no network".to_owned() },
+    );
+    s.queue.split_guitars(id);
+    let snapshot = until(&s.queue, |q| q.guitar_errors.contains_key(&id)).await;
+    assert!(snapshot.guitar_errors[&id].contains("no network"));
+    assert_eq!(s.store.get(id).stems, WITH_GUITAR);
+
+    let line = r#"{"event":"downloading","model":"m"}"#.to_owned();
+    s.engine.then(WorkerScript::Separation, Behavior::PrintThenHang(vec![line]));
+    s.queue.split_guitars(id);
+    let snapshot = until(&s.queue, |q| q.guitar_stage == "Downloading the model…").await;
+    assert!(snapshot.is_splitting_guitars(id) && snapshot.guitar_errors.is_empty(), "trying again clears the error");
+    s.queue.cancel_guitars(id);
+    let snapshot = until(&s.queue, QueueSnapshot::is_idle).await;
+    assert!(snapshot.guitar_errors.is_empty() && snapshot.guitar_stage.is_empty());
+    assert_eq!(s.store.get(id).stems, WITH_GUITAR);
+}
+
+#[tokio::test]
+async fn only_a_guitar_track_is_split_and_a_new_separation_forgets_the_split() {
+    let s = setup(FakeEngine::ready(), QueueOptions::default());
+    let without = s.store.add(s.root.path(), &[StemKind::Vocals, StemKind::Other]);
+    s.queue.split_guitars(without);
+    s.engine.then(WorkerScript::Separation, separation_lines(STANDARD, 1.0));
+    let id = s.store.add(s.root.path(), &WITH_GUITAR);
+    let folder = s.store.get(id).folder;
+    std::fs::write(folder.guitar_split(), r#"{"loudest":{}}"#).unwrap();
+    std::fs::write(folder.stem(StemKind::AcousticGuitar), "").unwrap();
+    s.queue.separate(id, STANDARD);
+    until(&s.queue, |q| q.is_idle() && q.chords_version > 0).await;
+    assert_eq!(s.engine.runs(WorkerScript::Separation).len(), 1, "no split without a guitar track");
+    assert!(!folder.guitar_split().exists() && !folder.stem(StemKind::AcousticGuitar).exists());
 }

@@ -18,12 +18,17 @@ pub enum StemKind {
     Crash,
     Bass,
     Guitar,
+    /// The parts of a guitar track split again (`GuitarSplit`): the acoustic guitars, the electric ones,
+    /// and what the model put in neither.
+    AcousticGuitar,
+    ElectricGuitar,
+    OtherGuitar,
     Piano,
     Other,
 }
 
 impl StemKind {
-    pub const ALL: [StemKind; 15] = [
+    pub const ALL: [StemKind; 18] = [
         StemKind::Vocals,
         StemKind::LeadVocals,
         StemKind::BackingVocals,
@@ -37,6 +42,9 @@ impl StemKind {
         StemKind::Crash,
         StemKind::Bass,
         StemKind::Guitar,
+        StemKind::AcousticGuitar,
+        StemKind::ElectricGuitar,
+        StemKind::OtherGuitar,
         StemKind::Piano,
         StemKind::Other,
     ];
@@ -57,6 +65,9 @@ impl StemKind {
             StemKind::Crash => "crash",
             StemKind::Bass => "bass",
             StemKind::Guitar => "guitar",
+            StemKind::AcousticGuitar => "acousticGuitar",
+            StemKind::ElectricGuitar => "electricGuitar",
+            StemKind::OtherGuitar => "otherGuitar",
             StemKind::Piano => "piano",
             StemKind::Other => "other",
         }
@@ -81,9 +92,27 @@ impl StemKind {
             StemKind::Crash => "Crash",
             StemKind::Bass => "Bass",
             StemKind::Guitar => "Guitar",
+            StemKind::AcousticGuitar => "Acoustic Guitar",
+            StemKind::ElectricGuitar => "Electric Guitar",
+            StemKind::OtherGuitar => "Guitar Remainder",
             StemKind::Piano => "Piano",
             StemKind::Other => "Other",
         }
+    }
+
+    /// The name in the mixer, short under its group: "Acoustic" under Guitars.
+    pub fn mixer_name(self) -> &'static str {
+        match self {
+            StemKind::AcousticGuitar => "Acoustic",
+            StemKind::ElectricGuitar => "Electric",
+            StemKind::OtherGuitar => "Remainder",
+            kind => kind.display_name(),
+        }
+    }
+
+    /// A part of a guitar track split again. The mixer groups these under Guitars.
+    pub fn is_guitar_part(self) -> bool {
+        matches!(self, StemKind::AcousticGuitar | StemKind::ElectricGuitar | StemKind::OtherGuitar)
     }
 
     /// A part of the drum kit. The mixer groups these under Drums.

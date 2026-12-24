@@ -8,6 +8,7 @@ mod chord_diagrams;
 mod chord_grid;
 mod chord_lane;
 mod chord_picker;
+mod context_menu;
 mod detail;
 mod dialogs;
 mod editor_lines;
@@ -43,10 +44,11 @@ use iced::widget::{column, container, row, rule, stack, text, text_editor};
 use iced::{Element, Length, Size, Subscription, Task, event, window};
 use lyrics_editor::{Editing, EditorMessage};
 use lyrics_view::{DetailMode, SongTexts};
-use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus};
+use mixer::{Mixer, MixerMessage, MixerRequest, SKIP_SECONDS, TempoStatus, TrackGroup};
 use pdf_sheet::PdfMessage;
 use separatron_core::{
-    AudacityVersion, ExportFormat, LibraryRules, SeparationPreset, SeparationState, UpdateRules, WhatsNewRules,
+    AudacityVersion, ExportFormat, GuitarSplit, GuitarSplitResult, LibraryRules, SeparationPreset, SeparationState,
+    StemKind, UpdateRules, WhatsNewRules,
 };
 use separatron_engine::EngineRuntime;
 use separatron_engine::queue::{self, Analysis, QueueHandle, QueueOptions, QueueSnapshot};
@@ -210,6 +212,8 @@ pub struct App {
     show_grid_pdf: bool,
     /// The lyrics and chords being edited.
     editing: Option<Editing>,
+    /// The songs whose split failed or found one sort of guitar only, once the person was told.
+    told_guitars: HashSet<Uuid>,
     /// What is kept between launches, as it is now.
     settings: Settings,
     /// The settings as last written to the file.
@@ -300,6 +304,13 @@ pub enum Message {
     ChordDiagramsResized,
     /// Puts the capo of a song on a fret (0 takes it off).
     SetCapo(Uuid, i32),
+    /// Splits the song's guitar track, after its explanation.
+    ConfirmSplitGuitars(Uuid),
+    /// Splits it though one sort of guitar only was found.
+    SplitGuitarsAnyway(Uuid),
+    /// Track > Rename Track: the name being typed, then kept.
+    TrackNameEdited(String),
+    ConfirmTrackName,
     /// Song > Raise Capo (+1), Lower Capo (-1).
     MoveCapo(i32),
     FindChords(Uuid),
@@ -525,6 +536,7 @@ impl App {
             grid_pdf_options: settings.grid_pdf_options(),
             show_grid_pdf: false,
             editing: None,
+            told_guitars: HashSet::new(),
             show_sidebar: settings.show_sidebar,
             list_menu: None,
             song_sort: settings.song_sort,
@@ -555,9 +567,13 @@ impl App {
 
     /// With a test library, `SEPARATRON_SELECT=<title>` chooses that song and `SEPARATRON_POSITION=<seconds>`
     /// moves the playhead there, so a copy of a real library is shot without touching the screen.
+    /// `SEPARATRON_VOLUME=0` sets the master volume, so a test on someone's computer makes no sound.
     fn screenshot_song(&mut self) -> Task<Message> {
         if std::env::var_os("SEPARATRON_LIBRARY").is_none_or(|value| value.is_empty()) {
             return Task::none();
+        }
+        if let Some(volume) = std::env::var("SEPARATRON_VOLUME").ok().and_then(|value| value.parse().ok()) {
+            let _ = self.mixer.update(MixerMessage::MasterVolume(volume), &self.library);
         }
         let Ok(title) = std::env::var("SEPARATRON_SELECT") else { return Task::none() };
         let Some(id) = self.songs.iter().find(|song| song.title == title).map(|song| song.id) else {
@@ -801,6 +817,26 @@ impl App {
         ) {
             self.followed_row = None;
         }
+        self.mixer.guitars = separated.map_or_else(Default::default, |song| mixer::GuitarStatus {
+            splitting: self.snapshot.is_splitting_guitars(song.id),
+            running: self.snapshot.is_running(Analysis::Guitars, song.id),
+            progress: self.snapshot.analysis_progress,
+            stage: self.snapshot.guitar_stage.clone(),
+            can_change: self.editing.is_none(),
+        });
+        // A split that failed, or found one sort of guitar only, is said once, when its song is on screen.
+        if let Some(id) = separated.map(|song| song.id) {
+            let error = self.snapshot.guitar_errors.get(&id);
+            let single = self.snapshot.single_guitars.get(&id);
+            if error.is_none() && single.is_none() {
+                self.told_guitars.remove(&id);
+            } else if self.dialog.is_none() && self.told_guitars.insert(id) {
+                self.dialog = match (error, single) {
+                    (Some(error), _) => Some(Dialog::GuitarsFailed(id, error.clone())),
+                    (None, kind) => Some(Dialog::SingleGuitar(id, kind.copied().flatten())),
+                };
+            }
+        }
         let status = separated.map(|song| TempoStatus {
             finding: self.snapshot.is_finding_tempo(song.id),
             running: self.snapshot.is_running(Analysis::Tempo, song.id),
@@ -865,11 +901,13 @@ impl App {
             Analysis::Chords => self.snapshot.chord_errors.contains_key(&id),
             Analysis::Lyrics => self.snapshot.lyrics_errors.contains_key(&id),
             Analysis::Tempo => self.snapshot.tempo_errors.contains_key(&id),
+            Analysis::Guitars => self.snapshot.guitar_errors.contains_key(&id),
         };
         let running = match kind {
             Analysis::Chords => self.snapshot.is_finding_chords(id),
             Analysis::Lyrics => self.snapshot.is_finding_lyrics(id),
             Analysis::Tempo => self.snapshot.is_finding_tempo(id),
+            Analysis::Guitars => self.snapshot.is_splitting_guitars(id),
         };
         if failed || running || !self.asked.insert((kind, id)) {
             return;
@@ -878,6 +916,7 @@ impl App {
             Analysis::Chords => self.queue.find_chords(id),
             Analysis::Lyrics => self.queue.find_lyrics(id),
             Analysis::Tempo => self.queue.find_tempo(id),
+            Analysis::Guitars => self.queue.split_guitars(id),
         }
     }
 
@@ -890,6 +929,35 @@ impl App {
         if let Some(song) = self.songs.iter_mut().find(|song| song.id == id) {
             song.bpm = bpm;
         }
+    }
+
+    /// Splits the guitar track: at once when it was split before, else after an explanation.
+    fn request_split_guitars(&mut self, id: Uuid) -> Task<Message> {
+        match GuitarSplit::saved(&self.library.folder(id)).map(|split| split.result()) {
+            Some(GuitarSplitResult::Split(parts)) => {
+                return self.change_guitars(|library| library.split_guitar(id, &parts));
+            }
+            Some(GuitarSplitResult::Single(kind)) => self.dialog = Some(Dialog::SingleGuitar(id, kind)),
+            None => self.dialog = Some(Dialog::SplitGuitars(id)),
+        }
+        Task::none()
+    }
+
+    /// Changes the guitar tracks in the library, then loads them in the player.
+    fn change_guitars(&mut self, change: impl FnOnce(&Library) -> separatron_library::Result<bool>) -> Task<Message> {
+        if let Err(error) = change(&self.library) {
+            self.error = Some(error.to_string());
+            return Task::none();
+        }
+        self.reload();
+        self.refresh_player()
+    }
+
+    fn open_track_name(&mut self, song: Uuid, kind: StemKind) -> Task<Message> {
+        let Some((name, own_name)) = self.mixer.names_of(kind) else { return Task::none() };
+        let is_group = self.mixer.names_group(kind);
+        self.dialog = Some(Dialog::RenameTrack { song, kind, name, own_name, is_group });
+        iced::widget::operation::focus(dialogs::TRACK_NAME_FIELD)
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -938,6 +1006,10 @@ impl App {
                         self.asked.insert((Analysis::Tempo, id));
                         self.queue.find_tempo(id);
                     }
+                    MixerRequest::SplitGuitars(id) => return self.request_split_guitars(id),
+                    MixerRequest::CancelGuitars(id) => self.queue.cancel_guitars(id),
+                    MixerRequest::JoinGuitars(id) => return self.change_guitars(|library| library.join_guitars(id)),
+                    MixerRequest::Rename(id, kind) => return self.open_track_name(id, kind),
                 }
                 if opens && self.mixer.tempo_open {
                     self.toolbar_menu = None;
@@ -1164,6 +1236,29 @@ impl App {
                     _ => {}
                 }
                 self.dialog = None;
+            }
+            Message::ConfirmSplitGuitars(id) => {
+                self.dialog = None;
+                self.queue.split_guitars(id);
+            }
+            Message::SplitGuitarsAnyway(id) => {
+                self.dialog = None;
+                if let Some(split) = GuitarSplit::saved(&self.library.folder(id)) {
+                    return self.change_guitars(|library| library.split_guitar(id, &split.parts()));
+                }
+            }
+            Message::TrackNameEdited(name) => {
+                if let Some(Dialog::RenameTrack { name: draft, .. }) = &mut self.dialog {
+                    *draft = name;
+                }
+            }
+            Message::ConfirmTrackName => {
+                if let Some(Dialog::RenameTrack { song, kind, name, .. }) = self.dialog.take() {
+                    if let Err(error) = self.library.rename_track(song, kind, &name) {
+                        self.error = Some(error.to_string());
+                    }
+                    self.mixer.read_names(&self.library);
+                }
             }
             Message::OpenExport(id) => {
                 if self.can_export(id) {
@@ -1482,12 +1577,16 @@ impl App {
                     Some(Dialog::RenameSection { .. }) => {
                         self.update(Message::Grid(chord_grid::GridMessage::ConfirmRename))
                     }
+                    Some(Dialog::RenameTrack { .. }) => self.update(Message::ConfirmTrackName),
+                    Some(Dialog::SplitGuitars(id) | Dialog::GuitarsFailed(id, _)) => {
+                        self.update(Message::ConfirmSplitGuitars(*id))
+                    }
                     Some(Dialog::FindChordsAgain(id)) => self.update(Message::ConfirmFindChords(*id)),
                     Some(Dialog::GuessSections(_)) => self.update(Message::Grid(chord_grid::GridMessage::GuessAgain)),
                     Some(Dialog::Settings(_) | Dialog::Help(_) | Dialog::Tuner) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
-                    Some(Dialog::Alert { .. }) | None => self.update(Message::CloseDialog),
+                    Some(Dialog::Alert { .. } | Dialog::SingleGuitar(..)) | None => self.update(Message::CloseDialog),
                 },
                 _ => Task::none(),
             };
@@ -1497,6 +1596,13 @@ impl App {
             let song = self.selection.filter(|_| self.editing.is_none());
             let other = match key.as_ref() {
                 Key::Character("k" | "K") => song.map(Message::FindChords),
+                Key::Character("g" | "G") if modifiers.shift() => self.mixer.guitar_action().map(Message::Mixer),
+                Key::Character("j" | "J") if modifiers.shift() && self.editing.is_none() => {
+                    self.mixer.grouping_action().map(Message::Mixer)
+                }
+                Key::Character("n" | "N") if self.editing.is_none() => {
+                    self.mixer.selected_stem.map(|kind| Message::Mixer(MixerMessage::Rename(kind)))
+                }
                 Key::Character("g" | "G") if self.can_change_chord() => {
                     Some(Message::Picker(chord_picker::PickerMessage::Open(None)))
                 }
@@ -1587,7 +1693,10 @@ impl App {
                     _ => None,
                 },
                 "r" | "R" if modifiers.shift() => self.selection.map(Message::ShowInFolder),
-                "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleDrums)),
+                "d" | "D" if modifiers.shift() => Some(mixer(MixerMessage::ToggleGroup(TrackGroup::Drums))),
+                "j" | "J" if modifiers.shift() && self.mixer.has_group(TrackGroup::Guitars) => {
+                    Some(mixer(MixerMessage::ToggleGroup(TrackGroup::Guitars)))
+                }
                 "t" if self.detail_mode != DetailMode::Tracks => Some(Message::ToggleTrackControls),
                 "m" | "M" if modifiers.shift() => Some(mixer(MixerMessage::AllOn)),
                 "l" | "L" if modifiers.shift() => Some(mixer(MixerMessage::ClearLoop)),

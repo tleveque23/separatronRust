@@ -18,6 +18,7 @@ pub mod download;
 pub mod export;
 pub mod guitar_chord_edit;
 pub mod guitar_chords;
+pub mod guitar_split;
 pub mod level_meter;
 pub mod library;
 pub mod lyrics;
@@ -58,6 +59,7 @@ pub use guitar_chord_edit::{
     PositionOrigin, SongGuitarChords,
 };
 pub use guitar_chords::{ChordDiagramStrip, GuitarChord, GuitarChords};
+pub use guitar_split::{GuitarSplit, GuitarSplitResult};
 pub use level_meter::{LevelMeterRules, LevelZone, MeterChannel};
 pub use library::{LibraryRules, SongFolder, SongSortField, SongSortKey, SongSortRules, UpdateRules, WhatsNewRules};
 pub use lyrics::{

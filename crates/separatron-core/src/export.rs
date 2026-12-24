@@ -1,3 +1,4 @@
+use crate::library::LibraryRules;
 use crate::text;
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +64,20 @@ impl ExportKind {
 pub struct ExportNaming;
 
 impl ExportNaming {
+    /// The tracks' names, each one different as a file name: a second "Solo" is "Solo 2".
+    /// Two tracks can have the same name once the person renames them.
+    pub fn unique(names: &[String]) -> Vec<String> {
+        let mut taken: Vec<String> = Vec::new();
+        names
+            .iter()
+            .map(|name| {
+                let unique = LibraryRules::unique_name(&Self::safe(name), &taken);
+                taken.push(unique.clone());
+                unique
+            })
+            .collect()
+    }
+
     /// No slashes, colons, or control characters, single spaces, at most 120 characters.
     pub fn safe(name: &str) -> String {
         let cleaned: String =

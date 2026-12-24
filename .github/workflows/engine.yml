@@ -1,5 +1,6 @@
 # The real engine on the systems the packages are for: installs Python and the packages with the
-# bundled-style uv (latest release), then separates a short song with the Fast preset.
+# bundled-style uv (latest release), then separates a short song with the Fast preset and splits its guitar
+# track.
 # - Windows, in a process with RedirectionGuard on (what an installer passes to the app it opens):
 #   uv's junctions can't be gone through there (os error 448), and the install must still work.
 # - Linux on ARM (aarch64), with the diffq wheel the packages bring, from an .m4a (AAC) song:

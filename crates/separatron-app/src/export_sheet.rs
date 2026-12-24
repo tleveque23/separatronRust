@@ -3,6 +3,7 @@
 
 use crate::dialogs::{buttons, sheet};
 use crate::i18n::t;
+use crate::mixer::track_name;
 use crate::style::{self, size, space};
 use crate::{App, Message, blocking};
 use iced::widget::{Column, button, checkbox, column, pick_list, progress_bar, row, space as gap, text};
@@ -97,14 +98,16 @@ fn daw_project(
     let chords = if labels { ChordRules::load(&folder.chords()).unwrap_or_default() } else { Vec::new() };
     let lyrics =
         if labels { LyricsFile::load(&folder.lyrics()).map(|file| file.lines).unwrap_or_default() } else { Vec::new() };
+    let names = ExportNaming::unique(&tracks.iter().map(|(_, stem)| track_name(stem)).collect::<Vec<_>>());
     DawProject {
         title: song.title.clone(),
         sample_rate: 0,
         bpm,
         tracks: tracks
             .iter()
-            .map(|(kind, stem)| DawTrack {
-                name: crate::i18n::t_str(stem.title()),
+            .zip(names)
+            .map(|((kind, stem), name)| DawTrack {
+                name,
                 kind: *kind,
                 volume: stem.volume,
                 pan: stem.pan,
@@ -232,17 +235,15 @@ impl App {
                     let chosen: Vec<_> = tracks.iter().filter(|(kind, _)| !excluded.contains(kind)).collect();
                     let target = Exporter::unique(&ExportNaming::folder(&title), &destination);
                     std::fs::create_dir_all(&target).map_err(|error| error.to_string()).and_then(|()| {
-                        for (index, (kind, stem)) in chosen.iter().enumerate() {
+                        let names: Vec<String> = chosen.iter().map(|(_, stem)| track_name(stem)).collect();
+                        let names = ExportNaming::unique(&names);
+                        for (index, ((kind, _), name)) in chosen.iter().zip(&names).enumerate() {
                             if cancel.load(Ordering::Relaxed) {
                                 let _ = std::fs::remove_dir_all(&target);
                                 return Err(String::new());
                             }
                             progress(index as f64 / chosen.len() as f64);
-                            let file = target.join(ExportNaming::track_file(
-                                &title,
-                                &crate::i18n::t_str(stem.title()),
-                                format,
-                            ));
+                            let file = target.join(ExportNaming::track_file(&title, name, format));
                             Exporter::convert(&folder.stem(*kind), &file, format, Some(&ffmpeg), &cancel)
                                 .map_err(|error| error.to_string())?;
                         }
@@ -340,13 +341,9 @@ impl App {
                         .on_press_maybe(on(ExportMessage::AllOrNone)),
                 ];
                 let list = tracks.clone().into_iter().fold(Column::new().spacing(space::SM), |list, (kind, stem)| {
-                    list.push(
-                        checkbox(!state.excluded.contains(&kind))
-                            .label(crate::i18n::t_str(stem.title()))
-                            .on_toggle_maybe(
-                                (!working).then_some(move |on| Message::Export(ExportMessage::Track(kind, on))),
-                            ),
-                    )
+                    list.push(checkbox(!state.excluded.contains(&kind)).label(track_name(&stem)).on_toggle_maybe(
+                        (!working).then_some(move |on| Message::Export(ExportMessage::Track(kind, on))),
+                    ))
                 });
                 let mut section = column![header, list].spacing(space::SM);
                 if state.kind != ExportKind::Tracks {

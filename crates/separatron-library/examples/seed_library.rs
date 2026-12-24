@@ -8,7 +8,7 @@
 //! it is on `PATH` (else as WAV in the `.flac` file, which the player reads too). `capo` puts a capo on the
 //! 12-track song. Refuses to run without `SEPARATRON_LIBRARY` in the temp folder, or on a library with songs.
 
-use separatron_core::{BeatsFile, SeparationPreset, SeparationState, StemKind, TempoRules};
+use separatron_core::{BeatsFile, GuitarSplit, SeparationPreset, SeparationState, StemKind, TempoRules};
 use separatron_core::{ChordRules, ChordSpan, LyricLine, LyricWord, LyricsFile, LyricsSource};
 use separatron_library::{Library, LibraryLocation, Song};
 use std::path::{Path, PathBuf};
@@ -20,6 +20,7 @@ type Sample = (&'static str, &'static str, f64, Option<SeparationPreset>, Separa
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let capo: i32 = std::env::args().nth(1).map(|fret| fret.parse()).transpose()?.unwrap_or(0);
+    let with_guitars = std::env::args().nth(2).is_some_and(|word| word == "guitars");
     let database = std::env::var_os("SEPARATRON_LIBRARY").map(PathBuf::from).ok_or("set SEPARATRON_LIBRARY")?;
     let temp = std::env::temp_dir().canonicalize()?;
     let inside_temp = database.parent().and_then(|parent| parent.canonicalize().ok()).is_some_and(|parent| {
@@ -80,6 +81,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &kinds,
                 if preset == SeparationPreset::Maximum { 312.0 } else { 104.0 },
             )?;
+            // `guitars`: the split of the first song's guitar track, as the model leaves it.
+            if with_guitars && preset == SeparationPreset::Maximum {
+                for part in GuitarSplit::PARTS {
+                    write_track(part, seconds, &folder.stem(part))?;
+                }
+                let levels = [(StemKind::Guitar, -18.0), (StemKind::AcousticGuitar, -24.0)];
+                let levels =
+                    levels.into_iter().chain([(StemKind::ElectricGuitar, -21.0), (StemKind::OtherGuitar, -26.0)]);
+                let split =
+                    GuitarSplit { loudest: levels.map(|(kind, level)| (kind.raw_value().to_owned(), level)).collect() };
+                std::fs::write(folder.guitar_split(), serde_json::to_vec(&split)?)?;
+                library.split_guitar(song.id, &split.parts())?;
+            }
             // A few mixer settings, to show tracks that are off.
             for mut stem in library.stems(song.id)? {
                 match (preset, stem.kind()) {
@@ -155,6 +169,10 @@ fn write_track(kind: StemKind, seconds: f64, path: &Path) -> std::io::Result<()>
             StemKind::Bass => 0.5 + 0.15 * (t * 2.0).sin(),
             StemKind::Guitar if section == 0 => 0.2,
             StemKind::Guitar => 0.55 * (0.7 + 0.3 * (t * 0.7).sin()),
+            StemKind::AcousticGuitar => 0.4 * pulse(t, 0.5, 0.0, 5.0),
+            StemKind::ElectricGuitar if section == 0 => 0.0,
+            StemKind::ElectricGuitar => 0.5 * (0.7 + 0.3 * (t * 0.7).sin()),
+            StemKind::OtherGuitar => 0.08 + 0.05 * (t * 0.3).sin(),
             StemKind::Piano if section == 1 => 0.6 * pulse(t, 1.5, 0.0, 2.0),
             StemKind::Piano => 0.1 * pulse(t, 3.0, 0.0, 2.0),
             StemKind::Other | StemKind::Instrumental => 0.15 + 0.1 * (t * 0.2).sin(),

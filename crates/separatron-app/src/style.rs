@@ -479,6 +479,20 @@ pub fn popover(theme: &Theme) -> container::Style {
     }
 }
 
+/// The menu of a right click (`context_menu.rs`), as the menu bar's.
+pub fn context_menu(theme: &Theme) -> iced::overlay::menu::Style {
+    let palette = theme.extended_palette();
+    let card = popover(theme);
+    iced::overlay::menu::Style {
+        background: Background::Color(palette.background.base.color),
+        border: card.border,
+        text_color: palette.background.base.text,
+        selected_text_color: palette.primary.base.text,
+        selected_background: Background::Color(palette.primary.base.color),
+        shadow: card.shadow,
+    }
+}
+
 /// The circle behind the number counted before the song: the page shows through a little.
 pub fn count_number(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
