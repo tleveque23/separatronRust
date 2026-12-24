@@ -79,9 +79,23 @@ def mix(paths, target):
     import numpy as np
     import soundfile
 
+    # Mix stems at their shared native sample rate first, then resample once to 22.05 kHz.
     total = None
+    native_rate = None
     for index, path in enumerate(paths):
-        audio, _ = librosa.load(path, sr=RATE, mono=True)
+        try:
+            audio, sr = soundfile.read(path, dtype="float32", always_2d=False)
+            if audio.ndim > 1:
+                audio = np.mean(audio, axis=1, dtype=np.float32)
+            if native_rate is None:
+                native_rate = sr
+            elif sr != native_rate:
+                audio = librosa.resample(audio, orig_sr=sr, target_sr=native_rate)
+        except Exception:
+            target_sr = native_rate or RATE
+            audio, sr = librosa.load(path, sr=target_sr, mono=True)
+            if native_rate is None:
+                native_rate = sr
         progress(MIXED * (index + 1) / len(paths))
         if total is None:
             total = audio
@@ -89,6 +103,8 @@ def mix(paths, target):
             if len(audio) > len(total):
                 audio, total = total, audio
             total[: len(audio)] += audio
+    if total is not None and len(total) and native_rate and native_rate != RATE:
+        total = librosa.resample(total, orig_sr=native_rate, target_sr=RATE)
     peak = float(np.max(np.abs(total))) if total is not None and len(total) else 0.0
     if peak > 0:
         total = total * (0.9 / peak)

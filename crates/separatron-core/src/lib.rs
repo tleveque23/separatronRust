@@ -61,7 +61,9 @@ pub use guitar_chord_edit::{
 pub use guitar_chords::{ChordDiagramStrip, GuitarChord, GuitarChords};
 pub use guitar_split::{GuitarSplit, GuitarSplitResult};
 pub use level_meter::{LevelMeterRules, LevelZone, MeterChannel};
-pub use library::{LibraryRules, SongFolder, SongSortField, SongSortKey, SongSortRules, UpdateRules, WhatsNewRules};
+pub use library::{
+    LibraryRules, ReleaseNote, SongFolder, SongSortField, SongSortKey, SongSortRules, UpdateRules, WhatsNewRules,
+};
 pub use lyrics::{
     FoundLyrics, LRCLib, LRCLibResult, LineTime, LyricCell, LyricLine, LyricRow, LyricWord, LyricsFile, LyricsJob,
     LyricsLayout, LyricsPart, LyricsSource,

@@ -138,11 +138,16 @@ impl TempoRules {
     /// steady pulse (`steady`), so the clicks follow the band without holes. With a tempo set, even beats at that tempo, from the first beat of a bar
     /// found (or the start), with a bar as long as the one found.
     pub fn grid(file: Option<&BeatsFile>, bpm: Option<f64>, duration: f64) -> Vec<Beat> {
-        if let Some(bpm) = bpm.filter(|bpm| *bpm > 0.0) {
-            let period = 60.0 / bpm;
+        if let Some(bpm) = bpm.filter(|bpm| bpm.is_finite() && *bpm > 0.0) {
+            let safe_bpm = Self::clamp(bpm);
+            let period = 60.0 / safe_bpm;
             let anchor = file.and_then(|file| file.downbeats.first().or(file.beats.first()).copied()).unwrap_or(0.0);
             let meter = file.map(Self::beats_per_bar).unwrap_or(4) as i64;
-            let end = duration.max(file.and_then(|file| file.beats.last().copied()).unwrap_or(0.0));
+            let end = (if duration.is_finite() { duration } else { 0.0 })
+                .max(file.and_then(|file| file.beats.last().copied()).unwrap_or(0.0));
+            if !end.is_finite() {
+                return Vec::new();
+            }
             let mut index = -((anchor / period).floor() as i64);
             let mut beats = Vec::new();
             loop {

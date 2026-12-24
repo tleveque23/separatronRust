@@ -39,20 +39,20 @@ pub fn capo_title(fret: i32) -> String {
 
 /// Tracks, Lyrics, or Chord Grid: icons in one outline, like the Mac app's segmented picker.
 fn mode_picker<'a>(mode: DetailMode, enabled: bool) -> Element<'a, Message> {
-    let segment = |glyph: char, tip: &'a str, this: DetailMode, first: bool| {
+    let segment = |glyph: char, tip: &'a str, this: DetailMode, first: bool, last: bool| {
         iced::widget::tooltip(
             button(icons::icon(glyph, 16.0))
                 .padding([5.0, 12.0])
-                .style(style::segment(mode == this, first, !first))
+                .style(style::segment(mode == this, first, last))
                 .on_press_maybe(enabled.then_some(Message::ShowDetail(this))),
             container(text(tip).size(size::CALLOUT)).padding(space::SM).style(style::tooltip),
             iced::widget::tooltip::Position::Bottom,
         )
     };
     row![
-        segment(icons::SLIDERS, t("Show the tracks (Ctrl/⌘ 1)"), DetailMode::Tracks, true),
-        segment(icons::QUOTE, t("Show the lyrics with their chords (Ctrl/⌘ 2)"), DetailMode::Lyrics, false),
-        segment(icons::GRID, crate::chord_grid::mode_tip(), DetailMode::Grid, false),
+        segment(icons::SLIDERS, t("Show the tracks (Ctrl/⌘ 1)"), DetailMode::Tracks, true, false),
+        segment(icons::QUOTE, t("Show the lyrics with their chords (Ctrl/⌘ 2)"), DetailMode::Lyrics, false, false),
+        segment(icons::GRID, crate::chord_grid::mode_tip(), DetailMode::Grid, false, true),
     ]
     .into()
 }

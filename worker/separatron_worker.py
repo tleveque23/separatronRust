@@ -341,6 +341,11 @@ def stop_child(signum, frame):
     child = CURRENT_CHILD[0]
     if child and child.poll() is None:
         child.terminate()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
     sys.exit(1)
 
 

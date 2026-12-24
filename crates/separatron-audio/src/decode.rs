@@ -60,7 +60,7 @@ impl TrackReader {
             .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|error| fail(error.to_string()))?;
         let sample_rate =
-            params.sample_rate.filter(|rate| *rate > 0).ok_or_else(|| fail("no sample rate".to_owned()))?;
+            params.sample_rate.filter(|rate| *rate >= 100).ok_or_else(|| fail("invalid sample rate".to_owned()))?;
         let time_base = track.time_base;
         let duration = match (track.num_frames, track.duration, time_base) {
             (Some(frames), _, _) => frames as f64 / f64::from(sample_rate),

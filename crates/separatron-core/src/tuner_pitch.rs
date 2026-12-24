@@ -30,10 +30,13 @@ impl TunerPitch {
     /// The frequency in Hz, or `None` when the sound is not clearly periodic. McLeod Pitch Method
     /// (McLeod & Wyvill, "A Smarter Way to Find Pitch", 2005).
     pub fn frequency(samples: &[f32], rate: f64) -> Option<f64> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return None;
+        }
         let count = samples.len();
         let min_lag = ((rate / 1100.0) as usize).max(2);
         let max_lag = (count / 2).min((rate / 60.0) as usize);
-        if max_lag <= min_lag + 2 {
+        if max_lag <= min_lag.saturating_add(2) {
             return None;
         }
 
@@ -91,17 +94,17 @@ impl TunerPitch {
     }
 }
 
-/// The sum of the products, in eight lanes the compiler turns into SIMD.
+/// The sum of the products, accumulated in f64 lanes to avoid f32/f64 drift in NSDF.
 fn dot(a: &[f32], b: &[f32]) -> f64 {
-    let mut lanes = [0f32; 8];
-    let ((a_chunks, a_rest), (b_chunks, b_rest)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
-    let rest: f32 = a_rest.iter().zip(b_rest).map(|(a, b)| a * b).sum();
+    let mut lanes = [0f64; 4];
+    let ((a_chunks, a_rest), (b_chunks, b_rest)) = (a.as_chunks::<4>(), b.as_chunks::<4>());
+    let rest: f64 = a_rest.iter().zip(b_rest).map(|(&a, &b)| f64::from(a) * f64::from(b)).sum();
     for (a, b) in a_chunks.iter().zip(b_chunks) {
-        for lane in 0..8 {
-            lanes[lane] += a[lane] * b[lane];
+        for lane in 0..4 {
+            lanes[lane] += f64::from(a[lane]) * f64::from(b[lane]);
         }
     }
-    lanes.iter().map(|lane| f64::from(*lane)).sum::<f64>() + f64::from(rest)
+    lanes.iter().sum::<f64>() + rest
 }
 
 #[derive(Debug, Clone)]

@@ -29,6 +29,16 @@ import shutil
 import subprocess
 import sys
 import time
+from urllib.parse import urlparse
+
+YOUTUBE_HOSTS = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "www.youtu.be",
+}
 
 # Keep the real stdout for events, and send everything else to stderr.
 EVENTS = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
@@ -164,12 +174,21 @@ def fetch(yt_dlp, url, options):
     return path
 
 
+def validate_youtube_url(url):
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in YOUTUBE_HOSTS:
+        raise Failed("invalid", "Only HTTPS YouTube links are supported.")
+    return str(url).strip()
+
+
 def run(job):
     try:
         import yt_dlp
     except ImportError:
         raise Failed("outdated", "yt-dlp isn't installed.")
 
+    url = validate_youtube_url(job.get("url"))
     out = job["outputDir"]
     os.makedirs(out, exist_ok=True)
     last = [0.0]
@@ -198,6 +217,7 @@ def run(job):
         "retries": 3,
         "fragment_retries": 3,
         "overwrites": True,
+        "allowed_extractors": ["youtube", "youtube:tab"],
     }
     runtime = deno()
     if runtime:
@@ -207,7 +227,7 @@ def run(job):
         options["cookiesfrombrowser"] = (browser,)
 
     try:
-        path = fetch(yt_dlp, job["url"], options)
+        path = fetch(yt_dlp, url, options)
     except Failed as failure:
         if failure.code != "cookies" or not browser:
             raise
@@ -215,7 +235,7 @@ def run(job):
         # cookies on Windows…): the song downloads without the account, and the app says so.
         emit(event="notice", code="cookies", message=str(failure))
         options.pop("cookiesfrombrowser", None)
-        path = fetch(yt_dlp, job["url"], options)
+        path = fetch(yt_dlp, url, options)
 
     if not path or not os.path.exists(path):
         raise Failed("other", "The download left no file.")

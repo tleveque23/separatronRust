@@ -295,6 +295,7 @@ pub enum SettingsMessage {
     ShowLibrary,
     DeleteModels,
     ConfirmDeleteModels,
+    ModelsDeleted,
     Sizes(u64, u64),
     YouTubeBrowser(BrowserChoice),
     UpdateDownloader,
@@ -416,7 +417,14 @@ impl App {
                     state.asking_delete_models = false;
                 }
                 let folder = self.engine.paths().models.clone();
-                let _ = std::fs::remove_dir_all(folder);
+                return Task::perform(
+                    blocking(move || {
+                        let _ = std::fs::remove_dir_all(folder);
+                    }),
+                    |_| Message::Settings(SettingsMessage::ModelsDeleted),
+                );
+            }
+            SettingsMessage::ModelsDeleted => {
                 self.read_models();
                 return self.measure();
             }

@@ -297,11 +297,14 @@ impl Renderer {
     /// Changes the speed (`PlaybackSpeed`), keeping the pitch. Playback carries on from the same place.
     pub fn set_rate(&mut self, rate: f64) -> Result<(), AudioError> {
         let rate = PlaybackSpeed::snapped(rate);
+        if (rate - self.rate).abs() < 1e-9 {
+            return Ok(());
+        }
         let was_normal = self.stretch.is_none();
         let position = self.position();
         self.rate = rate;
         let is_normal = (rate - PlaybackSpeed::NORMAL).abs() < 1e-9;
-        if was_normal != is_normal {
+        if was_normal != is_normal || self.loop_region.is_some() {
             self.seek(position)?;
         }
         Ok(())
@@ -333,7 +336,9 @@ impl Renderer {
             let mut skipped = vec![0.0; 2 * stretch.output_latency()];
             self.stretch = Some(stretch);
             self.render_mix(&mut skipped);
-            self.input_position = seconds + self.latency_seconds();
+            if self.loop_region.is_none() {
+                self.input_position = seconds + self.latency_seconds();
+            }
         }
         self.output_position = seconds;
         match first_error {

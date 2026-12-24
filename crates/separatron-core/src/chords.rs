@@ -497,6 +497,9 @@ impl ChordScale {
     }
 
     pub fn x(&self, time: f64) -> f64 {
+        if !time.is_finite() {
+            return 0.0;
+        }
         let (Some(&first), Some(&last), Some(&first_x), Some(&last_x)) =
             (self.times.first(), self.times.last(), self.xs.first(), self.xs.last())
         else {
@@ -508,7 +511,11 @@ impl ChordScale {
         if time >= last {
             return last_x + (time - last) * self.points_per_second;
         }
-        let index = self.times.iter().rposition(|t| *t <= time).unwrap_or(0);
+        if self.times.len() < 2 {
+            return first_x;
+        }
+        let pos = self.times.partition_point(|t| *t <= time);
+        let index = pos.saturating_sub(1).min(self.times.len() - 2);
         let span = self.times[index + 1] - self.times[index];
         let share = if span > 0.0 { (time - self.times[index]) / span } else { 0.0 };
         self.xs[index] + share * (self.xs[index + 1] - self.xs[index])
@@ -516,6 +523,9 @@ impl ChordScale {
 
     pub fn time_at_x(&self, x: f64) -> f64 {
         let speed = self.points_per_second.max(0.0001);
+        if !x.is_finite() {
+            return 0.0;
+        }
         let (Some(&first), Some(&last), Some(&first_x), Some(&last_x)) =
             (self.times.first(), self.times.last(), self.xs.first(), self.xs.last())
         else {
@@ -527,7 +537,11 @@ impl ChordScale {
         if x >= last_x {
             return last + (x - last_x) / speed;
         }
-        let index = self.xs.iter().rposition(|value| *value <= x).unwrap_or(0);
+        if self.xs.len() < 2 {
+            return first;
+        }
+        let pos = self.xs.partition_point(|value| *value <= x);
+        let index = pos.saturating_sub(1).min(self.xs.len() - 2);
         let span = self.xs[index + 1] - self.xs[index];
         let share = if span > 0.0 { (x - self.xs[index]) / span } else { 0.0 };
         self.times[index] + share * (self.times[index + 1] - self.times[index])

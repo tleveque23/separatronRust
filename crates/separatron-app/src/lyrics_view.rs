@@ -307,7 +307,7 @@ impl App {
                 text(format!("⚠ {}", crate::i18n::t_str(error)))
                     .style(style::secondary_text)
                     .wrapping(text::Wrapping::None),
-                small(" Try Again", Message::FindChords(song.id)),
+                small(t("Try Again"), Message::FindChords(song.id)),
             ]
             .spacing(space::SM)
             .align_y(Alignment::Center)

@@ -77,6 +77,10 @@ pub fn support_root() -> PathBuf {
 /// True for a folder in the temporary folder: the system's (`$TMPDIR`, `%TEMP%`), or `/tmp`
 /// on macOS and Linux, where the system's is often another one.
 pub fn is_temporary(path: &Path) -> bool {
+    // Reject any `..` component so lexical traversal like `/tmp/../../Users/...` cannot bypass the check.
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return false;
+    }
     let mut roots = vec![std::env::temp_dir()];
     if cfg!(unix) {
         roots.extend(["/tmp", "/private/tmp"].map(PathBuf::from));

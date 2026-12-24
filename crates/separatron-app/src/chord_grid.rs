@@ -96,6 +96,8 @@ type GridKey = (Uuid, u64, u64, i32, u64, usize, u64, u64);
 pub struct GridState {
     key: Option<GridKey>,
     pub data: Arc<GridData>,
+    /// Cached `ChordGridGeometry` keyed by `(GridKey, width_bits)` so 30 Hz ticks don't rebuild the grid.
+    cached_geometry: std::sync::Mutex<Option<(Option<GridKey>, u32, Arc<ChordGridGeometry>)>>,
     pub menu: Option<SectionMenu>,
     /// Changes when the sections are saved or guessed again, so they are read again.
     sections_version: u64,
@@ -215,11 +217,24 @@ impl GridState {
         ChordGridGeometry::new(&data.bars, &blocks, data.meter, per_row, width, &METRICS)
     }
 
+    fn geometry_cached(&self, width: f32) -> Arc<ChordGridGeometry> {
+        let bits = width.to_bits();
+        let mut guard = self.cached_geometry.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((key, cached_bits, geom)) = guard.as_ref()
+            && *key == self.key
+            && *cached_bits == bits
+        {
+            return Arc::clone(geom);
+        }
+        let built = Arc::new(Self::geometry(&self.data, width));
+        *guard = Some((self.key, bits, Arc::clone(&built)));
+        built
+    }
+
     /// Where to scroll so the row playing is in view, a third of the way down; `None` while it is.
     pub fn follow(&mut self, position: f64, detail_width: Option<f32>) -> Option<f32> {
-        let data = &self.data;
-        let beat = ChordGridRules::beat_at(position, &data.beats)?;
-        let geometry = Self::geometry(data, Self::width_in(detail_width?));
+        let beat = ChordGridRules::beat_at(position, &self.data.beats)?;
+        let geometry = self.geometry_cached(Self::width_in(detail_width?));
         let top = geometry.cells.get(&beat)?.y as f32 + space::XL;
         if self.followed == Some(top.to_bits()) {
             return None;

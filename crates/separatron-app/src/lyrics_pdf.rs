@@ -42,14 +42,17 @@ impl Paper {
         }
     }
 
-    /// Letter in the Americas that use it, A4 elsewhere.
+    /// Letter in the Americas that use it, A4 elsewhere. Cached once per process.
     pub fn local() -> Self {
-        let region = std::env::var("LC_PAPER")
-            .or_else(|_| std::env::var("LC_ALL"))
-            .or_else(|_| std::env::var("LANG"))
-            .unwrap_or_default();
-        let letter = ["_US", "_CA", "_MX", "_PH", "_CL", "_CO", "_VE"].iter().any(|code| region.contains(code));
-        if letter || (region.is_empty() && cfg!(target_os = "macos")) { Paper::Letter } else { Paper::A4 }
+        static LOCAL: std::sync::OnceLock<Paper> = std::sync::OnceLock::new();
+        *LOCAL.get_or_init(|| {
+            let region = std::env::var("LC_PAPER")
+                .or_else(|_| std::env::var("LC_ALL"))
+                .or_else(|_| std::env::var("LANG"))
+                .unwrap_or_default();
+            let letter = ["_US", "_CA", "_MX", "_PH", "_CL", "_CO", "_VE"].iter().any(|code| region.contains(code));
+            if letter || (region.is_empty() && cfg!(target_os = "macos")) { Paper::Letter } else { Paper::A4 }
+        })
     }
 
     /// Millimetres or inches, as people measure where the paper is used.

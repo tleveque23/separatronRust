@@ -63,6 +63,8 @@ pub enum PdfMessage {
     Word(bool),
     Columns(usize),
     FontSize(f32),
+    FontSizePreview(f32),
+    FontSizeReleased,
     BoldChords(bool),
     TopMargin(i32),
     BottomMargin(i32),
@@ -201,6 +203,11 @@ impl App {
             PdfMessage::FontSize(value) => {
                 *font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
             }
+            PdfMessage::FontSizePreview(value) => {
+                *font_size = value.round().clamp(PdfOptions::FONT_SIZES.0, PdfOptions::FONT_SIZES.1);
+                return Task::none();
+            }
+            PdfMessage::FontSizeReleased => {}
             PdfMessage::BoldChords(on) => options.bold_chords = on,
             PdfMessage::TopMargin(delta) => {
                 *top_margin = on_step(*top_margin + delta as f32 * step, step).clamp(low, high);
@@ -351,8 +358,9 @@ impl App {
             ))
             .push(
                 slider(PdfOptions::FONT_SIZES.0..=PdfOptions::FONT_SIZES.1, font_size, |value| {
-                    Message::Pdf(PdfMessage::FontSize(value))
+                    Message::Pdf(PdfMessage::FontSizePreview(value))
                 })
+                .on_release(Message::Pdf(PdfMessage::FontSizeReleased))
                 .style(style::slider)
                 .step(1.0_f32),
             );

@@ -78,13 +78,33 @@ impl ExportNaming {
             .collect()
     }
 
-    /// No slashes, colons, or control characters, single spaces, at most 120 characters.
+    /// No path separators, Windows-forbidden characters, or control characters, single spaces, at most 120 characters.
     pub fn safe(name: &str) -> String {
-        let cleaned: String =
-            name.chars().map(|c| if c.is_control() || c == '/' || c == ':' { ' ' } else { c }).collect();
+        let cleaned: String = name
+            .chars()
+            .map(|c| {
+                if c.is_control() || matches!(c, '/' | '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*') {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
         let words = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-        let trimmed = words.trim_matches(['.', ' ']);
-        if trimmed.is_empty() { "Untitled".to_owned() } else { text::prefix(trimmed, 120).to_owned() }
+        let shortened = text::prefix(&words, 120);
+        let trimmed = shortened.trim_matches(['.', ' ']);
+        if trimmed.is_empty() {
+            return "Untitled".to_owned();
+        }
+        // Guard Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9).
+        let stem = trimmed.split('.').next().unwrap_or(trimmed).to_ascii_uppercase();
+        let is_reserved = matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL"
+                | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+                | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+        );
+        if is_reserved { format!("_{trimmed}") } else { trimmed.to_owned() }
     }
 
     /// "Hotel California - Bass.wav"

@@ -81,7 +81,7 @@ impl DawExporter {
         let fail = |error: rusqlite::Error| AudioError::Write(error.to_string());
         let mut db = Connection::open(destination).map_err(fail)?;
         db.execute_batch(&format!(
-            "PRAGMA page_size = 65536; PRAGMA application_id = {}; PRAGMA user_version = {};",
+            "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA page_size = 65536; PRAGMA application_id = {}; PRAGMA user_version = {};",
             AudacityFormat::APPLICATION_ID,
             version.user_version()
         ))
@@ -115,8 +115,8 @@ impl DawExporter {
             let count = readers.len();
             for (index, reader) in readers.iter_mut().enumerate() {
                 let (mut left, mut right) = (AudacityChannel::default(), AudacityChannel::default());
-                let (mut left_samples, mut right_samples) = (Vec::new(), Vec::new());
                 let size = AudacityFormat::MAX_BLOCK_SAMPLES;
+                let (mut left_samples, mut right_samples) = (Vec::with_capacity(size), Vec::with_capacity(size));
                 let duration = reader.duration().max(0.001) * f64::from(project.sample_rate);
                 let mut frames = 0u64;
                 Self::read_all(reader, cancel, |block| {

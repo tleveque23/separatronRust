@@ -187,6 +187,16 @@ pub struct AudacityBlock {
 impl AudacityBlock {
     pub fn new(samples: &[f32]) -> Self {
         let count = samples.len();
+        if count == 0 {
+            return Self {
+                min: 0.0,
+                max: 0.0,
+                rms: 0.0,
+                summary256: Vec::new(),
+                summary64k: Vec::new(),
+                samples: Vec::new(),
+            };
+        }
         let frames64k = count.div_ceil(65_536);
         let frames256 = frames64k * 256;
         let used256 = count.div_ceil(256);
@@ -239,13 +249,17 @@ impl AudacityBlock {
 }
 
 fn floats(values: &[f32]) -> Vec<u8> {
-    values.iter().flat_map(|value| value.to_le_bytes()).collect()
+    let mut out = Vec::with_capacity(values.len() * 4);
+    for value in values {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
 }
 
 /// Audacity's binary XML: a dictionary of the names, then the document, names by number.
 #[derive(Debug, Default)]
 pub struct BinaryXml {
-    names: Vec<String>,
+    names: std::collections::HashMap<String, u16>,
     dict: Vec<u8>,
     doc: Vec<u8>,
 }
@@ -268,23 +282,23 @@ mod field {
 impl BinaryXml {
     pub fn new() -> Self {
         // Strings are UTF-8: one byte per character unit.
-        Self { names: Vec::new(), dict: vec![field::CHAR_SIZE, 1], doc: Vec::new() }
+        Self { names: std::collections::HashMap::new(), dict: vec![field::CHAR_SIZE, 1], doc: Vec::new() }
     }
 
     fn name(&mut self, name: &str) {
-        let id = match self.names.iter().position(|known| known == name) {
-            Some(id) => id,
+        let id = match self.names.get(name) {
+            Some(&id) => id,
             None => {
-                self.names.push(name.to_owned());
-                let id = self.names.len() - 1;
+                let id = u16::try_from(self.names.len()).unwrap_or(u16::MAX);
+                self.names.insert(name.to_owned(), id);
                 self.dict.push(field::NAME);
-                self.dict.extend((id as u16).to_le_bytes());
-                self.dict.extend((name.len() as u16).to_le_bytes());
+                self.dict.extend(id.to_le_bytes());
+                self.dict.extend((u16::try_from(name.len()).unwrap_or(u16::MAX)).to_le_bytes());
                 self.dict.extend(name.as_bytes());
                 id
             }
         };
-        self.doc.extend((id as u16).to_le_bytes());
+        self.doc.extend(id.to_le_bytes());
     }
 
     pub fn raw(&mut self, text: &str) {
@@ -306,8 +320,12 @@ impl BinaryXml {
     pub fn string(&mut self, name: &str, value: &str) {
         self.doc.push(field::STRING);
         self.name(name);
-        self.doc.extend((value.len() as i32).to_le_bytes());
-        self.doc.extend(value.as_bytes());
+        let clean: String = value
+            .chars()
+            .filter(|&c| !matches!(c, '\u{0000}'..='\u{0008}' | '\u{000B}' | '\u{000C}' | '\u{000E}'..='\u{001F}' | '\u{FFFE}' | '\u{FFFF}'))
+            .collect();
+        self.doc.extend((i32::try_from(clean.len()).unwrap_or(i32::MAX)).to_le_bytes());
+        self.doc.extend(clean.as_bytes());
     }
 
     pub fn int(&mut self, name: &str, value: i32) {
