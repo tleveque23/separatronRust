@@ -10,8 +10,8 @@ use iced::widget::{Column, button, checkbox, column, pick_list, progress_bar, ro
 use iced::{Element, Length, Task};
 use separatron_audio::{DawExporter, Exporter, TrackSource};
 use separatron_core::{
-    AudacityVersion, ChordRules, DawProject, DawTrack, ExportFormat, ExportKind, ExportNaming, LyricsFile, MixRules,
-    SongFolder, StemKind, TempoRules,
+    AudacityVersion, ChordRules, DawProject, DawTrack, ExportFormat, ExportKind, ExportNaming, KeyRules, LyricsFile,
+    MixRules, SongFolder, StemKind, TempoRules,
 };
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -25,6 +25,8 @@ pub struct ExportState {
     pub kind: ExportKind,
     /// The tracks left out, by kind.
     pub excluded: BTreeSet<StemKind>,
+    /// The files in the key the song is played in, when it isn't its own.
+    pub applies_key: bool,
     /// 0...1 while the files are written.
     pub progress: Option<f64>,
     pub error: Option<String>,
@@ -37,6 +39,7 @@ impl ExportState {
             song,
             kind: ExportKind::Tracks,
             excluded: BTreeSet::new(),
+            applies_key: true,
             progress: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -55,6 +58,7 @@ pub enum ExportMessage {
     Format(FormatChoice),
     Version(VersionChoice),
     Labels(bool),
+    ApplyKey(bool),
     Track(StemKind, bool),
     AllOrNone,
     Start,
@@ -87,12 +91,13 @@ impl std::fmt::Display for VersionChoice {
 const KINDS: [ExportKind; 4] = [ExportKind::Tracks, ExportKind::Mix, ExportKind::Audacity, ExportKind::SoundCraft];
 
 /// What an Audacity or SoundCraft project holds besides the audio: the song's title and tempo, its
-/// chords (as the app shows them, with the capo) and its lyrics.
+/// chords (as the app shows them, with the capo, `key` semitones from the song's own key) and its lyrics.
 fn daw_project(
     song: &separatron_library::Song,
     folder: &SongFolder,
     tracks: &[&(StemKind, separatron_library::Stem)],
     labels: bool,
+    key: i32,
 ) -> DawProject {
     let bpm = song.bpm.or_else(|| TempoRules::load(&folder.beats()).and_then(|file| TempoRules::bpm(&file.beats)));
     let chords = if labels { ChordRules::load(&folder.chords()).unwrap_or_default() } else { Vec::new() };
@@ -114,7 +119,7 @@ fn daw_project(
                 muted: stem.is_muted,
             })
             .collect(),
-        chords: DawProject::chord_labels(&chords, song.capo),
+        chords: DawProject::chord_labels(&chords, song.capo - key),
         lyrics: DawProject::lyric_labels(&lyrics),
         label_tracks: [t("Chords").to_owned(), t("Lyrics").to_owned()],
     }
@@ -148,6 +153,7 @@ impl App {
             ExportMessage::Format(choice) => self.export_format = choice.0,
             ExportMessage::Version(choice) => self.audacity_version = choice.0,
             ExportMessage::Labels(on) => self.export_labels = on,
+            ExportMessage::ApplyKey(on) => state.applies_key = on,
             ExportMessage::Track(kind, on) => {
                 if on {
                     state.excluded.remove(&kind);
@@ -225,6 +231,7 @@ impl App {
         state.cancel = Arc::new(AtomicBool::new(false));
         let cancel = Arc::clone(&state.cancel);
         let (kind, excluded, title) = (state.kind, state.excluded.clone(), song.title.clone());
+        let key = if state.applies_key { song.key_shift } else { 0 };
         let song = song.clone();
         let folder = self.library.folder(song.id);
         let tracks = self.export_tracks(song.id);
@@ -248,23 +255,33 @@ impl App {
                                 let _ = std::fs::remove_dir_all(&target);
                                 return Err(String::new());
                             }
-                            progress(index as f64 / chosen.len() as f64);
+                            let part = |done: f64| progress((index as f64 + done) / chosen.len() as f64);
+                            part(0.0);
                             let file = target.join(ExportNaming::track_file(&title, name, format));
-                            Exporter::convert(&folder.stem(*kind), &file, format, Some(&ffmpeg), &cancel)
-                                .map_err(|error| error.to_string())?;
+                            let semitones = KeyRules::shift_of(*kind, key);
+                            Exporter::convert(
+                                &folder.stem(*kind),
+                                &file,
+                                format,
+                                Some(&ffmpeg),
+                                semitones,
+                                &cancel,
+                                part,
+                            )
+                            .map_err(|error| error.to_string())?;
                         }
                         Ok(target)
                     })
                 }
                 ExportKind::Audacity | ExportKind::SoundCraft => {
                     let chosen: Vec<_> = tracks.iter().filter(|(kind, _)| !excluded.contains(kind)).collect();
-                    let project = daw_project(&song, &folder, &chosen, labels);
+                    let project = daw_project(&song, &folder, &chosen, labels, key);
                     let paths: Vec<PathBuf> = chosen.iter().map(|(kind, _)| folder.stem(*kind)).collect();
                     let result = if kind == ExportKind::Audacity {
-                        DawExporter::audacity(&project, &paths, &destination, version, &cancel, progress)
+                        DawExporter::audacity(&project, &paths, key, &destination, version, &cancel, progress)
                             .map(|()| destination)
                     } else {
-                        DawExporter::soundcraft(&project, &paths, &destination, &cancel, progress)
+                        DawExporter::soundcraft(&project, &paths, key, &destination, &cancel, progress)
                     };
                     result
                         .map_err(|error| if cancel.load(Ordering::Relaxed) { String::new() } else { error.to_string() })
@@ -277,9 +294,10 @@ impl App {
                             path: folder.stem(*kind),
                             gain: MixRules::gain(stem.volume, stem.is_muted) as f32,
                             pan: stem.pan as f32,
+                            keeps_pitch: kind.keeps_pitch(),
                         })
                         .collect();
-                    Exporter::render_mix(&sources, &destination, format, Some(&ffmpeg), &cancel, progress)
+                    Exporter::render_mix(&sources, &destination, format, Some(&ffmpeg), key, &cancel, progress)
                         .map(|()| destination)
                         .map_err(|error| if cancel.load(Ordering::Relaxed) { String::new() } else { error.to_string() })
                 }
@@ -392,6 +410,18 @@ impl App {
                 audible > 0
             }
         };
+        let key = self.song(state.song).map_or(0, |song| song.key_shift);
+        if key != 0 {
+            content = content.push(
+                column![
+                    checkbox(state.applies_key)
+                        .label(crate::tr!("Apply the key change ({key})", key = KeyRules::label(key)))
+                        .on_toggle_maybe((!working).then_some(|on| Message::Export(ExportMessage::ApplyKey(on)))),
+                    footnote(t("The drums keep their pitch.")),
+                ]
+                .spacing(space::SM),
+            );
+        }
         let status: Element<'a, Message> = match (&state.progress, &state.error) {
             (Some(progress), _) => progress_bar(0.0..=1.0, *progress as f32).length(200).girth(6).into(),
             (None, Some(error)) => text(format!("⚠ {error}")).style(style::secondary_text).into(),

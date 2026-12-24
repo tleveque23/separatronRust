@@ -123,6 +123,12 @@ impl StemKind {
         )
     }
 
+    /// A track that stays as recorded when the song is moved to another key: drums have no key, and moving
+    /// them only blurs them.
+    pub fn keeps_pitch(self) -> bool {
+        self == StemKind::Drums || self.is_drum_part()
+    }
+
     /// Position in the mixer.
     pub fn sort_index(self) -> usize {
         Self::ALL.iter().position(|kind| *kind == self).unwrap_or(0)

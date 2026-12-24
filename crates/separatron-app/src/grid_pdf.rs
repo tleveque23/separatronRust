@@ -38,11 +38,11 @@ const SMALLEST_CHORD: f32 = 0.7;
 /// Section titles get this much smaller, at most, in a short label; then they are cut.
 const SMALLEST_LABEL: f32 = 0.75;
 
-/// The PDF of this grid. `bpm`: the song's tempo, printed under the title with the capo.
+/// The PDF of this grid. `bpm`: the song's tempo, printed under the title after `details` (`detail::printed_details`).
 pub fn make(
     title: &str,
     artist: &str,
-    capo: i32,
+    details: &str,
     bpm: Option<f64>,
     data: &GridData,
     options: &GridPdfOptions,
@@ -59,13 +59,13 @@ pub fn make(
     let per_row = ChordGridRules::bars_per_row(f64::from(width), meter, &metrics);
     let blocks = ChordGridRules::blocks(&data.bars, &data.sections, per_row);
 
-    // The title, the artist, and the capo and tempo over the first page; the page numbers under every page.
+    // The title, the artist, and the key, capo and tempo over the first page; the page numbers under every page.
     let title_size = (size * 1.6).max(16.0);
     let artist_size = (size * 1.1).max(11.0);
     let footer_size = (size * 0.8).max(9.0);
     let mut info = Vec::new();
-    if capo != 0 {
-        info.push(crate::tr!("Capo {fret}", fret = capo));
+    if !details.is_empty() {
+        info.push(details.to_owned());
     }
     if let Some(bpm) = bpm.filter(|bpm| *bpm > 0.0) {
         info.push(crate::tr!("{tempo} BPM", tempo = bpm.round() as i64));
@@ -294,19 +294,35 @@ mod tests {
     #[test]
     fn grid_pdf_pages() {
         let data = grid(24);
-        let short = make("Take Five", "Dave Brubeck", 3, Some(136.0), &data, &GridPdfOptions::default(), Paper::Letter);
+        let short = make(
+            "Take Five",
+            "Dave Brubeck",
+            "Transposed +2 · Capo 3",
+            Some(136.0),
+            &data,
+            &GridPdfOptions::default(),
+            Paper::Letter,
+        );
         assert_eq!(short.pages, 1);
         assert!(short.data.starts_with(b"%PDF"));
         let long_data = grid(160);
         let big = GridPdfOptions { font_size: 20.0, ..GridPdfOptions::default() };
-        let long = make("Take Five", "", 0, None, &long_data, &big, Paper::A4);
+        let long = make("Take Five", "", "", None, &long_data, &big, Paper::A4);
         assert!(long.pages > 2, "{} pages", long.pages);
         // SEPARATRON_PDF_OUT=/tmp/grid writes a PDF in one and two columns, to look at.
         if let Ok(out) = std::env::var("SEPARATRON_PDF_OUT") {
             let data = grid(64);
             for (name, columns) in [("1col", 1), ("2col", 2)] {
                 let options = GridPdfOptions { columns, ..GridPdfOptions::default() };
-                let document = make("Take Five", "Dave Brubeck", 3, Some(136.0), &data, &options, Paper::Letter);
+                let document = make(
+                    "Take Five",
+                    "Dave Brubeck",
+                    "Transposed +2 · Capo 3",
+                    Some(136.0),
+                    &data,
+                    &options,
+                    Paper::Letter,
+                );
                 std::fs::write(format!("{out}-{name}.pdf"), &document.data).unwrap();
             }
         }

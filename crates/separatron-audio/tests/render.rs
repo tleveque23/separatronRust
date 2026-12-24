@@ -339,3 +339,110 @@ fn a_loop_counts_once_and_a_seek_calls_the_count_off() {
     renderer.render(&mut turns[..1_000]);
     assert!(turns[..1_000].iter().all(|sample| *sample == 0.5));
 }
+
+/// The first frame louder than `level`.
+fn onset(stereo: &[f32], level: f32) -> usize {
+    stereo.chunks(2).position(|frame| frame[0].abs() > level).unwrap()
+}
+
+#[test]
+fn another_key_moves_the_pitch_at_any_speed() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = sine(dir.path(), "tone.wav", 44_100, 2, 6.0, 440.0, 0.5);
+    for (rate, key) in [(1.0, 6), (1.0, -6), (0.75, 2), (1.5, -3)] {
+        let (mut renderer, _) = renderer(&[&tone], &[(1.0, 0.0)]);
+        renderer.set_rate(rate).unwrap();
+        renderer.set_key(key).unwrap();
+        assert_eq!(renderer.position(), 0.0, "starts where it was");
+        let out = play(&mut renderer, 2.0);
+        let (hz, expected) = (frequency(&out, 44_100), 440.0 * 2f64.powf(f64::from(key) / 12.0));
+        // Under a quarter of a semitone.
+        assert!((12.0 * (hz / expected).log2()).abs() < 0.25, "{hz} Hz at {rate} {key}, not {expected}");
+        assert!((renderer.position() - 2.5 * rate).abs() < 0.02, "{} at {rate} {key}", renderer.position());
+    }
+}
+
+#[test]
+fn the_drums_keep_their_pitch_and_stay_in_step() {
+    let dir = tempfile::tempdir().unwrap();
+    // The same bursts of a tone in both tracks, every half second.
+    let burst = dir.path().join("burst.wav");
+    write_wav(&burst, 44_100, 2, 4.0, |frame, _| {
+        let time = frame as f64 / 44_100.0;
+        if (0.25..0.45).contains(&(time % 0.5)) {
+            0.5 * (std::f64::consts::TAU * 1_000.0 * time).sin() as f32
+        } else {
+            0.0
+        }
+    });
+    for rate in [0.5, 1.0, 1.5] {
+        let track = |key: i32, bass: f32, drums: f32| {
+            let (mut renderer, _) = renderer(&[&burst, &burst], &[(bass, 0.0), (drums, 0.0)]);
+            renderer.set_keeps_pitch(vec![false, true]);
+            renderer.set_rate(rate).unwrap();
+            renderer.set_key(key).unwrap();
+            let mut out = vec![0.0; 2 * 44_100];
+            for block in out.chunks_mut(2 * 512) {
+                renderer.render(block);
+            }
+            out
+        };
+        // The burst begins at 0.25 s of the song.
+        let expected = (0.25 / rate * 44_100.0) as i64;
+        let (moved, kept, own) = (track(4, 1.0, 0.0), track(4, 0.0, 1.0), track(0, 0.0, 1.0));
+        for (name, sound) in [("moved", &moved), ("kept", &kept)] {
+            let late = onset(sound, 0.25) as i64 - expected;
+            assert!(late.abs() < 44_100 / 50, "{name} is {late} frames off at {rate}");
+        }
+        let apart = onset(&moved, 0.25) as i64 - onset(&kept, 0.25) as i64;
+        assert!(apart.abs() < 44_100 / 100, "{apart} frames apart at {rate}");
+        let inside = 2 * (expected as usize + 4_000)..2 * (expected as usize + 5_500);
+        assert!((frequency(&kept[inside.clone()], 44_100) - 1_000.0).abs() < 40.0);
+        assert!((frequency(&moved[inside], 44_100) - 1_259.9).abs() < 50.0);
+        // The drums sound as they do in the song's own key.
+        let difference = kept.iter().zip(&own).fold(0.0f32, |most, (a, b)| most.max((a - b).abs()));
+        assert!(difference < if rate == 1.0 { 0.05 } else { 1e-6 }, "{difference} at {rate}");
+    }
+}
+
+#[test]
+fn changing_the_key_carries_on_from_the_same_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = sine(dir.path(), "tone.wav", 44_100, 2, 10.0, 440.0, 0.5);
+    let (mut renderer, _) = renderer(&[&tone], &[(1.0, 0.0)]);
+    let mut block = vec![0.0; 2 * 44_100];
+    for (key, position) in [(0, 1.0), (2, 2.0), (3, 3.0), (-1, 4.0), (0, 5.0)] {
+        renderer.set_key(key).unwrap();
+        renderer.render(&mut block);
+        assert!((renderer.position() - position).abs() < 1e-6, "{} at {key}", renderer.position());
+        let hz = frequency(&block[44_100..], 44_100);
+        assert!((hz - 440.0 * 2f64.powf(f64::from(key) / 12.0)).abs() < 5.0, "{hz} at {key}");
+    }
+    // In its own key, the sound is the file's again.
+    renderer.seek(2.0).unwrap();
+    renderer.render(&mut block);
+    let expected = 0.5 * (std::f64::consts::TAU * 440.0 * 100.0 / 44_100.0).sin() as f32;
+    assert!((block[2 * 100] - expected).abs() < 1e-3);
+    renderer.set_key(40).unwrap();
+    assert_eq!(renderer.key(), 6);
+}
+
+#[test]
+fn a_loop_in_another_key_keeps_its_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = sine(dir.path(), "tone.wav", 44_100, 2, 4.0, 440.0, 0.5);
+    let (mut renderer, _) = renderer(&[&tone, &tone], &[(1.0, 0.0), (0.0, 0.0)]);
+    renderer.set_keeps_pitch(vec![false, true]);
+    let region = LoopRegion::new(1.0, 2.0, renderer.duration()).unwrap();
+    renderer.set_loop(Some(region));
+    renderer.seek(1.5).unwrap();
+    renderer.set_key(2).unwrap();
+    let mut block = vec![0.0; 2 * 44_100];
+    renderer.render(&mut block);
+    assert!((renderer.position() - 1.5).abs() < 1e-6, "{}", renderer.position());
+    assert!((frequency(&block, 44_100) - 493.88).abs() < 5.0);
+    // No gap where it wraps.
+    for part in block.chunks(2 * 441) {
+        assert!(rms(part) > 0.2, "{}", rms(part));
+    }
+}

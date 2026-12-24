@@ -16,7 +16,7 @@ pub mod schema;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use separatron_core::{
-    ChordRules, LibraryRules, SeparationPreset, SeparationState, SongFolder, StemKind, TempoRules, text,
+    ChordRules, KeyRules, LibraryRules, SeparationPreset, SeparationState, SongFolder, StemKind, TempoRules, text,
 };
 use separatron_engine::{SongInfo, SongStore};
 use std::path::{Path, PathBuf};
@@ -98,6 +98,9 @@ pub struct Song {
     pub capo: i32,
     /// The tempo the person set, in beats per minute; `None`: the tempo found (`beats.json`).
     pub bpm: Option<f64>,
+    /// How far the song is moved from its own key, in semitones (`KeyRules`): its tracks, the drums excepted,
+    /// and its chords. The files stay as recorded.
+    pub key_shift: i32,
 }
 
 impl Song {
@@ -118,7 +121,14 @@ impl Song {
             processing_seconds: None,
             capo: 0,
             bpm: None,
+            key_shift: 0,
         }
+    }
+
+    /// The semitones taken off the chords as recorded to show them: the capo less the key
+    /// (`ChordRules::shapes`, `LyricsDraft::with_capo`).
+    pub fn chord_offset(&self) -> i32 {
+        self.capo - self.key_shift
     }
 
     /// True when it was added in the last week (the Recent page).
@@ -228,7 +238,7 @@ pub struct Library {
 
 /// The song columns, in the order `read_song` reads them.
 const SONG_COLUMNS: &str = "id, title, artist, notes, created_at, source_file_name, source_extension, duration, \
-                            state, preset, last_error, processing_seconds, capo, bpm";
+                            state, preset, last_error, processing_seconds, capo, bpm, key_shift";
 
 impl Library {
     /// Opens the library, making its folder and database when they don't exist,
@@ -306,7 +316,7 @@ impl Library {
         self.db().execute(
             "UPDATE song SET title = ?2, artist = ?3, notes = ?4, created_at = ?5, source_file_name = ?6,
                  source_extension = ?7, duration = ?8, state = ?9, preset = ?10, last_error = ?11,
-                 processing_seconds = ?12, capo = ?13, bpm = ?14
+                 processing_seconds = ?12, capo = ?13, bpm = ?14, key_shift = ?15
              WHERE id = ?1",
             params![
                 key(song.id),
@@ -323,6 +333,7 @@ impl Library {
                 song.processing_seconds,
                 song.capo,
                 song.bpm,
+                song.key_shift,
             ],
         )?;
         Ok(())
@@ -339,6 +350,13 @@ impl Library {
     pub fn set_capo(&self, id: Uuid, fret: i32) -> Result<()> {
         let fret = fret.clamp(*ChordRules::CAPO_FRETS.start(), *ChordRules::CAPO_FRETS.end());
         self.db().execute("UPDATE song SET capo = ?2 WHERE id = ?1", params![key(id), fret])?;
+        Ok(())
+    }
+
+    /// Moves a song `semitones` from its own key (0 brings it back), kept within `KeyRules::RANGE`.
+    pub fn set_key_shift(&self, id: Uuid, semitones: i32) -> Result<()> {
+        let semitones = KeyRules::clamped(semitones);
+        self.db().execute("UPDATE song SET key_shift = ?2 WHERE id = ?1", params![key(id), semitones])?;
         Ok(())
     }
 
@@ -754,6 +772,7 @@ fn read_song(row: &Row<'_>) -> rusqlite::Result<Song> {
         processing_seconds: row.get(11)?,
         capo: row.get(12)?,
         bpm: row.get(13)?,
+        key_shift: row.get(14)?,
     })
 }
 
@@ -828,7 +847,7 @@ fn write_ungrouped(db: &Connection, id: Uuid, kind: &str, ungrouped: bool) -> ru
 
 fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
     let sql = format!(
-        "INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+        "INSERT INTO song ({SONG_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
     );
     db.execute(
         &sql,
@@ -847,6 +866,7 @@ fn insert_song(db: &Connection, song: &Song) -> rusqlite::Result<()> {
             song.processing_seconds,
             song.capo,
             song.bpm,
+            song.key_shift,
         ],
     )?;
     Ok(())

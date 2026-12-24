@@ -1,4 +1,4 @@
-//! Changes the speed and keeps the pitch: Signalsmith Stretch (vendor/), through csrc/stretch.cpp.
+//! Changes the speed and keeps the pitch, or moves the pitch by semitones: Signalsmith Stretch (vendor/), through csrc/stretch.cpp.
 
 use std::ffi::{c_double, c_float, c_int};
 
@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn separatron_stretch_input_latency(handle: *const RawStretch) -> c_int;
     fn separatron_stretch_output_latency(handle: *const RawStretch) -> c_int;
     fn separatron_stretch_seek(handle: *mut RawStretch, input: *const c_float, frames: c_int, rate: c_double);
+    fn separatron_stretch_set_transpose(handle: *mut RawStretch, semitones: c_float);
     fn separatron_stretch_process(
         handle: *mut RawStretch,
         input: *const c_float,
@@ -67,6 +68,11 @@ impl Stretch {
     pub fn seek(&mut self, input: &[f32], rate: f64) {
         let frames = c_int::try_from(input.len() / self.channels).expect("frame count exceeds c_int");
         unsafe { separatron_stretch_seek(self.raw, input.as_ptr(), frames, rate) }
+    }
+
+    /// Moves the pitch by this many semitones, whatever the speed; 0 keeps it.
+    pub fn set_transpose(&mut self, semitones: i32) {
+        unsafe { separatron_stretch_set_transpose(self.raw, semitones as c_float) }
     }
 
     /// Turns `input` into `output` (both interleaved). The ratio of their lengths is the speed.

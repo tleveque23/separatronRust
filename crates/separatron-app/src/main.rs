@@ -313,6 +313,10 @@ pub enum Message {
     ConfirmTrackName,
     /// Song > Raise Capo (+1), Lower Capo (-1).
     MoveCapo(i32),
+    /// Moves a song this many semitones from its own key (0 brings it back).
+    SetKey(Uuid, i32),
+    /// Song > Raise Key (+1), Lower Key (-1).
+    MoveKey(i32),
     FindChords(Uuid),
     /// Find Chords Again, after its warning.
     ConfirmFindChords(Uuid),
@@ -847,7 +851,7 @@ impl App {
             separated.map(|song| song.id),
             folder,
             (self.snapshot.chords_version, self.snapshot.lyrics_version, self.guitar_library_version),
-            separated.map_or(0, |song| song.capo),
+            separated.map_or(0, Song::chord_offset),
             separated.is_some_and(|song| self.snapshot.is_finding_chords(song.id)),
             &self.guitar_library,
         ) {
@@ -892,7 +896,7 @@ impl App {
             separated.map(|song| song.id),
             beats_folder.as_ref(),
             (self.snapshot.chords_version, self.snapshot.lyrics_version),
-            separated.map_or(0, |song| song.capo),
+            separated.map_or(0, Song::chord_offset),
             self.texts.chords.as_deref().map(|spans| spans.as_slice()),
             lines,
             self.mixer.beats(),
@@ -1390,6 +1394,8 @@ impl App {
             Message::ChordDiagramsResized => self.settings.chord_diagrams_height = self.chord_diagrams_height,
             Message::SetCapo(id, fret) => self.set_capo(id, fret),
             Message::MoveCapo(frets) => self.move_capo(frets),
+            Message::SetKey(id, semitones) => self.set_key(id, semitones),
+            Message::MoveKey(semitones) => self.move_key(semitones),
             Message::FindChords(id) if self.library.folder(id).chords_original().exists() => {
                 self.dialog = Some(Dialog::FindChordsAgain(id));
             }
@@ -1650,6 +1656,10 @@ impl App {
                 Key::Character("b" | "B") if self.mixer.can_find_tempo() => {
                     Some(Message::Mixer(MixerMessage::FindTempo))
                 }
+                Key::Named(Named::ArrowUp) if song.is_some() && modifiers.shift() => Some(Message::MoveKey(1)),
+                Key::Named(Named::ArrowDown) if song.is_some() && modifiers.shift() => Some(Message::MoveKey(-1)),
+                // Shift and 0 is ")" on many keyboards.
+                Key::Character("0" | ")") if modifiers.shift() => song.map(|id| Message::SetKey(id, 0)),
                 Key::Named(Named::ArrowUp) if song.is_some() => Some(Message::MoveCapo(1)),
                 Key::Named(Named::ArrowDown) if song.is_some() => Some(Message::MoveCapo(-1)),
                 Key::Character("0") => song.map(|id| Message::SetCapo(id, 0)),

@@ -1,5 +1,5 @@
 //! Turns the tracks of a song into one stereo stream: mixed, then slowed down or sped up without changing
-//! the pitch, then the metronome's clicks (after the speed change, so they stay sharp). A loop region
+//! the pitch, or moved to another key, then the metronome's clicks (after the speed change, so they stay sharp). A loop region
 //! plays over and over with no gap. Before the song, when asked, the count ("4, 3, 2, 1"): the renderer gives
 //! its frames itself, so the song starts on the exact sample. No audio device here, so the player and the export share it, and
 //! tests run it.
@@ -8,7 +8,7 @@ use crate::AudioError;
 use crate::decode::TrackReader;
 use crate::mix::{AtomicF32, TrackControl, add_track};
 use crate::stretch::Stretch;
-use separatron_core::{Beat, CountIn, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed, TempoRules};
+use separatron_core::{Beat, CountIn, KeyRules, LoopRegion, MetronomeSound, MixRules, PlaybackSpeed, TempoRules};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -124,6 +124,8 @@ pub struct TrackSource {
     pub gain: f32,
     /// -1...1
     pub pan: f32,
+    /// Stays as recorded when the song is moved to another key: a drum track (`StemKind::keeps_pitch`).
+    pub keeps_pitch: bool,
 }
 
 /// The tracks of a song that could be opened, and the names of those that could not.
@@ -131,6 +133,8 @@ pub struct OpenedTracks {
     pub readers: Vec<TrackReader>,
     /// One per reader.
     pub controls: Vec<Arc<TrackControl>>,
+    /// One per reader (`TrackSource::keeps_pitch`).
+    pub keeps_pitch: Vec<bool>,
     /// One per source, in the order given; `None` for a file that could not be opened.
     pub by_source: Vec<Option<Arc<TrackControl>>>,
     pub missing: Vec<String>,
@@ -138,13 +142,20 @@ pub struct OpenedTracks {
 
 impl OpenedTracks {
     pub fn open(sources: &[TrackSource]) -> Self {
-        let mut opened = Self { readers: Vec::new(), controls: Vec::new(), by_source: Vec::new(), missing: Vec::new() };
+        let mut opened = Self {
+            readers: Vec::new(),
+            controls: Vec::new(),
+            keeps_pitch: Vec::new(),
+            by_source: Vec::new(),
+            missing: Vec::new(),
+        };
         for source in sources {
             match TrackReader::open(&source.path) {
                 Ok(reader) => {
                     let control = Arc::new(TrackControl::new(source.gain, source.pan));
                     opened.readers.push(reader);
                     opened.controls.push(Arc::clone(&control));
+                    opened.keeps_pitch.push(source.keeps_pitch);
                     opened.by_source.push(Some(control));
                 }
                 Err(_) => {
@@ -161,17 +172,27 @@ impl OpenedTracks {
 pub struct Renderer {
     tracks: Vec<TrackReader>,
     controls: Vec<Arc<TrackControl>>,
+    /// The tracks another key leaves as recorded, one per track.
+    keeps_pitch: Vec<bool>,
     sample_rate: u32,
     duration: f64,
     rate: f64,
-    /// Only when the speed isn't normal: at 100 % the mix goes out untouched.
+    /// How far the song is moved from its own key, in semitones.
+    key: i32,
+    /// Only when the speed isn't normal or the key is another one: else the mix goes out untouched.
     stretch: Option<Stretch>,
+    /// In another key, the tracks that keep their pitch, apart, through the same stretch at 0 semitones: as
+    /// late as the others, so they stay in step.
+    kept_stretch: Option<Stretch>,
     /// Seconds of the next input frame the tracks give.
     input_position: f64,
     /// Fraction of an input frame carried to the next block, so speeds average out exactly.
     carry: f64,
     track_buffer: Vec<f32>,
     input_buffer: Vec<f32>,
+    /// The input and the output of `kept_stretch`.
+    kept_input: Vec<f32>,
+    kept_output: Vec<f32>,
     /// Played over and over; `None`: the song to its end.
     loop_region: Option<LoopRegion>,
     /// Seconds in the song of the next frame `render` gives (wrapped by the loop).
@@ -183,30 +204,46 @@ pub struct Renderer {
 
 impl Renderer {
     /// A renderer over open tracks, at the start of the song, at normal speed.
-    pub fn new(mut tracks: Vec<TrackReader>, controls: Vec<Arc<TrackControl>>) -> Self {
-        assert_eq!(tracks.len(), controls.len(), "one control per track");
+    pub fn new(tracks: Vec<TrackReader>, controls: Vec<Arc<TrackControl>>) -> Self {
         let sample_rate = tracks.iter().map(TrackReader::sample_rate).max().unwrap_or(44_100);
+        Self::at_rate(tracks, controls, sample_rate)
+    }
+
+    /// The same, giving frames at `sample_rate`.
+    pub fn at_rate(mut tracks: Vec<TrackReader>, controls: Vec<Arc<TrackControl>>, sample_rate: u32) -> Self {
+        assert_eq!(tracks.len(), controls.len(), "one control per track");
         for track in &mut tracks {
             track.set_output_rate(sample_rate);
         }
         let duration = tracks.iter().map(TrackReader::duration).fold(0.0, f64::max);
         Self {
+            keeps_pitch: vec![false; tracks.len()],
             tracks,
             controls,
             sample_rate,
             duration,
             rate: PlaybackSpeed::NORMAL,
+            key: 0,
             stretch: None,
+            kept_stretch: None,
             input_position: 0.0,
             carry: 0.0,
             track_buffer: Vec::new(),
             input_buffer: Vec::new(),
+            kept_input: Vec::new(),
+            kept_output: Vec::new(),
             loop_region: None,
             output_position: 0.0,
             clicks: Clicks::new(sample_rate),
             counting: None,
             count_gain: Arc::new(AtomicF32::new(1.0)),
         }
+    }
+
+    /// The tracks that stay as recorded in another key, one per track. Before `set_key`.
+    pub fn set_keeps_pitch(&mut self, keeps_pitch: Vec<bool>) {
+        assert_eq!(keeps_pitch.len(), self.tracks.len(), "one per track");
+        self.keeps_pitch = keeps_pitch;
     }
 
     /// The count's gain, shared with the player.
@@ -300,14 +337,42 @@ impl Renderer {
         if (rate - self.rate).abs() < 1e-9 {
             return Ok(());
         }
-        let was_normal = self.stretch.is_none();
+        let was_normal = self.is_normal_speed();
         let position = self.position();
         self.rate = rate;
-        let is_normal = (rate - PlaybackSpeed::NORMAL).abs() < 1e-9;
-        if was_normal != is_normal || self.loop_region.is_some() {
+        if was_normal != self.is_normal_speed() || self.loop_region.is_some() {
             self.seek(position)?;
         }
         Ok(())
+    }
+
+    fn is_normal_speed(&self) -> bool {
+        (self.rate - PlaybackSpeed::NORMAL).abs() < 1e-9
+    }
+
+    /// Semitones from the song's own key.
+    pub fn key(&self) -> i32 {
+        self.key
+    }
+
+    /// Moves the song to another key, `semitones` from its own (`KeyRules::RANGE`), at the same speed; the
+    /// tracks that keep their pitch stay as recorded. Playback carries on from the same place.
+    pub fn set_key(&mut self, semitones: i32) -> Result<(), AudioError> {
+        let semitones = KeyRules::clamped(semitones);
+        if semitones == self.key {
+            return Ok(());
+        }
+        let position = self.position();
+        let was_moved = self.key != 0;
+        self.key = semitones;
+        match &mut self.stretch {
+            // From one key to another: the same stretches, moved from the next block on.
+            Some(stretch) if was_moved && semitones != 0 => {
+                stretch.set_transpose(semitones);
+                Ok(())
+            }
+            _ => self.seek(position),
+        }
     }
 
     /// Goes to a time in seconds; the next frame rendered is the one there.
@@ -323,18 +388,29 @@ impl Renderer {
         self.carry = 0.0;
         self.clicks.playing = None;
         self.counting = None;
-        if (self.rate - PlaybackSpeed::NORMAL).abs() < 1e-9 {
+        if self.is_normal_speed() && self.key == 0 {
             self.stretch = None;
+            self.kept_stretch = None;
         } else {
             let mut stretch = self.stretch.take().unwrap_or_else(|| Stretch::new(2, self.sample_rate));
             stretch.reset();
+            stretch.set_transpose(self.key);
+            let is_split = self.key != 0 && self.keeps_pitch.contains(&true);
+            let mut kept_stretch =
+                is_split.then(|| self.kept_stretch.take().unwrap_or_else(|| Stretch::new(2, self.sample_rate)));
             // Give the stretch the audio from here, so the processing time is here and starts without a fade in.
             let mut preroll = vec![0.0; 2 * stretch.input_latency()];
-            self.mix_input(&mut preroll);
+            let mut kept_preroll = vec![0.0; if is_split { preroll.len() } else { 0 }];
+            self.mix_input(&mut preroll, is_split.then_some(&mut kept_preroll));
             stretch.seek(&preroll, self.rate);
+            if let Some(kept_stretch) = &mut kept_stretch {
+                kept_stretch.reset();
+                kept_stretch.seek(&kept_preroll, self.rate);
+            }
             // Its first `output_latency` frames are from before here: play them silently.
             let mut skipped = vec![0.0; 2 * stretch.output_latency()];
             self.stretch = Some(stretch);
+            self.kept_stretch = kept_stretch;
             self.render_mix(&mut skipped);
             if self.loop_region.is_none() {
                 self.input_position = seconds + self.latency_seconds();
@@ -395,30 +471,48 @@ impl Renderer {
         };
     }
 
-    /// The mix of the tracks at this speed, without the clicks.
+    /// The mix of the tracks at this speed and in this key, without the clicks.
     fn render_mix(&mut self, out: &mut [f32]) {
         let frames = out.len() / 2;
         match self.stretch.take() {
-            None => self.mix_input(out),
+            None => self.mix_input(out, None),
             Some(mut stretch) => {
                 let wanted = frames as f64 * self.rate + self.carry;
                 let input_frames = wanted.floor() as usize;
                 self.carry = wanted - input_frames as f64;
                 let mut input = std::mem::take(&mut self.input_buffer);
                 input.resize(2 * input_frames, 0.0);
-                self.mix_input(&mut input);
-                stretch.process(&input, out);
+                match self.kept_stretch.take() {
+                    None => {
+                        self.mix_input(&mut input, None);
+                        stretch.process(&input, out);
+                    }
+                    Some(mut kept_stretch) => {
+                        let mut kept = std::mem::take(&mut self.kept_input);
+                        kept.resize(input.len(), 0.0);
+                        self.mix_input(&mut input, Some(&mut kept));
+                        stretch.process(&input, out);
+                        self.kept_output.resize(out.len(), 0.0);
+                        kept_stretch.process(&kept, &mut self.kept_output);
+                        for (sample, kept) in out.iter_mut().zip(&self.kept_output) {
+                            *sample += kept;
+                        }
+                        self.kept_input = kept;
+                        self.kept_stretch = Some(kept_stretch);
+                    }
+                }
                 self.input_buffer = input;
                 self.stretch = Some(stretch);
             }
         }
     }
 
-    /// Reads the next frames of every track and adds them up into `out`. At the end of the loop, the
-    /// tracks go back to its start in the same block: no gap.
-    fn mix_input(&mut self, out: &mut [f32]) {
+    /// Reads the next frames of every track and adds them up into `out`, those that keep their pitch into
+    /// `kept` when it is given (as long as `out`). At the end of the loop, the tracks go back to its start in
+    /// the same block: no gap.
+    fn mix_input(&mut self, out: &mut [f32], mut kept: Option<&mut Vec<f32>>) {
         let Some(region) = self.loop_region else {
-            self.mix_tracks(out);
+            self.mix_tracks(out, kept.map(Vec::as_mut_slice));
             return;
         };
         let rate = f64::from(self.sample_rate);
@@ -434,20 +528,28 @@ impl Renderer {
                 continue;
             }
             let count = (left as usize).min(frames - done);
-            self.mix_tracks(&mut out[2 * done..2 * (done + count)]);
+            let range = 2 * done..2 * (done + count);
+            self.mix_tracks(&mut out[range.clone()], kept.as_mut().map(|kept| &mut kept[range]));
             done += count;
         }
     }
 
-    /// Reads the next frames of every track and adds them up into `out`.
-    fn mix_tracks(&mut self, out: &mut [f32]) {
+    /// Reads the next frames of every track and adds them up into `out` or `kept`.
+    fn mix_tracks(&mut self, out: &mut [f32], mut kept: Option<&mut [f32]>) {
         out.fill(0.0);
+        if let Some(kept) = &mut kept {
+            kept.fill(0.0);
+        }
         let mut buffer = std::mem::take(&mut self.track_buffer);
         buffer.resize(out.len(), 0.0);
-        for (track, control) in self.tracks.iter_mut().zip(&self.controls) {
+        for ((track, control), keeps_pitch) in self.tracks.iter_mut().zip(&self.controls).zip(&self.keeps_pitch) {
             // Every track reads, even a silent one, so they stay in step.
             track.read(&mut buffer);
-            add_track(out, &buffer, control.gain.get(), control.pan.get());
+            let bus = match &mut kept {
+                Some(kept) if *keeps_pitch => &mut **kept,
+                _ => &mut *out,
+            };
+            add_track(bus, &buffer, control.gain.get(), control.pan.get());
         }
         self.track_buffer = buffer;
         self.input_position += (out.len() / 2) as f64 / f64::from(self.sample_rate);

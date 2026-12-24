@@ -37,6 +37,7 @@ fn an_audacity_project_holds_every_sample_in_blocks() {
         DawExporter::audacity(
             &project(),
             &[vocals.clone(), bass.clone()],
+            0,
             &out,
             version,
             &AtomicBool::new(false),
@@ -89,7 +90,7 @@ fn a_soundcraft_session_is_a_folder_with_its_audio() {
     // Two tracks of one name get two files.
     project.tracks[1].name = "Vocals".to_owned();
     let folder =
-        DawExporter::soundcraft(&project, &[vocals, bass], dir.path(), &AtomicBool::new(false), |_| {}).unwrap();
+        DawExporter::soundcraft(&project, &[vocals, bass], 0, dir.path(), &AtomicBool::new(false), |_| {}).unwrap();
     assert_eq!(folder, dir.path().join("Fast Car"));
     let session: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(folder.join("Fast Car.scraft")).unwrap()).unwrap();
@@ -108,6 +109,7 @@ fn a_soundcraft_session_is_a_folder_with_its_audio() {
     let again = DawExporter::soundcraft(
         &project,
         &[dir.path().join("vocals.wav"), dir.path().join("bass.wav")],
+        0,
         dir.path(),
         &AtomicBool::new(false),
         |_| {},
@@ -125,6 +127,7 @@ fn a_cancelled_export_leaves_nothing() {
     let result = DawExporter::audacity(
         &project(),
         &[vocals.clone(), vocals.clone()],
+        0,
         &out,
         AudacityVersion::Aup3,
         &cancel,
@@ -132,7 +135,30 @@ fn a_cancelled_export_leaves_nothing() {
     );
     assert!(matches!(result, Err(AudioError::Cancelled)));
     assert!(!out.exists());
-    let result = DawExporter::soundcraft(&project(), &[vocals.clone(), vocals], dir.path(), &cancel, |_| {});
+    let result = DawExporter::soundcraft(&project(), &[vocals.clone(), vocals], 0, dir.path(), &cancel, |_| {});
     assert!(matches!(result, Err(AudioError::Cancelled)));
     assert!(!dir.path().join("Fast Car").exists());
+}
+
+#[test]
+fn a_session_in_another_key_moves_every_track_but_the_drums() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = project();
+    project.tracks[1] = DawTrack { name: "Drums".to_owned(), kind: StemKind::Drums, ..project.tracks[1].clone() };
+    // The second track at another rate: it is converted to the first one's.
+    let vocals = sine(dir.path(), "vocals.wav", 44_100, 2, 2.0, 440.0, 0.5);
+    let drums = sine(dir.path(), "drums.wav", 48_000, 2, 2.0, 900.0, 0.5);
+    let export = |project: &DawProject, paths: &[std::path::PathBuf]| {
+        let folder = DawExporter::soundcraft(project, paths, 2, dir.path(), &AtomicBool::new(false), |_| {}).unwrap();
+        ["Vocals.wav", "Drums.wav"].map(|name| {
+            let mut reader = hound::WavReader::open(folder.join("Audio Files").join(name)).unwrap();
+            assert_eq!(reader.spec().sample_rate, 44_100);
+            let samples: Vec<f32> = reader.samples::<f32>().map(Result::unwrap).collect();
+            assert!((samples.len() as i64 / 2 - 88_200).abs() <= 2, "{}", samples.len() / 2);
+            frequency(&samples[44_100..132_300], 44_100)
+        })
+    };
+    let [vocals_hz, drums_hz] = export(&project, &[vocals, drums]);
+    assert!((vocals_hz - 493.88).abs() < 3.0, "{vocals_hz}");
+    assert!((drums_hz - 900.0).abs() < 3.0, "{drums_hz}");
 }

@@ -74,7 +74,7 @@ fn the_columns_hold_as_many_letters_as_fit() {
 #[test]
 fn the_document_is_a_zip_with_the_word_parts() {
     let blocks = vec![line("Hello <world> & you", &[("C", 0)], &[]), SheetBlock::Blank, line("bye", &[], &[])];
-    let data = LyricsDocx::document("Song", "Band", 2, "Capo 2", &blocks, &LyricsDocxOptions::default());
+    let data = LyricsDocx::document("Song", "Band", "Capo 2", &blocks, &LyricsDocxOptions::default());
     assert_eq!(&data[..4], b"PK\x03\x04");
     let text = String::from_utf8_lossy(&data);
     for part in ["[Content_Types].xml", "word/document.xml", "word/styles.xml", "word/footer1.xml"] {
@@ -109,7 +109,7 @@ fn writes_a_document_to_look_at() {
     }
     for columns in [1, 2] {
         let options = LyricsDocxOptions { columns, ..Default::default() };
-        let data = LyricsDocx::document("Le café", "Les Exemples", 3, "Capo 3", &blocks, &options);
+        let data = LyricsDocx::document("Le café", "Les Exemples", "Capo 3", &blocks, &options);
         std::fs::write(format!("{out}-{columns}.docx"), data).unwrap();
     }
 }

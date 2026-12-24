@@ -88,7 +88,7 @@ pub struct SectionMenu {
 /// The sections before a change: the person's, or `None` for the guessed ones.
 type SectionsState = Option<Vec<SongSection>>;
 
-/// What the grid was made from: the song, its chords' and lyrics' versions, the capo, the sections' version, the
+/// What the grid was made from: the song, its chords' and lyrics' versions, the key and the capo (`Song::chord_offset`), the sections' version, the
 /// beats' count, and the first and last beats' times (their bits).
 type GridKey = (Uuid, u64, u64, i32, u64, usize, u64, u64);
 /// The grid laid out, with the song's key and the width (its bits) it is for.
@@ -153,14 +153,14 @@ pub enum GridMessage {
 }
 
 impl GridState {
-    /// Makes the grid again when the song, its chords, lyrics, capo, sections, or beats changed.
+    /// Makes the grid again when the song, its chords, lyrics, key, capo, sections, or beats changed.
     #[allow(clippy::too_many_arguments)]
     pub fn refresh(
         &mut self,
         song: Option<Uuid>,
         folder: Option<&SongFolder>,
         versions: (u64, u64),
-        capo: i32,
+        offset: i32,
         chords: Option<&[ChordSpan]>,
         lines: &[LyricLine],
         beats: &[Beat],
@@ -170,7 +170,7 @@ impl GridState {
                 id,
                 versions.0,
                 versions.1,
-                capo,
+                offset,
                 self.sections_version,
                 beats.len(),
                 beats.first().map_or(0, |beat| beat.time.to_bits()),

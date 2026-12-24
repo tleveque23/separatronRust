@@ -161,12 +161,12 @@ impl LyricsDocx {
         chord.replace('♯', "#").replace('♭', "b")
     }
 
-    /// The .docx file. `blocks` from `LyricsSheet::blocks`, their chords as shown (shapes with a capo).
+    /// The .docx file. `blocks` from `LyricsSheet::blocks`, their chords as shown (moved with the key,
+    /// shapes with a capo). `details`: the line under the artist, the key's change and the capo, if any.
     pub fn document(
         title: &str,
         artist: &str,
-        capo: i32,
-        capo_label: &str,
+        details: &str,
         blocks: &[SheetBlock],
         options: &LyricsDocxOptions,
     ) -> Vec<u8> {
@@ -178,7 +178,7 @@ impl LyricsDocx {
         zip.add("word/styles.xml", &styles(options));
         zip.add("word/settings.xml", &settings());
         zip.add("word/footer1.xml", &footer());
-        zip.add("word/document.xml", &body(title, artist, capo, capo_label, blocks, options));
+        zip.add("word/document.xml", &body(title, artist, details, blocks, options));
         zip.finish()
     }
 }
@@ -336,21 +336,14 @@ fn run(text: &str, bold: bool) -> String {
     )
 }
 
-fn body(
-    title: &str,
-    artist: &str,
-    capo: i32,
-    capo_label: &str,
-    blocks: &[SheetBlock],
-    options: &LyricsDocxOptions,
-) -> String {
+fn body(title: &str, artist: &str, details: &str, blocks: &[SheetBlock], options: &LyricsDocxOptions) -> String {
     let columns = options.columns.max(1);
     let mut heading = vec![("Title", title, false)];
     if !artist.is_empty() {
         heading.push(("Subtitle", artist, false));
     }
-    if capo != 0 {
-        heading.push(("Subtitle", capo_label, true));
+    if !details.is_empty() {
+        heading.push(("Subtitle", details, true));
     }
     let mut xml = format!("{HEADER}<w:document {W}><w:body>");
     for (index, (style, line, bold)) in heading.iter().enumerate() {

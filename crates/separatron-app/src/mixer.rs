@@ -450,6 +450,8 @@ impl Mixer {
             return Task::none();
         };
         self.fallback_duration = song.duration;
+        // Before the tracks are loaded, which starts them in this key.
+        self.player.set_key(song.key_shift);
         let stems = if song.state == SeparationState::Separated {
             library.stems(song.id).unwrap_or_default()
         } else {
@@ -493,6 +495,7 @@ impl Mixer {
                 path: folder.stem(kind),
                 gain: MixRules::gain(stem.volume, stem.is_muted) as f32,
                 pan: stem.pan as f32,
+                keeps_pitch: kind.keeps_pitch(),
             });
             let (audio, cache, id) = (folder.stem(kind), folder.peaks_of(kind), song.id);
             reads.push(Task::perform(
@@ -512,7 +515,13 @@ impl Mixer {
         if sources.is_empty() {
             let name =
                 if song.source_file_name.is_empty() { song.title.clone() } else { song.source_file_name.clone() };
-            sources.push(TrackSource { name, path: folder.original(&song.source_extension), gain: 1.0, pan: 0.0 });
+            sources.push(TrackSource {
+                name,
+                path: folder.original(&song.source_extension),
+                gain: 1.0,
+                pan: 0.0,
+                keeps_pitch: false,
+            });
         }
         self.missing = self.player.load(&sources);
         if let Some((position, was_playing, region, looping)) = playing_on {
@@ -531,6 +540,11 @@ impl Mixer {
             self.taps.clear();
         }
         Task::batch(reads)
+    }
+
+    /// Moves the song loaded to another key, while it plays too.
+    pub fn set_key(&mut self, semitones: i32) {
+        self.player.set_key(semitones);
     }
 
     /// Lets go of the song's files (before it is deleted or separated again).

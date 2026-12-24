@@ -3,11 +3,11 @@
 //! `daw_project`. Port of the Swift app's `DAWExporter`.
 
 use crate::AudioError;
-use crate::decode::TrackReader;
+use crate::export::ExportReader;
 use rusqlite::{Connection, params};
 use separatron_core::{
     AudacityBlock, AudacityChannel, AudacityDocument, AudacityFormat, AudacityVersion, DawProject, ExportNaming,
-    SoundCraftSession, SoundCraftSource,
+    KeyRules, SoundCraftSession, SoundCraftSource,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,19 +19,22 @@ const BLOCK: usize = 4_096;
 pub struct DawExporter;
 
 impl DawExporter {
-    /// The tracks' readers, all at the first one's rate, and that rate.
-    fn open(paths: &[PathBuf]) -> Result<(Vec<TrackReader>, u32), AudioError> {
-        let mut readers = paths.iter().map(|path| TrackReader::open(path)).collect::<Result<Vec<_>, _>>()?;
-        let rate = readers.first().map(TrackReader::sample_rate).ok_or(AudioError::NothingAudible)?;
-        for reader in &mut readers {
-            reader.set_output_rate(rate);
+    /// The tracks' readers, moved by `key` semitones but for those that keep their pitch, all at the first
+    /// one's rate, and that rate.
+    fn open(project: &DawProject, paths: &[PathBuf], key: i32) -> Result<(Vec<ExportReader>, u32), AudioError> {
+        let mut readers = Vec::new();
+        let mut rate = None;
+        for (track, path) in project.tracks.iter().zip(paths) {
+            let reader = ExportReader::open(path, KeyRules::shift_of(track.kind, key), rate)?;
+            rate.get_or_insert(reader.sample_rate());
+            readers.push(reader);
         }
-        Ok((readers, rate))
+        Ok((readers, rate.ok_or(AudioError::NothingAudible)?))
     }
 
     /// Reads a whole track, one stereo block at a time, giving each block to `take`. Returns its frames.
     fn read_all(
-        reader: &mut TrackReader,
+        reader: &mut ExportReader,
         cancel: &AtomicBool,
         mut take: impl FnMut(&[f32]) -> Result<(), AudioError>,
     ) -> Result<u64, AudioError> {
@@ -51,16 +54,18 @@ impl DawExporter {
     }
 
     /// An Audacity project of the tracks in `paths` (the same order as `project.tracks`), with the
-    /// chords and the lyrics as label tracks. `progress` gets 0...1.
+    /// chords and the lyrics as label tracks. `key`: semitones from the song's own key, the drums excepted.
+    /// `progress` gets 0...1.
     pub fn audacity(
         project: &DawProject,
         paths: &[PathBuf],
+        key: i32,
         destination: &Path,
         version: AudacityVersion,
         cancel: &AtomicBool,
         mut progress: impl FnMut(f64),
     ) -> Result<(), AudioError> {
-        let (mut readers, rate) = Self::open(paths)?;
+        let (mut readers, rate) = Self::open(project, paths, key)?;
         let project = DawProject { sample_rate: rate, ..project.clone() };
         let _ = std::fs::remove_file(destination);
         let result = Self::write_audacity(&project, &mut readers, destination, version, cancel, &mut progress);
@@ -72,7 +77,7 @@ impl DawExporter {
 
     fn write_audacity(
         project: &DawProject,
-        readers: &mut [TrackReader],
+        readers: &mut [ExportReader],
         destination: &Path,
         version: AudacityVersion,
         cancel: &AtomicBool,
@@ -156,11 +161,12 @@ impl DawExporter {
     pub fn soundcraft(
         project: &DawProject,
         paths: &[PathBuf],
+        key: i32,
         folder: &Path,
         cancel: &AtomicBool,
         mut progress: impl FnMut(f64),
     ) -> Result<PathBuf, AudioError> {
-        let (mut readers, rate) = Self::open(paths)?;
+        let (mut readers, rate) = Self::open(project, paths, key)?;
         let project = DawProject { sample_rate: rate, ..project.clone() };
         let target = crate::Exporter::unique(&ExportNaming::safe(&project.title), folder);
         let result = Self::write_soundcraft(&project, &mut readers, &target, cancel, &mut progress);
@@ -172,7 +178,7 @@ impl DawExporter {
 
     fn write_soundcraft(
         project: &DawProject,
-        readers: &mut [TrackReader],
+        readers: &mut [ExportReader],
         target: &Path,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(f64),

@@ -34,8 +34,8 @@ pub(crate) const FLATS: [&str; 12] = ["C", "D♭", "D", "E♭", "E", "F", "G♭"
 const SHARP_ROOTS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT_ROOTS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
 /// Keys written with flats, by their tonic: F, B♭, E♭, A♭, D♭ major; D, G, C, F, B♭ minor.
-const FLAT_MAJORS: [i32; 5] = [1, 3, 5, 8, 10];
-const FLAT_MINORS: [i32; 5] = [0, 2, 5, 7, 10];
+pub(crate) const FLAT_MAJORS: [i32; 5] = [1, 3, 5, 8, 10];
+pub(crate) const FLAT_MINORS: [i32; 5] = [0, 2, 5, 7, 10];
 const QUALITIES: [(&str, &str); 21] = [
     ("maj", ""),
     ("min", "m"),
@@ -376,6 +376,7 @@ impl ChordRules {
 
     /// The chords as played with a capo on `capo`: each one `capo` semitones
     /// lower (higher below 0), spelled in the key they make. With no capo, as they are.
+    /// With the song in another key (`KeyRules`), give the capo less the key.
     pub fn shapes(spans: &[ChordSpan], capo: i32) -> Vec<ChordSpan> {
         if capo % 12 == 0 {
             return spans.to_vec();

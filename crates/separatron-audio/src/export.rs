@@ -17,12 +17,14 @@ pub struct Exporter;
 
 impl Exporter {
     /// Renders the audible tracks with their gain and pan into one stereo file, faster than real time.
+    /// `key`: semitones from the song's own key, for the tracks that don't keep their pitch.
     /// `progress` gets 0...1. `ffmpeg` is needed for FLAC and AAC.
     pub fn render_mix(
         tracks: &[TrackSource],
         destination: &Path,
         format: ExportFormat,
         ffmpeg: Option<&Path>,
+        key: i32,
         cancel: &AtomicBool,
         mut progress: impl FnMut(f64),
     ) -> Result<(), AudioError> {
@@ -32,11 +34,15 @@ impl Exporter {
         }
         let mut readers = Vec::new();
         let mut controls = Vec::new();
+        let mut keeps_pitch = Vec::new();
         for track in audible {
             readers.push(TrackReader::open(&track.path)?);
             controls.push(Arc::new(TrackControl::new(track.gain, track.pan)));
+            keeps_pitch.push(track.keeps_pitch);
         }
         let mut renderer = Renderer::new(readers, controls);
+        renderer.set_keeps_pitch(keeps_pitch);
+        renderer.set_key(key)?;
         let total = (renderer.duration() * f64::from(renderer.sample_rate())).ceil() as u64;
         let sample_rate = renderer.sample_rate();
         Self::write(destination, format, ffmpeg, sample_rate, total, cancel, &mut progress, |block| {
@@ -44,24 +50,27 @@ impl Exporter {
         })
     }
 
-    /// Copies a track into the chosen format. A FLAC track exported as FLAC is copied as is.
+    /// Copies a track into the chosen format, moved by `semitones` (0 for a track that keeps its pitch,
+    /// `KeyRules::shift_of`). A FLAC track exported as FLAC in its own key is copied as is.
     pub fn convert(
         source: &Path,
         destination: &Path,
         format: ExportFormat,
         ffmpeg: Option<&Path>,
+        semitones: i32,
         cancel: &AtomicBool,
+        mut progress: impl FnMut(f64),
     ) -> Result<(), AudioError> {
         let _ = std::fs::remove_file(destination);
         let is_flac = source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
-        if format == ExportFormat::Flac && is_flac {
+        if format == ExportFormat::Flac && is_flac && semitones == 0 {
             std::fs::copy(source, destination).map_err(|error| AudioError::Write(error.to_string()))?;
             return Ok(());
         }
-        let mut reader = TrackReader::open(source)?;
+        let mut reader = ExportReader::open(source, semitones, None)?;
         let total = (reader.duration() * f64::from(reader.sample_rate())).ceil() as u64;
         let sample_rate = reader.sample_rate();
-        Self::write(destination, format, ffmpeg, sample_rate, total, cancel, &mut |_| {}, |block| {
+        Self::write(destination, format, ffmpeg, sample_rate, total, cancel, &mut progress, |block| {
             reader.read(block);
         })
     }
@@ -129,6 +138,64 @@ impl Exporter {
                 Err(_) => 0,
             })
             .sum()
+    }
+}
+
+/// A whole track to write to a file, as recorded or moved to another key.
+pub(crate) enum ExportReader {
+    AsRecorded(TrackReader),
+    Moved {
+        renderer: Box<Renderer>,
+        /// Frames left to give.
+        left: u64,
+    },
+}
+
+impl ExportReader {
+    /// Opens a track moved by `semitones`, giving frames at `rate`, or at the file's own.
+    pub fn open(path: &Path, semitones: i32, rate: Option<u32>) -> Result<Self, AudioError> {
+        let mut reader = TrackReader::open(path)?;
+        let rate = rate.unwrap_or(reader.sample_rate());
+        if semitones == 0 {
+            reader.set_output_rate(rate);
+            return Ok(Self::AsRecorded(reader));
+        }
+        let mut renderer = Renderer::at_rate(vec![reader], vec![Arc::new(TrackControl::new(1.0, 0.0))], rate);
+        renderer.set_key(semitones)?;
+        let left = (renderer.duration() * f64::from(rate)).round() as u64;
+        Ok(Self::Moved { renderer: Box::new(renderer), left })
+    }
+
+    /// The file's own rate.
+    pub fn sample_rate(&self) -> u32 {
+        match self {
+            Self::AsRecorded(reader) => reader.sample_rate(),
+            Self::Moved { renderer, .. } => renderer.sample_rate(),
+        }
+    }
+
+    pub fn duration(&self) -> f64 {
+        match self {
+            Self::AsRecorded(reader) => reader.duration(),
+            Self::Moved { renderer, .. } => renderer.duration(),
+        }
+    }
+
+    /// Fills `out` (interleaved stereo) and returns how many frames are the track's; the rest is silence.
+    pub fn read(&mut self, out: &mut [f32]) -> usize {
+        match self {
+            Self::AsRecorded(reader) => reader.read(out),
+            Self::Moved { renderer, left } => {
+                let frames = (*left).min(out.len() as u64 / 2) as usize;
+                let (track, silence) = out.split_at_mut(2 * frames);
+                if frames > 0 {
+                    renderer.render(track);
+                }
+                silence.fill(0.0);
+                *left -= frames as u64;
+                frames
+            }
+        }
     }
 }
 

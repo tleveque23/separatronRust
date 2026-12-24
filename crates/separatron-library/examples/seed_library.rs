@@ -6,7 +6,7 @@
 //!
 //! The tracks are 8 kHz mono noise shaped like their instrument in a waveform, written as FLAC with `ffmpeg` when
 //! it is on `PATH` (else as WAV in the `.flac` file, which the player reads too). `capo` puts a capo on the
-//! 12-track song. Refuses to run without `SEPARATRON_LIBRARY` in the temp folder, or on a library with songs.
+//! 12-track song, `SEED_KEY=2` before the command moves it to another key. Refuses to run without `SEPARATRON_LIBRARY` in the temp folder, or on a library with songs.
 
 use separatron_core::{BeatsFile, GuitarSplit, SeparationPreset, SeparationState, StemKind, TempoRules};
 use separatron_core::{ChordRules, ChordSpan, LyricLine, LyricWord, LyricsFile, LyricsSource};
@@ -111,6 +111,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sample_lyrics(seconds).save(&folder.lyrics())?;
             if preset == SeparationPreset::Maximum && capo != 0 {
                 library.set_capo(song.id, capo)?;
+            }
+            // `SEED_KEY=2` moves the 12-track song two semitones up.
+            if preset == SeparationPreset::Maximum
+                && let Some(key) = std::env::var("SEED_KEY").ok().and_then(|key| key.parse().ok())
+            {
+                library.set_key_shift(song.id, key)?;
             }
             // The kick plays every half second: 120 BPM, a bar every 2 s. The other song has no beats yet,
             // to show Find Tempo.

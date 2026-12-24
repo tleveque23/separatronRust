@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 static DEVICE: Mutex<()> = Mutex::new(());
 
 fn source(name: &str, path: std::path::PathBuf) -> TrackSource {
-    TrackSource { name: name.to_owned(), path, gain: 1.0, pan: 0.0 }
+    TrackSource { name: name.to_owned(), path, gain: 1.0, pan: 0.0, keeps_pitch: false }
 }
 
 #[test]

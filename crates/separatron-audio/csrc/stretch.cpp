@@ -93,6 +93,14 @@ void separatron_stretch_seek(separatron_stretch *handle, const float *input, int
     }
 }
 
+void separatron_stretch_set_transpose(separatron_stretch *handle, float semitones) noexcept {
+    if (!handle) return;
+    try {
+        handle->stretch.setTransposeSemitones(semitones);
+    } catch (...) {
+    }
+}
+
 void separatron_stretch_process(separatron_stretch *handle, const float *input, int input_frames, float *output,
                                 int output_frames) noexcept {
     if (!handle || !input || !output || input_frames < 0 || output_frames < 0) return;

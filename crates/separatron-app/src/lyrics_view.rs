@@ -17,8 +17,8 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Font, Length};
 use separatron_core::{
-    ChordDiagramStrip, ChordRules, ChordSpan, GuitarChord, GuitarChordLibrary, LyricRow, LyricsFile, LyricsLayout,
-    SongFolder, SongGuitarChords, text as letters,
+    ChordDiagramStrip, ChordRules, ChordSpan, GuitarChord, GuitarChordLibrary, KeyRules, LyricRow, LyricsFile,
+    LyricsLayout, SongFolder, SongGuitarChords, text as letters,
 };
 use separatron_engine::queue::Analysis;
 use separatron_library::Song;
@@ -47,7 +47,9 @@ pub enum DetailMode {
 pub struct SongTexts {
     /// The song, and the queue's versions of the files when they were read.
     key: Option<(Uuid, u64, u64, i32, bool, u64)>,
-    /// `None` when the song has no chords file. With a capo, the shapes played.
+    /// The key the song was recorded in, guessed from its chords.
+    pub recorded_key: Option<(i32, bool)>,
+    /// `None` when the song has no chords file. In the song's key as played; with a capo, the shapes.
     pub chords: Option<Arc<Vec<ChordSpan>>>,
     pub label_widths: Arc<Vec<f64>>,
     /// The chords with a name, for the chord diagrams.
@@ -64,7 +66,7 @@ pub struct SongTexts {
 }
 
 impl SongTexts {
-    /// Reads the files again when the song changed, the queue wrote new ones, the capo moved, or the
+    /// Reads the files again when the song changed, the queue wrote new ones, the key or the capo moved, or the
     /// person's own guitar positions changed (`versions.2`). While the chords are found again, the lyrics
     /// show none.
     pub fn refresh(
@@ -72,11 +74,11 @@ impl SongTexts {
         song: Option<Uuid>,
         folder: Option<SongFolder>,
         versions: (u64, u64, u64),
-        capo: i32,
+        offset: i32,
         finding_chords: bool,
         guitar_library: &GuitarChordLibrary,
     ) -> bool {
-        let key = song.map(|id| (id, versions.0, versions.1, capo, finding_chords, versions.2));
+        let key = song.map(|id| (id, versions.0, versions.1, offset, finding_chords, versions.2));
         if key == self.key {
             return false;
         }
@@ -85,8 +87,9 @@ impl SongTexts {
             *self = Self::default();
             return true;
         };
-        let chords = ChordRules::load(&folder.chords())
-            .map(|spans| ChordRules::shapes(&ChordRules::clean(&spans, ChordRules::SHORTEST), capo));
+        let recorded = ChordRules::load(&folder.chords()).map(|spans| ChordRules::clean(&spans, ChordRules::SHORTEST));
+        self.recorded_key = recorded.as_deref().and_then(KeyRules::key);
+        let chords = recorded.map(|spans| ChordRules::shapes(&spans, offset));
         self.label_widths = Arc::new(
             chords.iter().flatten().map(|span| chord_lane::label_width(&span.name().unwrap_or_default())).collect(),
         );
