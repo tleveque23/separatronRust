@@ -148,14 +148,22 @@ fn patch_release_includes_earlier_notes_in_same_minor_series() {
         ("v1.5.0", "## Nouveau\n- Accordeur\n\n## Limites connues\n- None"),
         ("v1.4.1", "Older series"),
     ];
-    let notes = UpdateRules::collect_notes(&releases, "v1.5.1");
+    let notes = UpdateRules::collect_notes(&releases, "v1.5.1", false);
     assert_eq!(notes.len(), 2);
     assert_eq!(notes[0].version, "1.5.1");
     assert_eq!(notes[0].body, "Fix metronome.");
     assert_eq!(notes[1].version, "1.5.0");
     assert_eq!(notes[1].body, "## Nouveau\n- Accordeur");
 
-    let major = UpdateRules::collect_notes(&releases[1..], "v1.5.0");
+    let major = UpdateRules::collect_notes(&releases[1..], "v1.5.0", false);
     assert_eq!(major.len(), 1);
     assert_eq!(major[0].version, "1.5.0");
+}
+
+#[test]
+fn release_notes_are_in_the_language_of_the_app() {
+    let body = "- Tuner\n\n## Install\nTable\n\n---\n\n- Accordeur\n\n## Installer\nTableau";
+    assert_eq!(UpdateRules::extract_notes(body, false), "- Tuner");
+    assert_eq!(UpdateRules::extract_notes(body, true), "- Accordeur");
+    assert_eq!(UpdateRules::extract_notes("- Accordeur", false), "- Accordeur");
 }

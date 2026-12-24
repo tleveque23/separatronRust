@@ -344,8 +344,8 @@ def stop_child(signum, frame):
         try:
             child.wait(timeout=3)
         except subprocess.TimeoutExpired:
+            # No wait after it: this handler may have interrupted a wait on the same child, whose lock it holds.
             child.kill()
-            child.wait()
     sys.exit(1)
 
 

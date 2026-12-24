@@ -207,8 +207,12 @@ pub async fn run(
             }
             Err(error) => {
                 stop(&mut child).await;
-                if let Some(writer) = writer { writer.abort(); }
-                if let Some(reader) = reader { reader.abort(); }
+                if let Some(writer) = writer {
+                    writer.abort();
+                }
+                if let Some(reader) = reader {
+                    reader.abort();
+                }
                 return Err(RunError::Io(error));
             }
         }

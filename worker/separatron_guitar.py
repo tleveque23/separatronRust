@@ -145,6 +145,8 @@ class RemoteFile(io.RawIOBase):
                 return data
             except OSError as error:  # requests' errors are OSErrors
                 failure = error
+                if attempt < 3:
+                    time.sleep(0.5 * (attempt + 1))
         raise RuntimeError(f"The guitar model couldn't be downloaded: {failure}")
 
 

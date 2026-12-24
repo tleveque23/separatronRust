@@ -103,7 +103,7 @@ pub fn version(connection: &Connection) -> rusqlite::Result<i64> {
 /// Applies the migrations the file lacks, each in its own transaction.
 pub fn migrate(connection: &mut Connection) -> Result<(), LibraryError> {
     let found = version(connection)?;
-    if found < 0 || found > SCHEMA_VERSION {
+    if !(0..=SCHEMA_VERSION).contains(&found) {
         return Err(LibraryError::NewerSchema { found, known: SCHEMA_VERSION });
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {

@@ -92,6 +92,7 @@ def mix(paths, target):
             elif sr != native_rate:
                 audio = librosa.resample(audio, orig_sr=sr, target_sr=native_rate)
         except Exception:
+            # Fallback for formats soundfile cannot decode directly (e.g. m4a/aac).
             target_sr = native_rate or RATE
             audio, sr = librosa.load(path, sr=target_sr, mono=True)
             if native_rate is None:

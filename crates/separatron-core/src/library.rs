@@ -325,16 +325,23 @@ impl UpdateRules {
     }
 
     /// Keeps the "What's New" part of a GitHub release body, stopping before install tables or known limits.
-    pub fn extract_notes(body: &str) -> String {
+    /// A body in two languages has the English first, then a line `---`, then the French.
+    pub fn extract_notes(body: &str, french: bool) -> String {
         const STOP_PREFIXES: &[&str] =
             &["## install", "## installer", "## download", "## télécharger", "## known", "## limites"];
+        let lines: Vec<&str> = body.lines().collect();
+        let lines = match lines.iter().position(|line| line.trim() == "---") {
+            Some(middle) if french => &lines[middle + 1..],
+            Some(middle) => &lines[..middle],
+            None => &lines[..],
+        };
         let mut kept = Vec::new();
-        for raw in body.lines() {
+        for raw in lines {
             let lower = raw.trim().to_lowercase();
             if STOP_PREFIXES.iter().any(|prefix| lower.starts_with(prefix)) {
                 break;
             }
-            kept.push(raw);
+            kept.push(*raw);
         }
         kept.join("\n").trim().to_owned()
     }
@@ -342,7 +349,7 @@ impl UpdateRules {
     /// Collects release notes for `latest_tag` from `(tag, body)` pairs, newest first.
     /// For a patch/minor update (e.g. 1.5.1), includes that version and all earlier releases in the
     /// same `major.minor` series (e.g. 1.5.0).
-    pub fn collect_notes(releases: &[(&str, &str)], latest_tag: &str) -> Vec<ReleaseNote> {
+    pub fn collect_notes(releases: &[(&str, &str)], latest_tag: &str, french: bool) -> Vec<ReleaseNote> {
         let Some(mut latest) = Self::version(latest_tag) else { return Vec::new() };
         latest.resize(latest.len().max(3), 0);
         let is_patch = latest[2] > 0;
@@ -357,17 +364,13 @@ impl UpdateRules {
         parsed.sort_by(|a, b| b.0.cmp(&a.0));
         let mut notes = Vec::new();
         for (v, tag, body) in parsed {
-            let include =
-                tag == latest_tag || (is_patch && v[0] == latest[0] && v[1] == latest[1] && v[2] < latest[2]);
+            let include = tag == latest_tag || (is_patch && v[0] == latest[0] && v[1] == latest[1] && v[2] < latest[2]);
             if !include {
                 continue;
             }
-            let text = Self::extract_notes(body);
+            let text = Self::extract_notes(body, french);
             if !text.is_empty() {
-                notes.push(ReleaseNote {
-                    version: tag.trim().trim_start_matches(['v', 'V']).to_owned(),
-                    body: text,
-                });
+                notes.push(ReleaseNote { version: tag.trim().trim_start_matches(['v', 'V']).to_owned(), body: text });
             }
         }
         notes
