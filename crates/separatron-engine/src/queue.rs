@@ -1000,9 +1000,7 @@ pub fn save_edit(folder: &SongFolder, mut draft: LyricsDraft) -> (bool, bool) {
     if draft.is_text_changed()
         && let Some(found) = LyricsFile::load(&folder.lyrics())
     {
-        if !folder.lyrics_original().exists()
-            && std::fs::copy(folder.lyrics(), folder.lyrics_original()).is_err()
-        {
+        if !folder.lyrics_original().exists() && std::fs::copy(folder.lyrics(), folder.lyrics_original()).is_err() {
             return (false, false);
         }
         let edited = LyricsFile::new(LyricsSource::Edited, found.language, draft.timed());

@@ -462,7 +462,7 @@ fn check_for_update() -> Task<Message> {
     if std::env::var_os("SEPARATRON_LIBRARY").is_some_and(|value| !value.is_empty()) {
         return Task::none();
     }
-    let handle = runtime().spawn(separatron_engine::updates::latest());
+    let handle = runtime().spawn(separatron_engine::updates::latest(i18n::is_french()));
     Task::perform(async move { handle.await.ok().flatten() }, Message::ReleaseFound)
 }
 

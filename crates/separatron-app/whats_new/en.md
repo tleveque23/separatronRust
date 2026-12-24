@@ -1,5 +1,16 @@
 # What’s New in Separatron {version}
 
+## New in 1.5.1
+
+- **Loop checkbox**: Loop is now a checkbox in the bar at the top. Turn it off and the part you chose stays on the time ruler, dimmed, ready to loop again.
+- **Right-click the time ruler** to turn the loop on or off, or to clear it. **Playback > Clear Loop** (Ctrl+Shift+L) does it too.
+- **What a new version brings**: when a new version is out, the message at launch now lists what is new in it.
+- **Smoother**: the lyrics, the chords and the chord grid ask less of your computer while the song plays, and the app is ready sooner at launch.
+- **More solid**: cancelling a separation or a download stops its tools for good, even when one of them hangs.
+- **Safer**: only secure YouTube links are downloaded, and the names of the files are checked before they are written.
+
+## New in 1.5.0
+
 - **Split the guitars**: the icon beside the Guitar track (Ctrl+Alt+Shift+G) makes an **Acoustic** track and an **Electric** track of it. What belongs to neither goes in a third one, Remainder, so nothing is lost.
 - You can listen to the song while it works. The icon beside **Guitars** joins them again at any time, and the Guitar track is always kept.
 - When a song has only one sort of guitar, Separatron says so and leaves the track as it is.

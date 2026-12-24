@@ -91,13 +91,15 @@ type SectionsState = Option<Vec<SongSection>>;
 /// What the grid was made from: the song, its chords' and lyrics' versions, the capo, the sections' version, the
 /// beats' count, and the first and last beats' times (their bits).
 type GridKey = (Uuid, u64, u64, i32, u64, usize, u64, u64);
+/// The grid laid out, with the song's key and the width (its bits) it is for.
+type CachedGeometry = (Option<GridKey>, u32, Arc<ChordGridGeometry>);
 
 #[derive(Default)]
 pub struct GridState {
     key: Option<GridKey>,
     pub data: Arc<GridData>,
     /// Cached `ChordGridGeometry` keyed by `(GridKey, width_bits)` so 30 Hz ticks don't rebuild the grid.
-    cached_geometry: std::sync::Mutex<Option<(Option<GridKey>, u32, Arc<ChordGridGeometry>)>>,
+    cached_geometry: std::sync::Mutex<Option<CachedGeometry>>,
     pub menu: Option<SectionMenu>,
     /// Changes when the sections are saved or guessed again, so they are read again.
     sections_version: u64,

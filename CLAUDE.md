@@ -13,7 +13,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `process.rs` (runs a tool with tokio, stdout lines, stderr tail, cancel stops its children),
   `runtime.rs` (`EngineRuntime`: install with uv, check, run the workers), `queue.rs` (one song at a time,
   then the beats (`beats.json`, Beat This!, `worker/separatron_beats.py`), chords and lyrics, their workers' `progress` events in `QueueSnapshot::analysis_progress`; the app reads and saves songs through `SongStore`), `lrclib.rs` (lyrics lookup on
-  lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`), `updates.rs` (the latest release on GitHub, checked at launch unless `SEPARATRON_LIBRARY` is set; `UpdateRules` in the core compares versions; the app shows a dialog with Download).
+  lrclib.net with reqwest and rustls: no OpenSSL to install; `cargo test -p separatron-engine --test lrclib_tests -- --ignored`), `updates.rs` (the latest release on GitHub, checked at launch unless `SEPARATRON_LIBRARY` is set; `UpdateRules` in the core compares versions; the app shows a dialog with Download and the release's notes, `UpdateRules::collect_notes`: a patch version's with those of its x.y; the notes files have the English, a line `---`, then the French, and what comes after `## Install` isn't shown).
   Tests use `src/bin/fake_worker.rs` and a fake `Engine`. The real install and a Fast separation:
   `SEPARATRON_TEST_RUNTIME=/tmp/sep [SEPARATRON_TEST_AUDIO=song.mp3] cargo test -p separatron-engine --test real_engine -- --ignored --nocapture`.
 - `crates/separatron-library/` the song library in SQLite (rusqlite, SQLite bundled), port of the Swift app's
@@ -47,7 +47,7 @@ native iced UI, for Windows and Linux first. No Tauri, no web view.
   `detail.rs` (toolbar, separate and progress pages, inspector), `mixer.rs` (transport bar and track lanes,
   wraps `separatron_audio::Player`; the tempo button in the bar opens the tempo panel, Ctrl+Shift+B, overlaid by
   `detail.rs`; the Metronome track under the others, Ctrl+B, kept in the settings; `core::tempo` has the rules:
-  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop; the count before the song, Ctrl+Alt+Shift+B, its checkbox right of the position
+  `TempoRules::grid` gives the player its beats, `Song.bpm` (migration 3) a tempo set; I, O and Ctrl+Shift+L the loop, its checkbox (an icon when the bar is narrow) turns it off and keeps the part, a right click on the ruler clears it; the count before the song, Ctrl+Alt+Shift+B, its checkbox right of the position
   slider, an icon when the bar is narrow, its length and volume in the menu beside it, `count_in_menu`, and in the tempo
   panel, kept in the settings; `mixer::BarForm` chooses what the bar shows in its width and places that menu and the tempo panel, keep its widths as the widgets'; `count_number` is the
   large number over the page; `SEPARATRON_SHOW=count-in-menu`, `tempo` or `count-in`, in silence, opens them),

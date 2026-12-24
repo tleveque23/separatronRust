@@ -21,7 +21,7 @@ async fn finds_when_each_line_is_sung() {
 #[tokio::test]
 #[ignore = "needs api.github.com"]
 async fn finds_the_latest_release() {
-    let release = separatron_engine::updates::latest().await.expect("GitHub answers");
+    let release = separatron_engine::updates::latest(false).await.expect("GitHub answers");
     assert!(release.tag.starts_with('v'), "{release:?}");
     assert!(release.page.starts_with("https://github.com/tleveque23/separatronRust/releases/"), "{release:?}");
 }

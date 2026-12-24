@@ -74,13 +74,7 @@ impl Stretch {
         let input_frames = c_int::try_from(input.len() / self.channels).expect("input frame count exceeds c_int");
         let output_frames = c_int::try_from(output.len() / self.channels).expect("output frame count exceeds c_int");
         unsafe {
-            separatron_stretch_process(
-                self.raw,
-                input.as_ptr(),
-                input_frames,
-                output.as_mut_ptr(),
-                output_frames,
-            )
+            separatron_stretch_process(self.raw, input.as_ptr(), input_frames, output.as_mut_ptr(), output_frames)
         }
     }
 }

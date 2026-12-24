@@ -27,8 +27,8 @@ pub struct Release {
 
 const MAX_RESPONSE_BYTES: usize = 512 * 1024;
 
-/// The latest published release with its notes; `None` offline, or when GitHub doesn't answer.
-pub async fn latest() -> Option<Release> {
+/// The latest published release with its notes, in French or English; `None` offline, or when GitHub doesn't answer.
+pub async fn latest(french: bool) -> Option<Release> {
     let url = format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=10");
     let response =
         crate::lrclib::client()?.get(url).header("Accept", "application/vnd.github+json").send().await.ok()?;
@@ -40,7 +40,9 @@ pub async fn latest() -> Option<Release> {
     let expected = format!("https://github.com/{REPOSITORY}/");
     let mut published: Vec<Release> = releases
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease && r.page.starts_with(&expected) && UpdateRules::version(&r.tag).is_some())
+        .filter(|r| {
+            !r.draft && !r.prerelease && r.page.starts_with(&expected) && UpdateRules::version(&r.tag).is_some()
+        })
         .collect();
     published.sort_by(|a, b| {
         let mut va = UpdateRules::version(&a.tag).unwrap_or_default();
@@ -52,6 +54,6 @@ pub async fn latest() -> Option<Release> {
     });
     let mut latest = published.first()?.clone();
     let pairs: Vec<(&str, &str)> = published.iter().map(|r| (r.tag.as_str(), r.body.as_str())).collect();
-    latest.notes = UpdateRules::collect_notes(&pairs, &latest.tag);
+    latest.notes = UpdateRules::collect_notes(&pairs, &latest.tag, french);
     Some(latest)
 }
