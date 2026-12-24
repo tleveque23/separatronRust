@@ -242,6 +242,11 @@ impl SongFolder {
         self.path.join("guitar.json")
     }
 
+    /// How loud each part of the split guitar track is, as a `GuitarSplit`.
+    pub fn guitar_split(&self) -> PathBuf {
+        self.path.join("guitar-split.json")
+    }
+
     /// The sections the person set or changed in the chord grid, as a `SectionsFile`.
     pub fn sections(&self) -> PathBuf {
         self.path.join("sections.json")

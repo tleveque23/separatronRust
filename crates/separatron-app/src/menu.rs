@@ -5,7 +5,7 @@ use crate::chord_grid::GridMessage;
 use crate::i18n::t;
 use crate::lyrics_editor::EditorMessage;
 use crate::lyrics_view::DetailMode;
-use crate::mixer::{MixerMessage, SKIP_SECONDS};
+use crate::mixer::{MixerMessage, SKIP_SECONDS, TrackGroup};
 use crate::settings::SettingsMessage;
 use crate::style::{self, radius, size, space};
 use crate::{App, Message, Page};
@@ -447,9 +447,37 @@ impl App {
                     .item(t("Solo Track"), "S", when(selected, Message::SoloTrack))
                     .separator()
                     .item(
+                        t("Rename Track…"),
+                        "Ctrl+Alt+N",
+                        self.mixer.selected_stem.and_then(|kind| on(MixerMessage::Rename(kind))),
+                    )
+                    .item(
+                        if self.mixer.selected_grouping() == Some(false) {
+                            t("Put Track Back in Group")
+                        } else {
+                            t("Take Track Out of Group")
+                        },
+                        "Ctrl+Alt+Shift+J",
+                        self.mixer.grouping_action().and_then(on),
+                    )
+                    .separator()
+                    .item(
+                        if self.mixer.has_split_guitars() { t("Join the Guitars") } else { t("Split the Guitars…") },
+                        "Ctrl+Alt+Shift+G",
+                        self.mixer.guitar_action().and_then(on),
+                    )
+                    .item(
+                        if self.mixer.guitars_expanded { t("Hide Guitar Tracks") } else { t("Show Guitar Tracks") },
+                        "Ctrl+Shift+J",
+                        when(
+                            tracks && self.mixer.has_group(TrackGroup::Guitars),
+                            Message::Mixer(MixerMessage::ToggleGroup(TrackGroup::Guitars)),
+                        ),
+                    )
+                    .item(
                         if self.mixer.drums_expanded { t("Hide Drum Tracks") } else { t("Show Drum Tracks") },
                         "Ctrl+Shift+D",
-                        on(MixerMessage::ToggleDrums),
+                        on(MixerMessage::ToggleGroup(TrackGroup::Drums)),
                     )
                     .separator()
                     .item(t("Turn All Tracks Off"), "Ctrl+Alt+Shift+M", on(MixerMessage::AllOff))

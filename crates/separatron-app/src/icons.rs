@@ -36,6 +36,8 @@ pub const CLOCK: char = '\u{e087}';
 pub const STOP: char = '\u{e083}';
 pub const CHECK: char = '\u{e06c}';
 pub const METRONOME: char = '\u{e6bc}';
+pub const SPLIT: char = '\u{e440}';
+pub const MERGE: char = '\u{e43f}';
 pub const GRID: char = '\u{e0e9}';
 
 /// An icon at this size, centered in a square of the same size.

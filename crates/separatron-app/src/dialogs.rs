@@ -11,7 +11,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Alignment, Element, Length};
-use separatron_core::{LibraryRules, SeparationPreset};
+use separatron_core::{GuitarSplit, LibraryRules, SeparationPreset, StemKind};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -51,7 +51,25 @@ pub enum Dialog {
         index: usize,
         name: String,
     },
+    /// What splitting the guitar track does, before it starts.
+    SplitGuitars(Uuid),
+    /// Why the split failed.
+    GuitarsFailed(Uuid, String),
+    /// The split found this sort of guitar only.
+    SingleGuitar(Uuid, Option<StemKind>),
+    /// Rename Track, with the name being typed and the track's own.
+    RenameTrack {
+        song: Uuid,
+        kind: StemKind,
+        name: String,
+        own_name: String,
+        /// The name of a group's row (Drums, Guitars), not of a track.
+        is_group: bool,
+    },
 }
+
+/// The name in Rename Track.
+pub const TRACK_NAME_FIELD: &str = "track-name";
 
 impl Dialog {
     /// The files an import couldn't read.
@@ -127,6 +145,21 @@ impl App {
             ),
             Dialog::LeaveEdit(_) => self.leave_sheet(),
             Dialog::RenameSection { name, .. } => self.rename_section_sheet(name),
+            Dialog::SplitGuitars(id) => self.split_guitars_sheet(*id),
+            Dialog::GuitarsFailed(id, error) => sheet(
+                column![
+                    text(t("The guitars couldn’t be split")).size(size::HEADLINE),
+                    text(crate::i18n::t_str(error)).style(style::secondary_text),
+                    buttons(
+                        Some((t("Close"), Message::CloseDialog)),
+                        (t("Try Again"), Some(Message::ConfirmSplitGuitars(*id)))
+                    ),
+                ]
+                .spacing(space::MD)
+                .into(),
+            ),
+            Dialog::SingleGuitar(id, kind) => single_guitar_sheet(*id, *kind),
+            Dialog::RenameTrack { name, own_name, is_group, .. } => rename_track_sheet(name, own_name, *is_group),
             Dialog::Settings(state) => self.settings_sheet(state),
             Dialog::Help(page) => self.help_sheet(*page),
             Dialog::YouTube(state) => self.youtube_sheet(state),
@@ -212,6 +245,32 @@ impl App {
         sheet(container(content).max_height(640).into())
     }
 
+    fn split_guitars_sheet(&self, id: Uuid) -> Element<'_, Message> {
+        let mut content = column![
+            text(t("Split the guitars?")).size(size::HEADLINE),
+            text(t("The Guitar track becomes an acoustic track and an electric track. What belongs to neither goes in a third one, Remainder, when it can be heard."))
+                .style(style::secondary_text),
+            text(t("It takes a few minutes, more without a graphics card. You can listen to the song meanwhile, and join the guitars again at any time."))
+                .style(style::secondary_text),
+        ]
+        .spacing(space::MD);
+        if !self.models_present.contains(GuitarSplit::MODEL) {
+            content = content.push(
+                text(t("The first time, the model is downloaded (about 100 MB)."))
+                    .size(size::CALLOUT)
+                    .style(style::secondary_text),
+            );
+        }
+        sheet(
+            content
+                .push(buttons(
+                    Some((t("Cancel"), Message::CloseDialog)),
+                    (t("Split"), Some(Message::ConfirmSplitGuitars(id))),
+                ))
+                .into(),
+        )
+    }
+
     fn add_songs(&self, playlist: Uuid, chosen: &BTreeSet<Uuid>) -> Element<'_, Message> {
         let inside = self.playlist_songs.get(&playlist).cloned().unwrap_or_default();
         let missing: Vec<_> = self.songs.iter().filter(|song| !inside.contains(&song.id)).collect();
@@ -280,6 +339,56 @@ fn confirm(title: String, message: String, action: &str, on_confirm: Message) ->
                 button(text(action.to_owned())).style(style::danger_button).on_press(on_confirm),
             ]
             .spacing(space::MD),
+        ]
+        .spacing(space::MD)
+        .into(),
+    )
+}
+
+/// The split found one sort of guitar only: the Guitar track stays, unless the person wants the parts anyway.
+fn single_guitar_sheet(id: Uuid, kind: Option<StemKind>) -> Element<'static, Message> {
+    let title = match kind {
+        Some(StemKind::AcousticGuitar) => t("Only acoustic guitar was found"),
+        Some(StemKind::ElectricGuitar) => t("Only electric guitar was found"),
+        _ => t("No acoustic or electric guitar was recognized"),
+    };
+    sheet(
+        column![
+            text(title).size(size::HEADLINE),
+            text(t("The Guitar track stays as it is: the other tracks would be nearly silent."))
+                .style(style::secondary_text),
+            row![
+                gap().width(Length::Fill),
+                button(text(t("Split Anyway")))
+                    .style(style::secondary_button)
+                    .on_press(Message::SplitGuitarsAnyway(id)),
+                button(text(t("Keep the Guitar Track"))).style(style::primary_button).on_press(Message::CloseDialog),
+            ]
+            .spacing(space::MD),
+        ]
+        .spacing(space::MD)
+        .into(),
+    )
+}
+
+/// Rename Track: an empty name gives the track its own name back, shown in the empty field.
+fn rename_track_sheet<'a>(name: &'a str, own_name: &'a str, is_group: bool) -> Element<'a, Message> {
+    let (title, note) = if is_group {
+        (t("Rename Group"), t("Leave it empty for the group’s own name."))
+    } else {
+        (t("Rename Track"), t("The name is also used in exports. Leave it empty for the track’s own name."))
+    };
+    sheet(
+        column![
+            text(title).size(size::HEADLINE),
+            text_input(own_name, name)
+                .id(TRACK_NAME_FIELD)
+                .style(style::field)
+                .on_input(Message::TrackNameEdited)
+                .on_submit(Message::ConfirmTrackName)
+                .padding([space::XS, space::SM]),
+            text(note).size(size::CALLOUT).style(style::secondary_text),
+            buttons(Some((t("Cancel"), Message::CloseDialog)), (t("Rename"), Some(Message::ConfirmTrackName))),
         ]
         .spacing(space::MD)
         .into(),

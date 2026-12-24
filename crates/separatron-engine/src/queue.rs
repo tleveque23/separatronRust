@@ -8,9 +8,9 @@
 use crate::process::ProcessOutput;
 use crate::runtime::{EngineError, EngineRuntime, EngineStatus, WorkerScript};
 use separatron_core::{
-    ChordJob, ChordPosition, ChordRules, ChordSpan, FoundLyrics, LRCLib, LyricsDraft, LyricsEdit, LyricsFile,
-    LyricsJob, LyricsLayout, LyricsPart, LyricsSource, SeparationPreset, SeparationProgress, SeparationState,
-    SongFolder, SongGuitarChords, StemKind, TempoJob, WorkerEvent, WorkerFailure, WorkerJob,
+    ChordJob, ChordPosition, ChordRules, ChordSpan, FoundLyrics, GuitarSplit, GuitarSplitResult, LRCLib, LyricsDraft,
+    LyricsEdit, LyricsFile, LyricsJob, LyricsLayout, LyricsPart, LyricsSource, SeparationPreset, SeparationProgress,
+    SeparationState, SongFolder, SongGuitarChords, StemKind, TempoJob, WorkerEvent, WorkerFailure, WorkerJob,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -108,6 +108,8 @@ pub trait SongStore: Send + Sync + 'static {
     fn set_state(&self, id: Uuid, state: SeparationState, error: Option<String>);
     /// New tracks after a separation: replaces the old ones, keeps how long it took.
     fn replace_stems(&self, id: Uuid, stems: Vec<StemKind>, seconds: f64);
+    /// The guitar track split: these parts take its place, with its mixer settings.
+    fn split_guitar(&self, id: Uuid, parts: Vec<StemKind>);
 }
 
 /// What is found in a separated song after the separation.
@@ -116,6 +118,8 @@ pub enum Analysis {
     Tempo,
     Chords,
     Lyrics,
+    /// The guitar track split into acoustic and electric, when the person asks.
+    Guitars,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -159,6 +163,14 @@ pub struct QueueSnapshot {
     pub lyrics_version: u64,
     /// What the lyrics job is doing now, for its progress.
     pub lyrics_stage: String,
+    /// Why splitting the guitars failed, per song, until it is tried again.
+    pub guitar_errors: HashMap<Uuid, String>,
+    /// The songs whose split found one sort of guitar only: their guitar track stays.
+    pub single_guitars: HashMap<Uuid, Option<StemKind>>,
+    /// Goes up each time a guitar track was split, or found to need no split.
+    pub guitars_version: u64,
+    /// What the split is doing now ("Downloading the model…"), empty while the model runs.
+    pub guitar_stage: String,
     /// How far the chords or lyrics job that runs is in its step, 0...1; `None` until it says.
     pub analysis_progress: Option<f64>,
 }
@@ -179,6 +191,10 @@ impl QueueSnapshot {
 
     pub fn is_finding_tempo(&self, id: Uuid) -> bool {
         self.is_analyzing(id, Analysis::Tempo)
+    }
+
+    pub fn is_splitting_guitars(&self, id: Uuid) -> bool {
+        self.is_analyzing(id, Analysis::Guitars)
     }
 
     /// True when this analysis of the song is the one running now.
@@ -206,6 +222,8 @@ enum Order {
     FindChords(Uuid),
     FindLyrics(Uuid),
     FindTempo(Uuid),
+    SplitGuitars(Uuid),
+    CancelGuitars(Uuid),
     Options(QueueOptions),
     ResetInterrupted,
     SaveEdit(Uuid, Box<LyricsDraft>),
@@ -244,6 +262,16 @@ impl QueueHandle {
 
     pub fn find_lyrics(&self, id: Uuid) {
         let _ = self.orders.send(Order::FindLyrics(id));
+    }
+
+    /// Splits the song's guitar track into acoustic and electric, after the separations waiting.
+    pub fn split_guitars(&self, id: Uuid) {
+        let _ = self.orders.send(Order::SplitGuitars(id));
+    }
+
+    /// Stops splitting the song's guitars, and nothing else of the song.
+    pub fn cancel_guitars(&self, id: Uuid) {
+        let _ = self.orders.send(Order::CancelGuitars(id));
     }
 
     /// Saves an edit of the lyrics and chords, after a copy of each file as found.
@@ -286,6 +314,7 @@ enum Report {
     Event(WorkerEvent),
     Label(String),
     LyricsStage(String),
+    GuitarStage(String),
     AnalysisProgress(Option<f64>),
     Separated(Uuid, SeparationOutcome),
     Analyzed(AnalysisJob, AnalysisOutcome),
@@ -429,6 +458,20 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
             Order::FindChords(id) => self.analyze(AnalysisJob { kind: Analysis::Chords, id }),
             Order::FindLyrics(id) => self.analyze(AnalysisJob { kind: Analysis::Lyrics, id }),
             Order::FindTempo(id) => self.analyze(AnalysisJob { kind: Analysis::Tempo, id }),
+            Order::SplitGuitars(id) => {
+                if self.store.song(id).is_some_and(|song| song.stems.contains(&StemKind::Guitar)) {
+                    self.analyze(AnalysisJob { kind: Analysis::Guitars, id });
+                }
+            }
+            Order::CancelGuitars(id) => {
+                let job = AnalysisJob { kind: Analysis::Guitars, id };
+                if self.state.analysis_current == Some(job)
+                    && let Some(token) = &self.analysis_cancel
+                {
+                    token.cancel();
+                }
+                self.analysis_waiting.retain(|waiting| *waiting != job);
+            }
             Order::Options(options) => self.options = options,
             Order::SaveEdit(id, draft) => {
                 if let Some(song) = self.store.song(id) {
@@ -474,6 +517,10 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
             Analysis::Chords => self.state.chord_errors.remove(&job.id),
             Analysis::Lyrics => self.state.lyrics_errors.remove(&job.id),
             Analysis::Tempo => self.state.tempo_errors.remove(&job.id),
+            Analysis::Guitars => {
+                self.state.single_guitars.remove(&job.id);
+                self.state.guitar_errors.remove(&job.id)
+            }
         };
         self.analysis_waiting.push_back(job);
         self.start_next();
@@ -488,6 +535,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
             }
             Report::Label(label) => self.state.progress.label = label,
             Report::LyricsStage(stage) => self.state.lyrics_stage = stage,
+            Report::GuitarStage(stage) => self.state.guitar_stage = stage,
             Report::AnalysisProgress(fraction) => self.state.analysis_progress = fraction,
             Report::Separated(id, outcome) => {
                 self.separated(id, outcome);
@@ -497,6 +545,9 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                 self.start_next();
             }
             Report::Analyzed(job, outcome) => {
+                if job.kind == Analysis::Guitars && matches!(outcome, AnalysisOutcome::Done) {
+                    self.guitars_split(job.id);
+                }
                 match (job.kind, outcome) {
                     (Analysis::Chords, AnalysisOutcome::Failed(message)) => {
                         self.state.chord_errors.insert(job.id, message);
@@ -507,6 +558,9 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                     (Analysis::Tempo, AnalysisOutcome::Failed(message)) => {
                         self.state.tempo_errors.insert(job.id, message);
                     }
+                    (Analysis::Guitars, AnalysisOutcome::Failed(message)) => {
+                        self.state.guitar_errors.insert(job.id, message);
+                    }
                     _ => {}
                 }
                 match job.kind {
@@ -516,6 +570,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                         self.state.lyrics_stage.clear();
                         self.state.lyrics_version += 1;
                     }
+                    Analysis::Guitars => self.state.guitar_stage.clear(),
                 }
                 self.state.analysis_current = None;
                 self.state.analysis_progress = None;
@@ -523,6 +578,19 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                 self.start_next();
             }
         }
+    }
+
+    /// The parts take the guitar track's place, or, with one sort of guitar only, it stays and the app says so.
+    fn guitars_split(&mut self, id: Uuid) {
+        let Some(song) = self.store.song(id) else { return };
+        match GuitarSplit::saved(&song.folder).map(|split| split.result()) {
+            Some(GuitarSplitResult::Split(parts)) => self.store.split_guitar(id, parts),
+            Some(GuitarSplitResult::Single(kind)) => {
+                self.state.single_guitars.insert(id, kind);
+            }
+            None => return,
+        }
+        self.state.guitars_version += 1;
     }
 
     /// Saves what a separation made. Nothing when the song was deleted meanwhile.
@@ -538,11 +606,19 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                 self.store.set_state(id, SeparationState::Separated, None);
                 // New tracks, new chords and lyrics.
                 let folder = &song.folder;
-                for file in [folder.chords(), folder.lyrics(), folder.chords_original(), folder.lyrics_original()] {
+                for file in [
+                    folder.chords(),
+                    folder.lyrics(),
+                    folder.chords_original(),
+                    folder.lyrics_original(),
+                    folder.guitar_split(),
+                ] {
                     let _ = std::fs::remove_file(file);
                 }
                 self.state.chord_errors.remove(&id);
                 self.state.lyrics_errors.remove(&id);
+                self.state.guitar_errors.remove(&id);
+                self.state.single_guitars.remove(&id);
                 self.state.chords_version += 1;
                 self.state.lyrics_version += 1;
                 // The tempo first: it takes seconds, and the metronome needs it.
@@ -608,6 +684,7 @@ impl<E: Engine, S: SongStore> Queue<E, S> {
                 Analysis::Tempo => find_tempo(&*engine, &song, &reports, &cancel).await,
                 Analysis::Chords => find_chords(&*engine, &song, &reports, &cancel).await,
                 Analysis::Lyrics => find_lyrics(&*engine, &song, options, &reports, &cancel).await,
+                Analysis::Guitars => split_guitars(&*engine, &song, &reports, &cancel).await,
             };
             let outcome = match result {
                 Ok(()) => AnalysisOutcome::Done,
@@ -717,6 +794,53 @@ async fn find_tempo<E: Engine>(
         )
         .await?;
     if !output.success() || message.is_some() || !folder.beats().is_file() {
+        return Err(worker_failure(readable(message, &output)));
+    }
+    Ok(())
+}
+
+/// Splits the guitar track into acoustic, electric and remainder, beside it in the song's tracks.
+async fn split_guitars<E: Engine>(
+    engine: &E,
+    song: &SongInfo,
+    reports: &mpsc::UnboundedSender<Report>,
+    cancel: &CancellationToken,
+) -> Result<(), EngineError> {
+    let stage = |text: &str| {
+        let _ = reports.send(Report::GuitarStage(text.to_owned()));
+    };
+    stage("");
+    if !engine.is_ready() {
+        stage("Preparing the separation engine…");
+        engine.ensure_ready(cancel).await?;
+        stage("");
+    }
+    let folder = &song.folder;
+    // The levels are written last: an older file would make a failed split look done.
+    let _ = std::fs::remove_file(folder.guitar_split());
+    let job = WorkerJob::guitars(folder, &engine.models_dir());
+    let input = serde_json::to_vec(&job).expect("a job is JSON");
+    let mut message = None;
+    let output = engine
+        .run_script(
+            WorkerScript::Separation,
+            input,
+            |event| match event {
+                WorkerEvent::Failed { message: text } => message = Some(text),
+                WorkerEvent::Downloading { .. } => stage("Downloading the model…"),
+                WorkerEvent::Step { on_cpu, .. } => {
+                    stage(if on_cpu { "On the processor (slower)…" } else { "" });
+                    let _ = reports.send(Report::AnalysisProgress(None));
+                }
+                WorkerEvent::Progress(fraction) => {
+                    let _ = reports.send(Report::AnalysisProgress(Some(fraction)));
+                }
+                _ => {}
+            },
+            cancel,
+        )
+        .await?;
+    if !output.success() || message.is_some() || GuitarSplit::saved(folder).is_none() {
         return Err(worker_failure(readable(message, &output)));
     }
     Ok(())

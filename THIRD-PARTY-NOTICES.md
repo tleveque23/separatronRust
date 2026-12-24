@@ -23,7 +23,10 @@ change: `packaging/licenses.sh` (needs `cargo install cargo-about`).
 
 The engine downloads these from PyPI or their own sites when it is installed, each under its own license:
 Python, PyTorch, audio-separator, Demucs, lv-chordia, Beat This!, stable-ts and OpenAI Whisper (MIT or BSD),
-FFmpeg (LGPL or GPL, from imageio-ffmpeg), yt-dlp (Unlicense) and Deno (MIT). Some separation models, such as
+FFmpeg (LGPL or GPL, from imageio-ffmpeg), yt-dlp (Unlicense) and Deno (MIT). The guitars are split with
+MVSep Mega 53 Stems by Roman Solovyev (ZFTurbo), downloaded from the releases of
+[Music-Source-Separation-Training](https://github.com/ZFTurbo/Music-Source-Separation-Training) (MIT; the model's
+own terms aren't stated). Some separation models, such as
 the RoFormer and DrumSep models from Ultimate Vocal Remover, have their own terms: check them before any use
 other than personal.
 
