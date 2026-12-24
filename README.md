@@ -78,7 +78,7 @@ them again.
 It tells the sort of guitar, not who plays: two electric guitars stay together, and when only one sort is found,
 Separatron says so and leaves the track as it is.
 
-<img alt="Mother by Pink Floyd with its guitars split: the Guitars row, open, with an Acoustic track and an Electric track under it, each with its switch, solo button, volume, pan and waveform" src="docs/screenshots/guitars-dark.png">
+<img alt="Mother by Pink Floyd with its guitars split: the Guitars row, open, with an Acoustic, an Electric and a Remainder track under it, each with its switch, solo button, volume, pan and waveform" src="docs/screenshots/guitars-dark.png">
 
 **Names and groups.** Right-click any track to rename it (exports use the name), or to take it out of its group, Drums
 or Guitars: it gets its own row under the group, and the same menu puts it back. Groups can be renamed too.
@@ -204,7 +204,7 @@ loosen it. Hold the note, and a bell rings when it is in tune. With **Auto**, it
 pauses, and the microphone is on only while the tuner is open: nothing is recorded. It comes from
 [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428), by the same developer.
 
-<img alt="The tuner on a guitar in standard tuning: the headstock with its six strings, the note heard, and the needle that shows how far it is from the right pitch" src="docs/screenshots/tuner-dark.png" width="600">
+<img alt="The tuner on a guitar in standard tuning: the headstock with its six strings, the note heard, and the needle that shows how far it is from the right pitch" src="docs/screenshots/tuner-dark.png" width="360">
 
 ## Presets
 
@@ -494,7 +494,7 @@ Mac récent, plus longtemps sur un ordinateur sans carte graphique. La première
 L'app distingue les sortes de guitare, pas les musiciens : deux guitares électriques restent ensemble, et quand il n'y
 a qu'une sorte, Separatron le dit et laisse la piste telle quelle.
 
-<img alt="Mother de Pink Floyd avec ses guitares séparées : la rangée Guitares, ouverte, avec une piste Acoustique et une piste Électrique dessous, chacune avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde" src="docs/screenshots/fr/guitars-dark.png">
+<img alt="Mother de Pink Floyd avec ses guitares séparées : la rangée Guitares, ouverte, avec les pistes Acoustique, Électrique et Reste dessous, chacune avec son interrupteur, son bouton solo, son volume, son panoramique et sa forme d'onde" src="docs/screenshots/fr/guitars-dark.png">
 
 **Noms et groupes.** Un clic droit sur une piste permet de la renommer (les exportations utilisent ce nom), ou de la
 sortir de son groupe, Batterie ou Guitares : elle a alors sa propre rangée sous le groupe, et le même menu l'y remet.
@@ -626,7 +626,7 @@ trouve la corde que vous jouez. Le morceau se met en pause, et le micro n'est ou
 affiché : rien n'est enregistré. Il vient de [FretBinder](https://apps.apple.com/ca/app/fretbinder/id6800051428), du
 même développeur.
 
-<img alt="L'accordeur sur une guitare en accordage standard : la tête avec ses six cordes, la note entendue, et l'aiguille qui montre l'écart avec la note juste" src="docs/screenshots/fr/tuner-dark.png" width="600">
+<img alt="L'accordeur sur une guitare en accordage standard : la tête avec ses six cordes, la note entendue, et l'aiguille qui montre l'écart avec la note juste" src="docs/screenshots/fr/tuner-dark.png" width="360">
 
 ## Configuration requise
 
