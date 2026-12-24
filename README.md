@@ -56,6 +56,8 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   in the player bar turns it off and on: the part stays on the ruler, dimmed, until Clear Loop (Ctrl+Shift+L, or a
   right-click on the ruler). A Metronome track
   under the others (Ctrl+B) clicks on the beats, with its volume and its sound, in time at any speed.
+- **Change the key**: play a song up to 6 semitones higher or lower at the same speed, live, with the drums as they
+  were; the chords follow everywhere (see below).
 - **Count-in** (its checkbox right of the playhead slider, or Ctrl+Alt+Shift+B): 4, 3, 2, 1 with drumsticks before the
   song starts, a large number over the page, one bar or two at the song's tempo and the speed you play it.
 - **Tuner** (Tools > Tuner, Ctrl+Shift+T, or the tuning fork in the toolbar) for guitar and ukulele, from
@@ -68,6 +70,20 @@ This is the port of [Separatron for the Mac](https://github.com/tleveque23/separ
   button.
 - **Settings** (Ctrl+,): language, light or dark, accent color, default preset, the chords, the lyrics online, the
   sound output, the engine and its models.
+
+## Change the key
+
+The **Key** button in the toolbar (or Song > Raise Key and Lower Key, Ctrl+Alt+Shift+↑ and Ctrl+Alt+Shift+↓) plays the
+song up to 6 semitones higher or lower, at the same speed, as it plays: to sing it in your range, or to play it with
+easier chords. The menu names the key when the chords tell it, and Ctrl+Alt+Shift+0 goes back to the original one. The
+drums keep their pitch, so they still sound like drums.
+
+Every chord you see is then the one you hear: in the chord lane, the diagrams, the grid, the lyrics, the editor and
+the PDFs, which print the change under the title. It works with a capo too: the chords show the shapes to play.
+Exports are in the new key, or in the original one if you untick the box. Each song keeps its own key, and its files
+don't change.
+
+<img alt="Fast Car played two semitones higher: the Key button in the toolbar shows the change, and the chords and their diagrams are those of the new key" src="docs/screenshots/key-dark.png">
 
 ## Split the guitars
 
@@ -323,6 +339,7 @@ Keyboard Shortcuts (Ctrl+/) shows them in the app, and Help > Separatron Help (F
 | Change the chord | Ctrl+Alt+G |
 | Find the chords / the lyrics again | Ctrl+Alt+K / Ctrl+Alt+L |
 | Raise / lower / remove the capo | Ctrl+Alt+↑ / Ctrl+Alt+↓ / Ctrl+Alt+0 |
+| Raise / lower the key / original key | Ctrl+Alt+Shift+↑ / Ctrl+Alt+Shift+↓ / Ctrl+Alt+Shift+0 |
 | Edit the lyrics and chords / save / cancel | Ctrl+Alt+E / Ctrl+S / Ctrl+Alt+. |
 | Move the chosen chord | Ctrl+Alt+← / Ctrl+Alt+→ |
 | Revert to the original lyrics and chords | Ctrl+Alt+Shift+E |
@@ -476,6 +493,8 @@ langue du système, ou celle choisie dans Réglages > Général.
   **Lire en boucle** de la barre du lecteur l'arrête et la reprend : la partie reste sur la règle, estompée, jusqu'à
   Effacer la boucle (Ctrl+Maj+L, ou un clic droit sur la règle). Une piste Métronome sous les
   autres (Ctrl+B) bat les temps, avec son volume et son son, en mesure à toutes les vitesses.
+- **Changer la tonalité** : jouez un morceau jusqu'à 6 demi-tons plus haut ou plus bas à la même vitesse, en direct,
+  avec la batterie telle quelle ; les accords suivent partout (voir plus bas).
 - **Décompte** (sa case à droite de la ligne de temps, ou Ctrl+Alt+Maj+B) : 4, 3, 2, 1 aux baguettes avant le départ du
   morceau, un grand chiffre sur la page, une ou deux mesures au tempo du morceau et à la vitesse choisie.
 - **Accordeur** (Outils > Accordeur, Ctrl+Maj+T, ou le diapason dans la barre d'outils) pour guitare et ukulélé, venu de
@@ -487,6 +506,21 @@ langue du système, ou celle choisie dans Réglages > Général.
   ses nouveautés et un bouton Télécharger.
 - **Réglages** (Ctrl+,) : langue, clair ou sombre, couleur d'accent, préréglage par défaut, accords, paroles en ligne,
   sortie audio, moteur et modèles.
+
+## Changer la tonalité
+
+Le bouton **Tonalité** de la barre d'outils (ou Morceau > Monter la tonalité et Baisser la tonalité, Ctrl+Alt+Maj+↑ et
+Ctrl+Alt+Maj+↓) joue le morceau jusqu'à 6 demi-tons plus haut ou plus bas, à la même vitesse, pendant la lecture :
+pour le chanter dans votre registre, ou le jouer avec des accords plus faciles. Le menu nomme la tonalité quand les
+accords la donnent, et Ctrl+Alt+Maj+0 revient à celle d'origine. La batterie garde sa hauteur : elle sonne toujours
+comme une batterie.
+
+Chaque accord affiché est alors celui que vous entendez : dans la bande d'accords, les diagrammes, la grille, les
+paroles, l'éditeur et les PDF, qui indiquent le changement sous le titre. Le capo fonctionne aussi : les accords
+montrent les formes à jouer. Les exportations sont dans la nouvelle tonalité, ou dans celle d'origine si vous décochez
+la case. Chaque morceau garde sa tonalité, et ses fichiers ne changent pas.
+
+<img alt="Fast Car joué deux demi-tons plus haut : le bouton Tonalité de la barre d'outils montre le changement, et les accords et leurs diagrammes sont ceux de la nouvelle tonalité" src="docs/screenshots/fr/key-dark.png">
 
 ## Séparer les guitares
 

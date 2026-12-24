@@ -1,5 +1,14 @@
 # What’s New in Separatron {version}
 
+## New in 1.5.2
+
+- **Change the key**: play a song up to 6 semitones higher or lower, at the same speed, with the **Key** button in the toolbar or **Song > Raise Key** and **Lower Key** (Ctrl+Alt+Shift+↑ and Ctrl+Alt+Shift+↓, Ctrl+Alt+Shift+0 for the original key). You hear it at once, and the drums keep their sound.
+- **The chords follow**, everywhere: the chord lane, the diagrams, the grid, the lyrics and the editor. With a capo, you still see the shapes to play.
+- Each song keeps its own key, and its files don't change: the original key is always one click away.
+- **Exports in the new key**: the tracks, the mix, Audacity and SoundCraft, or leave them in the original key with a checkbox. The PDFs and the Word document print the change under the title.
+- **Fixed**: the position slider in the bar at the top was missing at some window widths. It is back.
+- **Good to know**: once version 1.5.2 has opened your library, older versions of Separatron can't open it any more.
+
 ## New in 1.5.1
 
 - **Loop checkbox**: Loop is now a checkbox in the bar at the top. Turn it off and the part you chose stays on the time ruler, dimmed, ready to loop again.
