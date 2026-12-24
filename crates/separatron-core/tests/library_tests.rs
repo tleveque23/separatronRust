@@ -167,3 +167,11 @@ fn release_notes_are_in_the_language_of_the_app() {
     assert_eq!(UpdateRules::extract_notes(body, true), "- Accordeur");
     assert_eq!(UpdateRules::extract_notes("- Accordeur", false), "- Accordeur");
 }
+
+#[test]
+fn earlier_notes_already_in_a_patch_release_show_once() {
+    let releases = [("v1.5.1", "## New in 1.5.1\n- Loop\n\n## New in 1.5.0\n- Tuner"), ("v1.5.0", "- Tuner")];
+    let notes = UpdateRules::collect_notes(&releases, "v1.5.1", false);
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].version, "1.5.1");
+}

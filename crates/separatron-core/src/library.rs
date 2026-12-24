@@ -346,6 +346,11 @@ impl UpdateRules {
         kept.join("\n").trim().to_owned()
     }
 
+    /// True when a heading of the notes names this version ("## New in 1.5.0").
+    fn has_heading(notes: &str, version: &str) -> bool {
+        notes.lines().any(|line| line.starts_with('#') && line.split_whitespace().any(|word| word == version))
+    }
+
     /// Collects release notes for `latest_tag` from `(tag, body)` pairs, newest first.
     /// For a patch/minor update (e.g. 1.5.1), includes that version and all earlier releases in the
     /// same `major.minor` series (e.g. 1.5.0).
@@ -368,9 +373,14 @@ impl UpdateRules {
             if !include {
                 continue;
             }
+            let version = tag.trim().trim_start_matches(['v', 'V']);
+            // Notes that already have the earlier versions, each under its heading: not twice.
+            if notes.iter().any(|note: &ReleaseNote| Self::has_heading(&note.body, version)) {
+                continue;
+            }
             let text = Self::extract_notes(body, french);
             if !text.is_empty() {
-                notes.push(ReleaseNote { version: tag.trim().trim_start_matches(['v', 'V']).to_owned(), body: text });
+                notes.push(ReleaseNote { version: version.to_owned(), body: text });
             }
         }
         notes
