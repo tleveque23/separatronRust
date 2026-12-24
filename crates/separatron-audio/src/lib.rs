@@ -7,6 +7,7 @@ pub mod daw_export;
 pub mod decode;
 pub mod export;
 pub mod level;
+pub mod microphone;
 pub mod mix;
 pub mod player;
 pub mod render;
@@ -18,6 +19,7 @@ pub use daw_export::DawExporter;
 pub use decode::TrackReader;
 pub use export::Exporter;
 pub use level::{LevelTap, Limiter};
+pub use microphone::{Microphone, MicrophoneEvent, input_devices, ring_bell};
 pub use player::{Player, PlayerState, output_devices};
 pub use render::{Renderer, TrackSource};
 

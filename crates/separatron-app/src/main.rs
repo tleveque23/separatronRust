@@ -31,6 +31,7 @@ mod settings;
 mod sidebar;
 mod song_list;
 mod style;
+mod tuner;
 mod waveform;
 mod youtube_sheet;
 
@@ -152,6 +153,7 @@ pub struct App {
     search: String,
     selection: Option<Uuid>,
     mixer: Mixer,
+    tuner: tuner::Tuner,
     show_inspector: bool,
     /// The inspector's fields for the selected song.
     title_draft: String,
@@ -245,6 +247,7 @@ pub enum Message {
     Search(String),
     Select(Uuid),
     Mixer(MixerMessage),
+    Tuner(tuner::TunerMessage),
     // Import
     ChooseFiles,
     FilesChosen(Vec<PathBuf>),
@@ -499,6 +502,7 @@ impl App {
             search: String::new(),
             selection: None,
             mixer: Mixer::new(settings.output_device.clone()),
+            tuner: tuner::Tuner::new(&settings.tuner),
             show_inspector: false,
             title_draft: String::new(),
             artist_draft: String::new(),
@@ -664,6 +668,7 @@ impl App {
         Subscription::batch([
             Subscription::run(snapshots),
             self.mixer.subscription().map(Message::Mixer),
+            self.tuner.subscription().map(Message::Tuner),
             keyboard::listen().map(Message::Key),
             event::listen_with(window_event),
             iced::system::theme_changes().map(Message::SystemTheme),
@@ -786,6 +791,10 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
+        // However the tuner was closed, the microphone closes with it.
+        if self.tuner.is_open() && !matches!(self.dialog, Some(Dialog::Tuner)) {
+            self.tuner.close();
+        }
         self.save_settings();
         let follow = self.after_update();
         Task::batch([task, follow])
@@ -1263,6 +1272,7 @@ impl App {
             Message::Editor(message) => return self.handle_editor(message),
             Message::Settings(message) => return self.handle_settings(message),
             Message::YouTube(message) => return self.handle_youtube(message),
+            Message::Tuner(message) => return self.handle_tuner(message),
             Message::Menu(message) => return self.handle_menu(message),
             Message::ToolbarMenu(menu) => {
                 self.toolbar_menu = if menu == self.toolbar_menu { None } else { menu };
@@ -1533,6 +1543,14 @@ impl App {
         {
             return self.update(Message::OpenHelp(page));
         }
+        if modifiers.command()
+            && modifiers.shift()
+            && !modifiers.alt()
+            && matches!(key.as_ref(), Key::Character("t" | "T"))
+            && matches!(self.dialog, None | Some(Dialog::Tuner))
+        {
+            return self.update(Message::Tuner(tuner::TunerMessage::Toggle));
+        }
         if self.dialog.is_some() {
             let picking = matches!(self.dialog, Some(Dialog::Picker(_)));
             return match key {
@@ -1565,7 +1583,7 @@ impl App {
                     }
                     Some(Dialog::FindChordsAgain(id)) => self.update(Message::ConfirmFindChords(*id)),
                     Some(Dialog::GuessSections(_)) => self.update(Message::Grid(chord_grid::GridMessage::GuessAgain)),
-                    Some(Dialog::Settings(_) | Dialog::Help(_)) => self.update(Message::CloseDialog),
+                    Some(Dialog::Settings(_) | Dialog::Help(_) | Dialog::Tuner) => self.update(Message::CloseDialog),
                     Some(Dialog::YouTube(_)) => self.update(Message::YouTube(youtube_sheet::YouTubeMessage::Start)),
                     Some(Dialog::Update(release)) => self.update(Message::OpenRelease(release.page.clone())),
                     Some(Dialog::Alert { .. } | Dialog::SingleGuitar(..)) | None => self.update(Message::CloseDialog),

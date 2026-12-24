@@ -62,6 +62,13 @@ Separatron splits a song into its instruments, finds its chords and its lyrics, 
 - Click a chord to rename it, move it, or delete it; drag a chord onto any letter. Save keeps the changes.
 - **Revert to Original Lyrics and Chords…** brings back the lyrics or the chords as they were found.
 
+## Tuner
+
+- **Tools > Tuner** (Ctrl+Shift+T, or the tuning fork in the toolbar) tunes a guitar or a ukulele with your computer's microphone or an audio interface. The song pauses, and the microphone is only on while the tuner is open: nothing is recorded.
+- Choose the tuning at the top: standard, drop D, DADGAD, open tunings, a half step down… and four for the ukulele. Play a string: the needle shows how far it is, in cents, and says whether to tighten or loosen it. While it is in tune, the zone in the middle fills up in green, then a bell rings.
+- With **Auto**, the tuner finds the string you play. Click a string beside the headstock to stay on it.
+- The button beside Auto chooses the microphone, the headstock drawn, how close counts as in tune, how long to hold the note, and how fast the needle moves.
+
 ## Export
 
 - **Export…** saves the tracks one by one or the mix of the tracks that are on, in WAV, FLAC, or AAC.

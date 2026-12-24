@@ -79,11 +79,18 @@ cat >"$contents/Info.plist" <<PLIST
   <key>CFBundleLocalizations</key><array><string>en</string><string>fr</string></array>
   <key>LSApplicationCategoryType</key><string>public.app-category.music</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSMicrophoneUsageDescription</key><string>The tuner listens to your guitar or ukulele. Nothing is recorded.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict>
 </plist>
 PLIST
+# Why the tuner asks for the microphone, in French too.
+mkdir -p "$contents/Resources/en.lproj" "$contents/Resources/fr.lproj"
+echo '"NSMicrophoneUsageDescription" = "The tuner listens to your guitar or ukulele. Nothing is recorded.";' \
+  >"$contents/Resources/en.lproj/InfoPlist.strings"
+echo '"NSMicrophoneUsageDescription" = "L’accordeur écoute votre guitare ou votre ukulélé. Rien n’est enregistré.";' \
+  >"$contents/Resources/fr.lproj/InfoPlist.strings"
 printf 'APPL????' >"$contents/PkgInfo"
 
 # Ad hoc signature: runs on this Mac (not notarized, so not for other Macs without a right-click > Open).
