@@ -1,5 +1,14 @@
 # Nouveautés de Separatron {version}
 
+## Nouveau dans la 1.5.2
+
+- **Changer la tonalité** : jouez un morceau jusqu’à 6 demi-tons plus haut ou plus bas, à la même vitesse, avec le bouton **Tonalité** de la barre d’outils ou **Morceau > Monter la tonalité** et **Baisser la tonalité** (Ctrl+Alt+Maj+↑ et Ctrl+Alt+Maj+↓, Ctrl+Alt+Maj+0 pour la tonalité d’origine). Vous l’entendez aussitôt, et la batterie garde sa sonorité.
+- **Les accords suivent**, partout : la bande d’accords, les diagrammes, la grille, les paroles et l’éditeur. Avec un capo, vous voyez toujours les formes à jouer.
+- Chaque morceau garde sa tonalité, et ses fichiers ne changent pas : la tonalité d’origine est toujours à un clic.
+- **Exportations dans la nouvelle tonalité** : les pistes, le mélange, Audacity et SoundCraft, ou dans la tonalité d’origine grâce à une case à cocher. Les PDF et le document Word indiquent le changement sous le titre.
+- **Corrigé** : la ligne de temps dans la barre du haut disparaissait à certaines largeurs de fenêtre. Elle est de retour.
+- **À savoir** : une fois votre bibliothèque ouverte par la version 1.5.2, les versions plus anciennes de Separatron ne peuvent plus l’ouvrir.
+
 ## Nouveau dans la 1.5.1
 
 - **Case Lire en boucle** : la boucle est maintenant une case à cocher dans la barre du haut. Décochez-la : la partie choisie reste sur la règle du temps, estompée, prête à reprendre.
